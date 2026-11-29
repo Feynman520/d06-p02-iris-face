@@ -398,9 +398,10 @@ async function parent() {
     ok(/why: AgentGate\.word\(why\)/.test(main), '4 화면: 단추로 여는 대화가 막힌 까닭에 잠금 낱말이 실린다');
     ok(/const agyLocked = \(\) => agyInfo\?\.state === 'locked';/.test(st) && /sel\.disabled = lock;/.test(st) && /if \(agyLocked\(\)\) return `<section class="st-grp auth-card" data-kind="antigravity" data-locked="1">/.test(st) && /!\(i\.provider === 'google' && agyInfo\?\.state === 'locked'\)/.test(st), '4 설정: 권한 모드 고르기 잠금 · 계정 묶음은 한 줄 · 구글 항목은 경고 대상에서 뺀다');
     ok(/const agyLocked = \(\) => Array\.isArray\(data\?\.locked\) && data\.locked\.includes\('antigravity'\);/.test(tl) && /aria-disabled="true"/.test(tl) && /if \(a\.getAttribute\('aria-disabled'\) === 'true'\) return;/.test(tl), '4 도구: 잠긴 탭은 보이되 누름을 받지 않는다');
-    ok(/if \(agy\?\.state === 'locked'\) lockDeck\(sr\);/.test(tu) && /function lockDeck\(root\)/.test(tu), '4 튜토리얼: 잠겨 있으면 덱의 안티그래비티 CLI 설치 명령을 바꿔 그린다');
+    // 2026-11-29 새 튜토리얼: 덱에 안티그래비티가 나오는 쪽이 없다(옛 덱의 CLI 설치 명령을 바꿔 그리던 lockDeck 은 덱과 함께 없앴다).
+    // 덱에 그 이름을 다시 적게 되면 이 검사가 멈춘다 — 그때 잠긴 갈래(「곧 열립니다」)를 함께 넣는다.
     const deck = src('app/tutorial/deck/slides.html');
-    ok((deck.match(/<code>[^<]*antigravity\.google\/cli[^<]*<\/code>/g) || []).length === 1, '4 (전제) 덱에 안티그래비티 CLI 설치 명령은 한 곳 — 늘거나 모양이 바뀌면 lockDeck 을 함께 고친다');
+    ok(!/function lockDeck/.test(tu) && !/antigravity|안티그래비티|gemini|제미나이/i.test(deck), '4 튜토리얼: 덱에 안티그래비티가 나오는 쪽이 없다(다시 적으면 잠긴 갈래를 함께 넣는다)');
     const words = [st, tl, main].every((s) => !/곧 열림|coming soon/i.test(s)) && [/'곧 열립니다'/.test(st), /'곧 열립니다'/.test(tl), /곧 열립니다/.test(html)].every(Boolean);
     ok(words, '4 꼬리표 글은 어디서나 「곧 열립니다」 하나');
     // 데몬(소스): 둘째 문턱 · 타이머 묶음 · 자동 재개
@@ -638,12 +639,11 @@ async function parent() {
       const agyTab = tabs0.find((t) => t.a === 'antigravity');
       ok(!!agyTab && agyTab.dis === 'true' && agyTab.tag === '곧 열립니다' && /준비 중/.test(agyTab.title) && pressed === 'all', '5 설정 → 도구: Antigravity 탭은 보이되 고를 수 없음 · 「곧 열립니다」', J([tabs0, pressed]));
       await page.evaluate(() => { Settings.hide(); }); await sleep(300);
-      // 튜토리얼 덱: 안티그래비티 CLI 설치 명령은 보이지 않고 그 자리에 「곧 열립니다」 — 다른 회사의 줄은 그대로
+      // 튜토리얼 덱(2026-11-29 새 덱 11쪽): 잠긴 화면에서도 그대로 그려지고, 안티그래비티가 나오는 글이 없다
       await page.evaluate(() => { Tutorial.open(); });
       let deck = null;
-      for (let i = 0; i < 40 && !deck; i++) { await sleep(250); deck = await page.evaluate(() => { const sr = document.querySelector('.tu-deck')?.shadowRoot; const codes = sr ? [...sr.querySelectorAll('.drow code')] : []; return codes.length ? { codes: codes.map((c) => ({ t: c.textContent, soon: c.classList.contains('soon') })), all: sr.getElementById('stage').textContent.includes('antigravity.google/cli') } : null; }); }
-      ok(!!deck && !deck.all && !deck.codes.some((c) => /antigravity\.google\/cli/.test(c.t)) && deck.codes.filter((c) => c.soon).length === 1 && /곧 열립니다/.test(deck.codes.find((c) => c.soon).t), '5 튜토리얼 덱: 안티그래비티 CLI 설치 명령은 보이지 않고 「곧 열립니다」', J(deck));
-      ok(!!deck && deck.codes.some((c) => /claude\.ai\/install\.ps1/.test(c.t)) && deck.codes.some((c) => /chatgpt\.com\/codex\/install\.ps1/.test(c.t)) && deck.codes.filter((c) => !c.soon).length === deck.codes.length - 1, '5 튜토리얼 덱: Claude · Codex 등 다른 줄의 설치 명령은 그대로');
+      for (let i = 0; i < 40 && !deck; i++) { await sleep(250); deck = await page.evaluate(() => { const sr = document.querySelector('.tu-deck')?.shadowRoot; const n = sr ? sr.querySelectorAll('section.slide').length : 0; return n ? { n, agy: /antigravity|안티그래비티/i.test(sr.getElementById('stage').textContent), on: sr.querySelectorAll('section.slide.on').length } : null; }); }
+      ok(!!deck && deck.n === 11 && deck.on === 1 && !deck.agy, '5 튜토리얼 덱: 잠긴 화면에서도 11쪽이 그대로 · 안티그래비티가 나오는 글 없음', J(deck));
       ok(!errs.length, '5 화면 오류 0', J(errs.slice(0, 3)));
     } finally { try { await browser.close(); } catch {} }
   }

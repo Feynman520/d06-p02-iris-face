@@ -2,7 +2,7 @@
 // 첫 실행 튜토리얼·폴더 만들기·온톨로지/도구 API(v2.90) 검사 — 실 C:\IRIS·실 데몬(3458)은 건드리지 않는다. 사용: node scripts/check-tutorial.mjs
 //   1절 이름 검사·번호 매기기(planStructure) · 2절 폴더·규칙 메모 만들기(createStructure, 임시 폴더) · 3절 도구 목록(값이 새지 않음)·SKILL 머리말·코덱스 MCP
 //   4절 온톨로지 그래프 요약 · 5절 HandoffFlow: ready 면 세션 자동 생성 없이 튜토리얼, R 폴더가 있으면 자동 표시 안 함, 끝나면 메신저 안내
-//   6절(playwright 있을 때) 가짜 영혼(IRIS_ROOT 임시) + 시험 데몬 3459 + 헤드리스: 자동 표시 → 덱 40쪽(그림자 DOM) + IRIS 장면 3개 → 성별·역할 그림 → 폴더 생성 → 「첫 대화 해 보기」
+//   6절(playwright 있을 때) 가짜 영혼(IRIS_ROOT 임시) + 시험 데몬 3459 + 헤드리스: 자동 표시 → 덱 11쪽(그림자 DOM, 2026-11-29 새 튜토리얼) + IRIS 장면 3개 → 성별·역할 그림 → 폴더 생성 → 「첫 대화 해 보기」
 //   7절 끝: 다시 보기 = 이어서 · 「처음부터」 · 이미 있는 구조 잠김 · 한글 이름 매칭 · × 닫기 확인 (v2.95)
 // IRIS_CAPTURE_DIR 를 주면 장면별 캡처 PNG 를 남긴다.
 import fs from 'node:fs';
@@ -192,16 +192,23 @@ else {
     const A = `http://127.0.0.1:${PORT}`;
     const deckDir = path.join(ROOT, 'app', 'tutorial', 'deck'), man = JSON.parse(fs.readFileSync(path.join(deckDir, 'manifest.json'), 'utf8'));
     const slidesHtml = fs.readFileSync(path.join(deckDir, 'slides.html'), 'utf8');
-    ok(man.slides.length === 40 && !man.slides.some(s => s.no === 40) && (slidesHtml.match(/<section /g) || []).length === 40, `6 덱 = 40쪽(원본 41 − 40쪽 강사 소개) (${man.slides.length})`);
+    // 2026-11-29 새 튜토리얼 「모두를 위한 에이전트」: 덱 = 손으로 쓴 11쪽(연수 덱 변환을 그만둠) · 14장면 · 장 5개 · 영상 없음 · 어느 직업의 것도 아니게
+    ok(man.slides.length === 11 && man.slides.map(s => s.no).join() === '1,2,3,4,5,6,7,8,9,10,11' && (slidesHtml.match(/<section /g) || []).length === 11, `6 덱 = 11쪽(손으로 쓴 「모두를 위한 에이전트」) (${man.slides.length})`);
     const textFiles = fs.readdirSync(deckDir).filter(n => /\.(html|css|json)$/.test(n)).map(n => fs.readFileSync(path.join(deckDir, n), 'utf8')).join('\n');
     const bannedF = path.join(ROOT, 'docs', '공개금지낱말.txt'); // 개인·학교 낱말 목록 = 비공개 docs\ (없으면 기본 2개만)
     const banned = ['avatar', 'QR:card', ...(fs.existsSync(bannedF) ? fs.readFileSync(bannedF, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#')) : [])];
     const hit = banned.filter(w => textFiles.toLowerCase().includes(w.toLowerCase()));
-    ok(!hit.length && /IRIS 시작하기 · 약 18분/.test(slidesHtml) && /MIT 허가서/.test(slidesHtml) && !/감사합니다/.test(slidesHtml), `6 덱 = 개인·학교 낱말 ${banned.length}개 중 0건 · 표지·18쪽·41쪽 고친 문구${hit.length ? ` (발견 ${hit.length}개)` : ''}`);
-    const assetOk = []; for (const u of ['deck/deck.css', 'deck/slides.html', 'deck/deck-kr.woff2', 'deck/img/01.webp', 'deck/video/door1.mp4', 'people/people.json', ...['m', 'f'].flatMap(g => [...Array(20)].map((_, n) => `people/${g}${n + 1}.webp`))]) { const r = await fetch(`${A}/app/tutorial/${u}`); assetOk.push(r.ok ? '' : u); }
+    const deckText = slidesHtml.replace(/<[^>]+>/g, ' ') + ' ' + (slidesHtml.match(/alt="[^"]*"/g) || []).join(' ');
+    const SCHOOL = ['교사', '교무', '학교', '학생', '학급', '수업', '학기', '세특', '생기부', '수행평가', '연수', '교육청', '담임']; // 덱의 글과 그림 설명에 한 직업(학교)의 낱말이 없어야 한다
+    const sch = SCHOOL.filter(w => deckText.includes(w));
+    ok(!hit.length && !sch.length && /모두를 위한/.test(deckText) && /회사원이 맡깁니다/.test(deckText) && /가게 사장이 맡깁니다/.test(deckText) && /일이 아니어도 맡깁니다/.test(deckText), `6 덱 = 개인·기관 낱말 ${banned.length}개 중 0건 · 학교 낱말 0건 · 세 장면(회사원 · 가게 사장 · 가족)${hit.length ? ` (발견 ${hit.length}개)` : ''}${sch.length ? ` (학교 낱말 ${sch.join(',')})` : ''}`);
+    const assetOk = []; for (const u of ['deck/deck.css', 'deck/slides.html', 'deck/deck-kr.woff2', ...['tell', 'do', 'think', 'work', 'check'].map(n => `deck/img/${n}.webp`), 'usage.webp', 'people/people.json', ...['m', 'f'].flatMap(g => [...Array(20)].map((_, n) => `people/${g}${n + 1}.webp`))]) { const r = await fetch(`${A}/app/tutorial/${u}`); assetOk.push(r.ok ? '' : u); }
     ok(assetOk.every(x => !x), `6 덱 파일·사람 그림 40장(남녀 20모습) 내보냄 (${assetOk.filter(Boolean).join(',')})`);
-    const rg = await fetch(`${A}/app/tutorial/deck/video/door1.mp4`, { headers: { Range: 'bytes=0-99' } });
-    ok(rg.status === 206 && /^bytes 0-99\/\d+$/.test(rg.headers.get('content-range') || '') && (await rg.arrayBuffer()).byteLength === 100 && rg.headers.get('content-type') === 'video/mp4', `6 영상 = 구간 요청(Range) 206 (${rg.status} ${rg.headers.get('content-range')})`);
+    const walkT = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walkT(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+    const tFiles = walkT(path.join(ROOT, 'app', 'tutorial')), tBytes = tFiles.reduce((s, f) => s + fs.statSync(f).size, 0);
+    ok(!tFiles.some(f => /\.(mp4|webm|mov)$/i.test(f)) && tBytes < 3e6 && !fs.existsSync(path.join(deckDir, 'logo')) && !fs.existsSync(path.join(deckDir, 'qr')) && !fs.existsSync(path.join(deckDir, 'video')), `6 영상 · 회사 로고 · QR 없음 · 튜토리얼 묶음 ${(tBytes / 1e6).toFixed(1)}MB(3MB 안)`);
+    const usedImgs = [...new Set([...slidesHtml.matchAll(/src="\/app\/tutorial\/deck\/img\/([\w-]+\.webp)"/g)].map(m => m[1]))].sort(), haveImgs = fs.readdirSync(path.join(deckDir, 'img')).sort();
+    ok(usedImgs.length === 5 && usedImgs.join() === haveImgs.join(), `6 덱 그림 5장 = 쪽이 쓰는 것과 폴더에 있는 것이 같음(남은 옛 그림 없음) (${haveImgs.join(',')})`);
     const peopleJ = JSON.parse(fs.readFileSync(path.join(ROOT, 'app', 'tutorial', 'people', 'people.json'), 'utf8'));
     ok(Object.keys(peopleJ.people).length === 40 && Object.values(peopleJ.people).every(v => Array.isArray(v.badge) && v.badge[0] > .5 && v.badge[0] < .8 && v.badge[1] > .5 && v.badge[1] < .8), `6 사람 그림 40장 모두 명찰 자리(가슴 오른쪽) 있음 (${Object.entries(peopleJ.people).filter(([, v]) => !v.badge).map(([k]) => k).join(',')})`);
     const bg = await p.evaluate(() => getComputedStyle(document.querySelector('.tu-panel')).backgroundColor);
@@ -210,12 +217,12 @@ else {
     ok(/Segoe Script/.test(brand.f) && brand.f === brand.w && brand.t === 'IRIS 시작하기' && brand.mark, `6 머리 「IRIS」 = 앱 헤더와 같은 마크·글자체 (${brand.f} · ${brand.t} · 마크 ${brand.mark})`);
     const cen = await p.evaluate(() => { const a = document.querySelector('.tu-panel').getBoundingClientRect(), b = document.querySelector('.tu-steps').getBoundingClientRect(); return Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2); });
     const dots = await p.evaluate(() => [...document.querySelectorAll('.tu-steps li')].map(e => e.textContent).join(','));
-    ok(cen < 2 && dots === '1시작,2에이전트,3지도,4소환,53가지,6실습,7마무리', `6 장 7개 = 판 가운데(어긋남 ${cen.toFixed(1)}px) (${dots})`);
+    ok(cen < 2 && dots === '1시작,2에이전트,3IRIS,4세 장면,5마무리', `6 장 5개 = 판 가운데(어긋남 ${cen.toFixed(1)}px) (${dots})`);
     const pno = () => p.locator('.tu-pno').textContent();
     const onSlide = () => p.evaluate(() => { const s = document.querySelector('.tu-deck')?.shadowRoot?.querySelector('section.slide.on'); return s && !document.querySelector('.tu-deck').hidden ? { no: +s.dataset.no, text: s.textContent.replace(/\s+/g, ' ') } : null; });
     await sleep(600);
     const s1 = await onSlide();
-    ok(await pno() === '1 / 43' && s1?.no === 1 && /IRIS 시작하기 · 약 18분/.test(s1.text) && /교사를 위한/.test(s1.text) && !(await p.locator('[data-nav="restart"]').isVisible()), `6 첫 장면 = 덱 1쪽(그림자 DOM, 고친 표지) · 1 / 43 (${await pno()} · ${s1?.text.slice(0, 40)})`);
+    ok(await pno() === '1 / 14' && s1?.no === 1 && /IRIS 시작하기/.test(s1.text) && /모두를 위한\s*에이전트/.test(s1.text) && !/교사/.test(s1.text) && !(await p.locator('[data-nav="restart"]').isVisible()), `6 첫 장면 = 덱 1쪽(그림자 DOM, 표지 「모두를 위한 에이전트」) · 1 / 14 (${await pno()} · ${s1?.text.slice(0, 40)})`);
     const fit = await p.evaluate(() => { const h = document.querySelector('.tu-deck'), st = h.shadowRoot.getElementById('stage').getBoundingClientRect(), hb = h.getBoundingClientRect(); return { w: st.width, h: st.height, hw: hb.width, hh: hb.height, font: getComputedStyle(h.shadowRoot.querySelector('h1')).fontFamily }; });
     ok(Math.abs(fit.w / fit.h - 16 / 9) < .01 && fit.w <= fit.hw + 1 && fit.h <= fit.hh + 1 && (Math.abs(fit.w - fit.hw) < 2 || Math.abs(fit.h - fit.hh) < 2) && /IRIS Deck KR/.test(fit.font), `6 덱 무대 16:9 를 판에 맞춰 줄임 (${Math.round(fit.w)}×${Math.round(fit.h)} / 판 ${Math.round(fit.hw)}×${Math.round(fit.hh)}) · 글꼴 ${fit.font.split(',')[0]}`);
     ok(await p.evaluate((ws) => { const t = document.querySelector('.tu-deck').shadowRoot.innerHTML.toLowerCase(); return ws.every(w => !t.includes(w.toLowerCase())); }, banned) && (await p.locator('[data-nav="later"]').count()) === 0 && await p.locator('.tu-x').isVisible(), '6 화면의 덱에도 금지 낱말 없음 · 아래 「나중에 하기」 없음 · 오른쪽 위 ×');
@@ -224,33 +231,51 @@ else {
     ok(vars.blue === '#2149EF' && vars.bg === 'rgb(249, 250, 255)' && vars.accent === 'rgb(33, 73, 239)' && vars.css === ':host{--blue', `6 덱 색 변수 적용(--blue ${vars.blue} · 바탕 ${vars.bg} · 강조 글자 ${vars.accent})`);
     await shot('01');
     await p.keyboard.press('ArrowRight'); await sleep(300);
-    ok(await pno() === '2 / 43' && (await onSlide())?.no === 2 && /이렇게 둘러봅니다/.test((await onSlide()).text) && await p.locator('[data-nav="restart"]').isVisible(), '6 → 키 = 다음 쪽(2쪽 「이렇게 둘러봅니다」) · 「처음부터」 보임');
+    ok(await pno() === '2 / 14' && (await onSlide())?.no === 2 && /묻는 것과 맡기는 것은/.test((await onSlide()).text) && await p.locator('[data-nav="restart"]').isVisible(), '6 → 키 = 다음 쪽(2쪽 「묻는 것과 맡기는 것은 무엇이 다른가」) · 「처음부터」 보임');
     await p.keyboard.press('ArrowLeft'); await sleep(200);
-    ok(await pno() === '1 / 43', '6 ← 키 = 앞 쪽');
+    ok(await pno() === '1 / 14', '6 ← 키 = 앞 쪽');
     await p.locator('.tu-steps li[data-chap="agent"]').click(); await sleep(1600);
     const cob = await p.evaluate(() => { const h = document.querySelector('.tu-deck'), s = h.shadowRoot.querySelector('section.slide.on'); const em = s.querySelector('.eyebrow em'); return { no: +s.dataset.no, cls: s.className, bg: getComputedStyle(s).backgroundColor, host: h.classList.contains('blue'), em: em ? [getComputedStyle(em).color, getComputedStyle(em).backgroundColor] : null }; });
-    ok(cob.no === 3 && /cobalt/.test(cob.cls) && cob.bg === 'rgb(33, 73, 239)' && cob.host, `6 파란 장(3쪽 1부 표지) = 파란 바탕 위 흰 글자 · 무대 밖 여백도 파랑 (${cob.bg} · 여백 ${cob.host} · ${JSON.stringify(cob.em)})`);
-    await p.locator('.tu-steps li[data-chap="doors"]').click(); await sleep(300);
-    const s13 = await onSlide(); await shot('13');
-    ok(s13?.no === 13 && await pno() === '13 / 43', `6 장 원 누르기 = 그 장 첫 쪽(소환 = 13쪽) (${s13?.no})`);
-    await p.locator('.tu-steps li[data-chap="doors"]').click(); for (let i = 0; i < 5; i++) { await p.locator('[data-nav="next"]').click(); await sleep(120); }
-    const s18 = await onSlide(); await shot('18');
-    ok(s18?.no === 18 && /MIT 허가서/.test(s18.text) && !banned.some(w => s18.text.toLowerCase().includes(w.toLowerCase())), '6 18쪽 IRIS = 제작자(학교·이름) 줄 대신 MIT 허가서');
-    ok(await p.evaluate(() => document.querySelector('.tu-steps li[data-chap="lab"]').classList.contains('lock')), '6 폴더를 만들기 전 = 실습·마무리 장 원 잠김');
-    await p.locator('.tu-steps li[data-chap="lab"]').click(); await sleep(200);
-    ok((await onSlide())?.no === 18, '6 잠긴 장 원은 눌러도 건너뛰지 않음');
-    await p.locator('.tu-steps li[data-chap="three"]').click(); await sleep(200);
-    for (let i = 0; i < 4; i++) { await p.locator('[data-nav="next"]').click(); await sleep(150); }
-    // 내 폴더(26쪽 뒤): 성별 → 역할 카드(× 빼기 · + 추가) → 폴더 나무 → 확인 창 → 승인해야 「다음」
-    ok(await pno() === '27 / 43' && await p.locator('.tu-deck').isHidden() && (await p.locator('.tu-gpick .tu-gcard').count()) === 2, `6 26쪽 다음 = 내 폴더 · 성별 먼저(남성·여성) (${await pno()})`);
+    ok(cob.no === 2 && /cobalt/.test(cob.cls) && cob.bg === 'rgb(33, 73, 239)' && cob.host, `6 파란 쪽(2쪽 물음) = 파란 바탕 위 흰 글자 · 무대 밖 여백도 파랑 (${cob.bg} · 여백 ${cob.host})`);
+    await shot('02');
+    for (const n of [3, 4]) { await p.locator('[data-nav="next"]').click(); await sleep(2400); await shot(String(n).padStart(2, '0')); } // 4쪽의 돌아오는 화살표가 다 그려진 뒤에 찍는다
+    // 4쪽 = 세 걸음이 도는 고리(2026-11-30 사용자 지정 "루프로 표현할 것"): 카드 사이 화살표 둘 + 셋째에서 첫째로 돌아오는 화살표 + 「되풀이」
+    const loop4 = await p.evaluate(() => { const s = document.querySelector('.tu-deck').shadowRoot.querySelector('section.slide.on'), c = [...s.querySelectorAll('.steps .card')].map(e => e.getBoundingClientRect()), g = [...s.querySelectorAll('.steps .go')].map(e => e.getBoundingClientRect()), ln = s.querySelector('.back .ln'), b = ln?.getBoundingClientRect(), mid = (r) => (r.left + r.right) / 2;
+      return { cards: c.length, between: g.length === 2 && g[0].left > c[0].right - 2 && g[0].right < c[1].left + 2 && g[1].left > c[1].right - 2 && g[1].right < c[2].left + 2, back: !!b && b.top >= c[2].bottom - 2 && Math.abs(b.right - mid(c[2])) < 8 && Math.abs(b.left - mid(c[0])) < 8, drawn: ln ? getComputedStyle(ln).strokeDashoffset : '', head: !!s.querySelector('.back .hd'), say: s.querySelector('.again')?.textContent || '' }; });
+    ok(loop4.cards === 3 && loop4.between && loop4.back && parseFloat(loop4.drawn) === 0 && loop4.head && /되풀이/.test(loop4.say), `6 4쪽 = 고리(카드 사이 화살표 둘 · 확인에서 생각으로 돌아오는 화살표 · 「${loop4.say}」) ${JSON.stringify({ between: loop4.between, back: loop4.back, drawn: loop4.drawn })}`);
+    const imgs4 = await p.evaluate(() => [...document.querySelector('.tu-deck').shadowRoot.querySelectorAll('section.slide.on img')].map(i => i.complete && i.naturalWidth > 0));
+    ok((await onSlide())?.no === 4 && imgs4.length === 3 && imgs4.every(Boolean), `6 4쪽 = 그림 카드 세 장이 모두 그려짐 (${imgs4.join()})`);
+    await p.locator('.tu-steps li[data-chap="iris"]').click(); await sleep(900);
+    const s5 = await onSlide(); await shot('05');
+    ok(s5?.no === 5 && await pno() === '5 / 14' && /에이전트 작업대/.test(s5.text), `6 장 원 누르기 = 그 장 첫 쪽(IRIS = 5쪽) (${s5?.no})`);
+    await p.locator('[data-nav="next"]').click(); await sleep(900);
+    const s6 = await onSlide(); await shot('06');
+    ok(s6?.no === 6 && /무료이고 소스가 열려 있습니다/.test(s6.text) && /읽은 내용만 그 AI 회사로 갑니다/.test(s6.text) && !banned.some(w => s6.text.toLowerCase().includes(w.toLowerCase())), '6 6쪽 = IRIS는 무료 · 두뇌는 내 계정 · 내 파일에서 무엇이 나가는지 밝힘');
+    ok(await p.evaluate(() => ['scenes', 'end'].every(c => document.querySelector(`.tu-steps li[data-chap="${c}"]`).classList.contains('lock'))), '6 폴더를 만들기 전 = 세 장면·마무리 장 원 잠김');
+    await p.locator('.tu-steps li[data-chap="scenes"]').click(); await sleep(200);
+    ok((await onSlide())?.no === 6, '6 잠긴 장 원은 눌러도 건너뛰지 않음');
+    await p.locator('[data-nav="next"]').click(); await sleep(900); await shot('07');
+    ok((await onSlide())?.no === 7 && /일할 자리/.test((await onSlide()).text) && /지난 자료/.test((await onSlide()).text) && /연장/.test((await onSlide()).text), '6 7쪽 = 일을 잘하게 하는 세 가지(일할 자리 · 지난 자료 · 연장)');
+    // 7쪽 = 그림 대신 실제 예시(2026-11-30 사용자 지정): 일할 자리 = 폴더 나무 · 지난 자료 = 폴더 안의 지난 파일 · 연장 = 들어 있는 도구(아이콘이 실제로 그려짐)
+    const ex7 = await p.evaluate(() => { const s = document.querySelector('.tu-deck').shadowRoot.querySelector('section.slide.on'), ex = [...s.querySelectorAll('.card .ex')]; return { n: ex.length, tree: ex[0]?.querySelectorAll('.tr').length, levels: ['R01-', 'D01-', 'P01-', 'P02-'].every(k => (ex[0]?.textContent || '').includes(k)), files: ex[1]?.querySelectorAll('.tr.f').length, old: /지난 자료/.test(ex[1]?.textContent || ''), kit: [...(ex[2]?.querySelectorAll('.kit img') || [])].map(i => i.complete && i.naturalWidth > 0), names: [...(ex[2]?.querySelectorAll('.kit b') || [])].map(e => e.firstChild.textContent.trim()).join(','), ids: [...(ex[2]?.querySelectorAll('.kit small') || [])].map(e => e.textContent.trim().split(' ')[0]), fit: [...(ex[2]?.querySelectorAll('.kit span') || [])].every(t => { const a = t.getBoundingClientRect(); return [...t.querySelectorAll('b, small')].every(x => x.getBoundingClientRect().right <= a.right + 1); }), pics: s.querySelectorAll('img[src*="/deck/img/"]').length }; });
+    ok(ex7.n === 3 && ex7.tree === 5 && ex7.levels && ex7.files === 4 && ex7.old && ex7.kit.length === 6 && ex7.kit.every(Boolean) && ex7.fit && ex7.pics === 0, `6 7쪽 = 실제 예시(폴더 나무 ${ex7.tree}줄 · 지난 파일 ${ex7.files}개 · 도구 타일 6개의 그림 · 글자가 타일 안에)`);
+    // 「연장」 = 정확한 이름으로(2026-11-30 사용자 지정 "한글 MCP가 정확하게 맞는거지... 정확하게 표기바람"): 프로그램 이름(한글 · 워드)이 아니라 MCP 이름 + 실제 서버 이름, 그리고 설치 패키지가 넣어 주는 기본 도구(카탈로그 base.mcp)에 있는 것만
+    const baseMcp = JSON.parse(fs.readFileSync(path.join(ROOT, 'daemon', 'tools-catalog.json'), 'utf8')).base.mcp;
+    ok(ex7.names === '한글 MCP,워드 MCP,엑셀 MCP,파워포인트 MCP,PDF MCP,Playwright MCP' && ex7.ids.join() === 'hwp-automation,word-automation,excel-automation,ppt-automation,pdf-automation,playwright' && ex7.ids.every(id => baseMcp.includes(id)), `6 7쪽 연장 = MCP 이름 + 실제 서버 이름(모두 기본 도구 목록에 있음) (${ex7.names} · ${ex7.ids.join()})`);
+    await p.locator('[data-nav="next"]').click(); await sleep(300);
+    // 내 폴더(7쪽 뒤): 성별 → 역할 카드(× 빼기 · + 추가) → 폴더 나무 → 확인 창 → 승인해야 「다음」
+    ok(await pno() === '8 / 14' && await p.locator('.tu-deck').isHidden() && (await p.locator('.tu-gpick .tu-gcard').count()) === 2, `6 7쪽 다음 = 내 폴더 · 성별 먼저(남성·여성) (${await pno()})`);
     ok(await p.locator('[data-nav="next"]').isDisabled() && await p.locator('.tu-gate').isVisible(), '6 내 폴더: 폴더를 만들기 전엔 「다음」 잠김 + 안내');
     await p.keyboard.press('ArrowRight'); await sleep(150);
-    ok(await pno() === '27 / 43', '6 → 키로도 잠금을 넘지 못함');
+    ok(await pno() === '8 / 14', '6 → 키로도 잠금을 넘지 못함');
     await shot('27-gender');
     await p.locator('.tu-gcard[data-gender="m"]').click(); await sleep(500);
     const cardsM = await p.evaluate(() => [...document.querySelectorAll('.tu-rg .tu-rc[data-role] .ps-img')].map(i => i.getAttribute('src').split('/').pop()).join(','));
     ok(cardsM === 'm1.webp,m2.webp,m3.webp,m4.webp,m5.webp' && (await p.locator('[data-act="add-role"]').count()) === 1, `6 남성 = 역할 순서대로 같은 사람 1~5번 모습 + 「+ 역할 추가」 (${cardsM})`);
-    ok((await p.locator('.tu-rc[data-role="0"] .ps-name').textContent()) === '교사' && await p.evaluate(() => { const n = document.querySelector('.tu-rc[data-role="0"] .ps-name').getBoundingClientRect(), im = document.querySelector('.tu-rc[data-role="0"] .ps-img').getBoundingClientRect(); const cx = (n.left + n.right) / 2 - im.left; return cx > im.width * .5 && cx < im.width * .8; }), '6 이름표 = 그림의 명찰 자리(가슴 오른쪽)에 역할 이름');
+    await shot('27-roles');
+    const roleNames = await p.evaluate(() => [...document.querySelectorAll('.tu-rg .tu-rc[data-role] .ps-name')].map(e => e.textContent).join(','));
+    ok(roleNames === '개발자,교사,연구자,직장인,학생', `6 역할 목록 = 가나다순(어느 직업도 앞세우지 않음) (${roleNames})`);
+    ok((await p.locator('.tu-rc[data-role="0"] .ps-name').textContent()) === '개발자' && await p.evaluate(() => { const n = document.querySelector('.tu-rc[data-role="0"] .ps-name').getBoundingClientRect(), im = document.querySelector('.tu-rc[data-role="0"] .ps-img').getBoundingClientRect(); const cx = (n.left + n.right) / 2 - im.left; return cx > im.width * .5 && cx < im.width * .8; }), '6 이름표 = 그림의 명찰 자리(가슴 오른쪽)에 역할 이름');
     await p.locator('.tu-gsw [data-gender="f"]').click(); await sleep(400);
     ok(/f1\.webp/.test(await p.locator('.tu-rc[data-role="0"] .ps-img').getAttribute('src')) && JSON.parse(fs.readFileSync(path.join(state, 'tutorial.json'), 'utf8')).gender === 'f', '6 머리의 「여성」 = 그림이 여성으로 · state\\tutorial.json 에 저장');
     await p.locator('.tu-gsw [data-gender="m"]').click(); await sleep(300);
@@ -259,20 +284,27 @@ else {
     await p.locator('[data-act="undo"]').click(); await sleep(100);
     ok(afterX === 4 && /학생/.test(toast) && (await p.locator('.tu-rc[data-role]').count()) === 5, `6 × = 그 역할 빼기 → 「되돌리기」 (${afterX}장 · ${toast.trim()})`);
     await p.locator('[data-act="add-role"]').click(); await sleep(100);
-    await p.locator('#tu-newrole').fill('교무부장'); await p.locator('#tu-newrole').press('Enter'); await sleep(250);
-    ok(await p.locator('.tu-tree').isVisible() && (await p.locator('[data-k="r"]').inputValue()) === '교무부장' && (await p.locator('#tu-me .ps-name').textContent()) === '교무부장' && /m6\.webp/.test(await p.locator('#tu-me .ps-img').getAttribute('src')), '6 + 역할 추가 = 이름 칸 → Enter → 폴더 나무(6번째 역할 = 6번 모습, 이름표 = 새 이름)');
+    ok(/디자이너/.test(await p.locator('#tu-newrole').getAttribute('placeholder')), '6 역할 이름 칸의 예시 = 직업과 무관한 낱말');
+    await p.locator('#tu-newrole').fill('디자이너'); await p.locator('#tu-newrole').press('Enter'); await sleep(250);
+    ok(await p.locator('.tu-tree').isVisible() && (await p.locator('[data-k="r"]').inputValue()) === '디자이너' && /\(Designer\)/.test(await p.locator('.tu-tr.lv1 .tu-ten').textContent()) && (await p.locator('#tu-me .ps-name').textContent()) === '디자이너' && /m6\.webp/.test(await p.locator('#tu-me .ps-img').getAttribute('src')), '6 + 역할 추가 = 이름 칸 → Enter → 폴더 나무(6번째 역할 = 6번 모습, 이름표 = 새 이름)');
     await shot('27-new-role');
     await p.locator('[data-act="rm-role"]').click(); await sleep(200);
-    ok((await p.locator('.tu-rc[data-role]').count()) === 5 && /교무부장/.test(await p.locator('.tu-toast').textContent().catch(() => '')), '6 나무 안 「이 역할 빼기」 = 역할 목록으로 + 되돌리기');
+    ok((await p.locator('.tu-rc[data-role]').count()) === 5 && /디자이너/.test(await p.locator('.tu-toast').textContent().catch(() => '')), '6 나무 안 「이 역할 빼기」 = 역할 목록으로 + 되돌리기');
+    // 영어 사전: 뜻이 여럿인 말은 직업과 무관한 쪽으로(2026-11-29 — 「업무」가 School Affairs 로 붙던 것)
+    await p.locator('.tu-rc[data-role="3"]').click(); await sleep(250);
+    await p.locator('[data-q="업무"]').click(); await sleep(150);
+    const workEn = await p.locator('#tu-tree .tu-tr.lv2 .tu-ten').first().textContent();
+    ok((await p.locator('[data-k="r"]').inputValue()) === '직장인' && workEn === '(Work)', `6 직장인의 「업무」 = (Work) — 학교 뜻의 영어가 붙지 않음 (${workEn})`);
+    await p.locator('[data-rm="d.0"]').click(); await sleep(100); await p.locator('[data-act="grid"]').click(); await sleep(150);
     await p.locator('[data-act="add-role"]').click(); await p.locator('#tu-newrole').fill('임시'); await p.locator('#tu-newrole').press('Enter'); await sleep(200);
     await p.keyboard.press('Escape'); await sleep(150);
     ok(await p.locator('#tutorial').isVisible() && (await p.locator('.tu-rc[data-role]').count()) === 6, '6 Esc = 나무 → 역할 카드로(튜토리얼은 그대로)');
     await p.locator('[data-rx="5"]').click(); await sleep(100);
-    await p.locator('.tu-rc[data-role="0"]').click(); await sleep(250);
+    await p.locator('.tu-rc[data-role="1"]').click(); await sleep(250);
     ok((await p.locator('[data-k="r"]').inputValue()) === '교사' && /\(Teacher\)/.test(await p.locator('.tu-tr.lv1 .tu-ten').textContent()), '6 「교사」 카드 = 교사 폴더 나무 · 영어는 자동(Teacher)');
     ok((await p.locator('#tutorial input[data-k$=".en"], #tutorial [data-k="r.en"]').count()) === 0, '6 영어 입력칸 없음(사용자에게 묻지 않음)');
     await p.locator('[data-q="수업"]').click(); await p.locator('[data-q="담임"]').click(); await sleep(100);
-    await p.locator('[data-add="p.0"]').click(); await p.keyboard.type('물리학'); await p.locator('[data-k="per.0.0"]').selectOption({ index: 3 });
+    await p.locator('[data-add="p.0"]').click(); await p.keyboard.type('물리학'); await p.locator('[data-k="per.0.0"]').selectOption({ index: 4 }); // 기간 = 없음 · 올해 · 내년 · 1학기 · 2학기(연도 먼저)
     await p.locator('[data-add="p.0"]').click(); await p.keyboard.type('과학탐구실험');
     await p.locator('[data-k="p.0.1"]').press('1'); await p.locator('[data-k="p.0.1"]').press('Backspace'); // 숫자 키가 확인 카드로 새지 않고 입력칸에만
     ok(await p.evaluate(() => [...document.querySelectorAll('#tutorial [class]')].every(e => !e.classList.contains('sub'))), '6 튜토리얼이 전역 클래스 .sub(보조 작업 서랍)를 쓰지 않음');
@@ -301,22 +333,29 @@ else {
     await p.locator('#tu-make').click(); await sleep(150); await p.locator('[data-m="yes"]').click(); await p.waitForSelector('#tu-made', { timeout: 30000 }).catch(() => {});
     ok(warned === 1 && relock && /모두 이미 있습니다/.test(await p.locator('#tu-made').textContent().catch(() => '')) && !(await p.locator('[data-nav="next"]').isDisabled()), '6 만든 뒤 고치면 노란 띠 + 「다음」 다시 잠김 → 다시 승인하면 열림(이미 있는 폴더는 그대로)');
     await p.locator('[data-nav="next"]').click(); await sleep(300);
-    ok((await onSlide())?.no === 27 && await pno() === '28 / 43' && !(await p.evaluate(() => document.querySelector('.tu-steps li[data-chap="lab"]').classList.contains('lock'))), '6 다음 = 27쪽 레퍼런스(덱) · 실습 장 잠금 풀림');
-    await p.locator('.tu-steps li[data-chap="end"]').click(); await sleep(250);
-    ok((await onSlide())?.no === 38 && /IRIS 열기/.test((await onSlide()).text) && /이미 끝났습니다/.test((await onSlide()).text), '6 마무리 장 = 38쪽 「직접 해 보기」(① IRIS 열기 — 이미 끝났습니다)');
-    await p.locator('[data-nav="next"]').click(); await sleep(400); await shot('usage');
+    await sleep(700);
+    const s8 = await onSlide(); await shot('08');
+    const tree8 = await p.evaluate(() => { const s = document.querySelector('.tu-deck').shadowRoot.querySelector('section.slide.on'); return { rows: s.querySelectorAll('.tree .tr').length, sel: s.querySelector('.tree .tr.sel')?.textContent || '', made: s.querySelectorAll('.tree .tr.new').length, old: s.querySelectorAll('.tree em.old').length }; });
+    ok(s8?.no === 8 && await pno() === '9 / 14' && /회사원이 맡깁니다/.test(s8.text) && !(await p.evaluate(() => document.querySelector('.tu-steps li[data-chap="scenes"]').classList.contains('lock'))), '6 다음 = 8쪽 첫 장면(회사원의 보고서) · 세 장면 장 잠금 풀림');
+    ok(tree8.rows === 8 && /P02-고객 초청 행사/.test(tree8.sel) && /여기서 맡김/.test(tree8.sel) && tree8.made === 1 && tree8.old === 1, `6 장면 쪽 = 폴더 나무(고른 폴더 「여기서 맡김」 · 지난 자료 · 새로 만듦) (${tree8.rows}줄 · ${tree8.sel.trim()})`);
+    await p.locator('[data-nav="next"]').click(); await sleep(900); await shot('09');
+    ok((await onSlide())?.no === 9 && /가게 사장이 맡깁니다/.test((await onSlide()).text), '6 9쪽 = 가게 사장의 지출표');
+    await p.locator('[data-nav="next"]').click(); await sleep(900); await shot('10');
+    ok((await onSlide())?.no === 10 && /일이 아니어도 맡깁니다/.test((await onSlide()).text), '6 10쪽 = 가족 여행(일이 아니어도)');
+    await p.locator('.tu-steps li[data-chap="end"]').click(); await sleep(400); await shot('usage');
+    ok(await pno() === '12 / 14' && await p.locator('.tu-deck').isHidden(), `6 마무리 장 = IRIS 사용법부터(10쪽 뒤) (${await pno()})`);
     // 사용법 = 실제 화면 캡처 · 누르면 크게 보기, Esc 는 크게 보기만 닫는다
     await p.locator('.tu-pic.shot').click(); await sleep(150);
     const zoomed = await p.locator('.tu-zoom').isVisible();
     await p.keyboard.press('Escape'); await sleep(150);
-    ok(zoomed && !(await p.locator('.tu-zoom').isVisible()) && await p.locator('#tutorial').isVisible() && /여러 에이전트/.test(await p.locator('.tu-text h2').textContent()), '6 38쪽 다음 = IRIS 사용법 캡처 · 크게 보기 → Esc = 크게 보기만 닫힘');
-    await p.locator('[data-nav="next"]').click(); await sleep(250);
-    ok((await onSlide())?.no === 39, '6 사용법 다음 = 39쪽(40쪽 강사 소개는 없음)');
-    await p.locator('[data-nav="next"]').click(); await sleep(250);
-    const s41 = await onSlide();
-    ok(s41?.no === 41 && /좋은 몸을 고르고/.test(s41.text) && !/감사합니다|iris-workspace\.com/.test(s41.text), '6 41쪽 = 오늘의 한 문장(QR·인사 뺌)');
+    ok(zoomed && !(await p.locator('.tu-zoom').isVisible()) && await p.locator('#tutorial').isVisible() && /여러 에이전트/.test(await p.locator('.tu-text h2').textContent()), '6 10쪽 다음 = IRIS 사용법 캡처 · 크게 보기 → Esc = 크게 보기만 닫힘');
+    await p.locator('[data-nav="next"]').click(); await sleep(900);
+    const s11 = await onSlide(); await shot('11');
+    ok(s11?.no === 11 && /이제 첫 대화를/.test(s11.text) && /무엇을\s*·\s*어떤 자료로\s*·\s*어떤 모양으로/.test(s11.text) && /먼저 확인하세요/.test(s11.text) && await p.evaluate(() => document.querySelector('.tu-deck').classList.contains('blue')), '6 사용법 다음 = 11쪽 마무리(맡길 때 말할 세 가지 · 개인정보 · 비공개 자료 확인)');
     await p.locator('[data-nav="next"]').click(); await sleep(250); await shot('finish');
-    ok(await pno() === '43 / 43' && (await p.locator('#tu-fc-agent').inputValue()) === 'codex' && /물리학/.test(await p.locator('#tu-fc-folder').inputValue()) && await p.locator('[data-nav="next"]').isHidden(), '6 마지막 = 「첫 대화 해 보기」: 주도 에이전트(코덱스) · 방금 만든 폴더');
+    const fin = await p.evaluate(() => ({ h: document.querySelector('.tu-text h2').textContent, icons: [...document.querySelectorAll('.tu-icons b')].map(b => b.textContent).join(','), imgs: [...document.querySelectorAll('.tu-art img')].map(i => i.complete && i.naturalWidth > 0) }));
+    ok(/첫 요청/.test(fin.h) && fin.icons === '일할 자리,지난 자료,연장' && fin.imgs.length === 1 && fin.imgs[0], `6 마지막 장면 = 일하는 IRIS 그림 한 장 + 세 가지(일할 자리 · 지난 자료 · 연장)를 글로 (${fin.icons})`);
+    ok(await pno() === '14 / 14' && (await p.locator('#tu-fc-agent').inputValue()) === 'codex' && /물리학/.test(await p.locator('#tu-fc-folder').inputValue()) && await p.locator('[data-nav="next"]').isHidden(), '6 마지막 = 「첫 대화 해 보기」: 주도 에이전트(코덱스) · 방금 만든 폴더');
     await p.keyboard.press('Escape'); await sleep(150);
     ok(await p.locator('#tutorial').isVisible(), '6 Esc 는 튜토리얼을 닫거나 작업 중단으로 새지 않는다');
     await p.locator('[data-act="first"]').click();
@@ -477,19 +516,19 @@ else {
     await p.locator('#tl-q').fill(''); await shot('s-tools');
     await p.locator('#st-nav [data-pane="about"]').click(); await sleep(200);
     await p.locator('#st-tutorial').click(); await sleep(1200);
-    ok(await p.locator('#tutorial').isVisible() && !(await p.locator('#settings').isVisible()) && await p.locator('.tu-pno').textContent() === '1 / 43', '7 「튜토리얼 다시 보기」 = 설정 닫고 엶 · 끝까지 봤으면 처음부터');
+    ok(await p.locator('#tutorial').isVisible() && !(await p.locator('#settings').isVisible()) && await p.locator('.tu-pno').textContent() === '1 / 14', '7 「튜토리얼 다시 보기」 = 설정 닫고 엶 · 끝까지 봤으면 처음부터');
     for (let i = 0; i < 3; i++) { await p.keyboard.press('ArrowRight'); await sleep(150); }
     await sleep(900); await p.locator('.tu-x').click(); await sleep(400);
     ok(!(await p.locator('#tutorial').isVisible()) && JSON.parse(fs.readFileSync(path.join(state, 'tutorial.json'), 'utf8')).step === 'd4', '7 × = 바로 닫힘(적던 것 없음) · 보던 쪽 d4 저장');
     await p.evaluate(() => Settings.show('about')); await sleep(200); await p.locator('#st-tutorial').click(); await sleep(1200);
-    ok(await p.locator('.tu-pno').textContent() === '4 / 43' && await p.locator('[data-nav="restart"]').isVisible(), '7 다시 보기 = 보던 쪽(4쪽)에서 이어서 · 「처음부터」 보임');
+    ok(await p.locator('.tu-pno').textContent() === '4 / 14' && await p.locator('[data-nav="restart"]').isVisible(), '7 다시 보기 = 보던 쪽(4쪽)에서 이어서 · 「처음부터」 보임');
     await p.locator('[data-nav="restart"]').click(); await sleep(200);
-    ok(await p.locator('.tu-pno').textContent() === '1 / 43', '7 「처음부터」 = 1쪽');
+    ok(await p.locator('.tu-pno').textContent() === '1 / 14', '7 「처음부터」 = 1쪽');
     // 이미 역할 폴더가 있는 다시 보기: 실제 구조를 「이미 있음」으로 · 잠금 없음 · 같은 한글 이름은 그 폴더로
-    await p.locator('.tu-steps li[data-chap="three"]').click(); await sleep(150); for (let i = 0; i < 4; i++) { await p.locator('[data-nav="next"]').click(); await sleep(150); }
+    await p.locator('.tu-steps li[data-chap="iris"]').click(); await sleep(150); for (let i = 0; i < 3; i++) { await p.locator('[data-nav="next"]').click(); await sleep(150); }
     await sleep(300);
     const exCards = await p.locator('.tu-rc.exist').count();
-    ok(exCards === 1 && (await p.locator('.tu-rc.exist .tu-rx').count()) === 0 && /이미 있음/.test(await p.locator('.tu-rc.exist').textContent()) && !(await p.locator('[data-nav="next"]').isDisabled()) && !(await p.evaluate(() => document.querySelector('.tu-steps li[data-chap="lab"]').classList.contains('lock'))), `7 다시 보기 내 폴더 = 실제 역할 카드 「이미 있음」(× 없음) · 「다음」·장 잠금 없음 (${exCards}장)`);
+    ok(exCards === 1 && (await p.locator('.tu-rc.exist .tu-rx').count()) === 0 && /이미 있음/.test(await p.locator('.tu-rc.exist').textContent()) && !(await p.locator('[data-nav="next"]').isDisabled()) && !(await p.evaluate(() => document.querySelector('.tu-steps li[data-chap="scenes"]').classList.contains('lock'))), `7 다시 보기 내 폴더 = 실제 역할 카드 「이미 있음」(× 없음) · 「다음」·장 잠금 없음 (${exCards}장)`);
     await shot('r-grid');
     await p.locator('.tu-rc.exist').first().click(); await sleep(400);
     const ro = await p.locator('#tu-tree .tu-tr.ro').count(), roIn = await p.locator('#tu-tree .tu-tr.ro input').count();
@@ -516,7 +555,7 @@ else {
     ok(await p.locator('.tu-modal').isVisible(), '7 → 키로 지나가도 같은 확인 창');
     await p.locator('[data-m="skip"]').click(); await sleep(300);
     ok(await pno() !== buildNo && dCount() === 2, '7 「안 만들고 넘어가기」 = 다음 장면 · 폴더 없음');
-    for (let i = 0; i < 30 && await pno() !== '43 / 43'; i++) { await p.locator('[data-nav="next"]').click(); await sleep(120); }
+    for (let i = 0; i < 30 && await pno() !== '14 / 14'; i++) { await p.locator('[data-nav="next"]').click(); await sleep(120); }
     const fopts = await p.locator('#tu-fc-folder option').evaluateAll(os => os.map(o => o.value));
     ok(await p.locator('.tu-first .tu-made.warn [data-act="to-build"]').isVisible() && fopts.includes('') && fopts.includes('R01-교사(Teacher)\\D01-수업(Teaching)') && (await p.locator('[data-act="open-sel"]').count()) === 1, `7 마지막 장면 = 「아직 만들지 않았어요」 + 되돌아가기 · 폴더 고르기에 있던 폴더도 · 「폴더 열기」 (${fopts.slice(0, 4).join(' | ')})`);
     await shot('r-finish-left');
@@ -531,13 +570,13 @@ else {
     ok(!(await p.locator('#tutorial').isVisible()) && dCount() === 2, '7 「안 만들고 닫기」 = 닫힘 · 아무 폴더도 만들지 않음');
     // 다시 열어 「만들고 넘어가기」 = 실제 폴더가 생기고 다음 장면 · 마지막 장면 폴더 고르기 맨 앞
     await p.evaluate(() => Settings.show('about')); await sleep(200); await p.locator('#st-tutorial').click(); await sleep(1200);
-    await p.locator('.tu-steps li[data-chap="three"]').click(); await sleep(150); for (let i = 0; i < 4; i++) { await p.locator('[data-nav="next"]').click(); await sleep(150); }
+    await p.locator('.tu-steps li[data-chap="iris"]').click(); await sleep(150); for (let i = 0; i < 3; i++) { await p.locator('[data-nav="next"]').click(); await sleep(150); }
     await sleep(300); await p.locator('.tu-rc.exist').first().click(); await sleep(400);
     await p.locator('.tu-tadd[data-add="d"]').click(); await p.keyboard.type('연수'); await sleep(900);
     await p.locator('[data-nav="next"]').click(); await sleep(500); await p.locator('[data-m="make"]').click();
     await p.waitForSelector('.tu-modal', { state: 'detached', timeout: 30000 }).catch(() => {}); await sleep(300);
     ok(fs.existsSync(path.join(soulR, 'R01-교사(Teacher)', 'D03-연수(Training)', 'AGENTS.md')) && await pno() !== buildNo, '7 「만들고 넘어가기」 = 디스크에 D03-연수(Training) + 규칙 메모 · 다음 장면');
-    for (let i = 0; i < 30 && await pno() !== '43 / 43'; i++) { await p.locator('[data-nav="next"]').click(); await sleep(120); }
+    for (let i = 0; i < 30 && await pno() !== '14 / 14'; i++) { await p.locator('[data-nav="next"]').click(); await sleep(120); }
     ok((await p.locator('#tu-fc-folder').inputValue()) === 'R01-교사(Teacher)\\D03-연수(Training)' && !(await p.locator('.tu-first .tu-made.warn').count()), `7 마지막 장면 = 방금 만든 폴더가 맨 앞 · 경고 없음 (${await p.locator('#tu-fc-folder').inputValue()})`);
     await p.locator('.tu-x').click(); await sleep(400);
     ok(!(await p.locator('#tutorial').isVisible()), '7 만든 뒤 × = 묻지 않고 닫힘');

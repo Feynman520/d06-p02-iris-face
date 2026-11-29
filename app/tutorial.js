@@ -8,6 +8,11 @@
    · 내 폴더: 역할이 이미 있으면(다시 보기) 실제 R/D/P 를 「이미 있음」으로 잠가 깔고 새 줄만 더한다. 「다음」 잠금은 역할 폴더가 하나도 없던 첫 실행에만.
    → v2.96(2026-10-27 신고): 잠금이 없는 다시 보기에서 만들지 않은 계획을 둔 채 앞으로 지나가거나 닫으면 묻는다(돌아가기·안 만들고·만들고, leaveBuild) ·
      만든 뒤 「폴더 열기」 · 「첫 대화」 폴더 고르기에 있던 폴더도 · 안 만들고 넘어왔으면 그 자리에서 알리고 되돌아가기.
+   → 새 튜토리얼 「모두를 위한 에이전트」(2026-11-29 사용자 결정 "튜토리얼을 중립적으로 새로 만들자" — 설계 = D09 사업화 준비 순서표 4-1절, 시안 = docs\시안-새 튜토리얼-2026-11-29\):
+   · 본문 = 이 저장소에 손으로 쓴 덱 11쪽(app/tutorial/deck/slides.html · deck.css — 연수 덱 변환을 그만둠. 고친 뒤 scripts/build-tutorial-deck.py 로 글꼴 · 쪽 목록을 다시 만든다). 영상 없음.
+     어느 직업의 것도 아니게 쓴다(세 장면 = 회사원 · 가게 사장 · 가족). 그림 속 에이전트 = 사람 모양 로봇 IRIS(튜토리얼 그림에만 씀).
+   · 14장면 = 덱 11쪽 + 7쪽 뒤 「내 폴더 만들기」 · 10쪽 뒤 「IRIS 사용법」 · 맨 끝 「첫 대화 해 보기」. 머리 = 장 5개(시작 · 에이전트 · IRIS · 세 장면 · 마무리).
+   · 직접 해 보는 장면 셋의 동작은 그대로다 — 역할 목록은 가나다순, 예시 낱말과 영어 사전만 직업과 무관하게 고쳤다.
    데몬: GET /api/tutorial · GET /api/tutorial/existing · POST /api/tutorial/{plan,structure,done,prefs} · POST /api/open-folder · GET /api/relay/ready. 설계 = docs\설계-튜토리얼-2026-10-19.md */
 window.Tutorial = (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -17,20 +22,23 @@ window.Tutorial = (() => {
   const el = () => $('#tutorial');
   const isOpen = () => !!el() && !el().hidden;
 
-  // ---------- 영어 이름 = 내장 사전(학교·업무 낱말). 사전에 없는 말은 영어를 붙이지 않는다(사용자에게 묻지 않음). ----------
+  // ---------- 영어 이름 = 내장 사전(자주 쓰는 역할 · 영역 낱말). 사전에 없는 말은 영어를 붙이지 않는다(사용자에게 묻지 않음). ----------
+  // 뜻이 여럿인 말은 직업과 무관한 쪽으로 옮긴다(업무 = Work · 가정 = Household · 보건 = Health Care · 사회 = Society · 정보 = Information) — 학교 뜻은 「학교업무」 · 「가정교과」처럼 따로 적은 이름에만.
   const EN = {
-    교사: 'Teacher', 연구자: 'Researcher', 개발자: 'Developer', 직장인: 'Office Worker', 학생: 'Student', 교감: 'Vice Principal', 교장: 'Principal', 부장: 'Department Head', 교무부장: 'Academic Affairs Head', 강사: 'Instructor', 대학원생: 'Graduate Student', 저자: 'Author', 부모: 'Parent', 가족: 'Family', 개인: 'Personal', 사업: 'Business', 창업: 'Startup',
-    수업: 'Teaching', 담임: 'Homeroom', 부담임: 'Assistant Homeroom', 업무: 'School Affairs', 연수: 'Training', 평가: 'Assessment', 상담: 'Counseling', 진로: 'Career', 생활지도: 'Student Guidance', 행정: 'Administration', 동아리: 'Club', 방과후: 'After School', 행사: 'Events', 연구: 'Research', 논문: 'Papers', 과제: 'Assignments', 학회: 'Conferences', 연구회: 'Research Group', 전학공: 'Teacher Learning Community', 제품: 'Products', 오픈소스: 'Open Source', 공부: 'Learning', 보고서: 'Reports', 회의: 'Meetings', 자기계발: 'Self-Development', 재무: 'Finance', 건강: 'Health', 여행: 'Travel', 집: 'Home', 독서: 'Reading', 글쓰기: 'Writing', 출판: 'Publishing', 홍보: 'Promotion', 예산: 'Budget', 계약: 'Contracts', 민원: 'Civil Affairs', 공문: 'Official Letters', 기획: 'Planning', 운영: 'Operations',
-    물리: 'Physics', 물리학: 'Physics', 화학: 'Chemistry', 생명과학: 'Life Science', 생물: 'Biology', 지구과학: 'Earth Science', 과학: 'Science', 통합과학: 'Integrated Science', 수학: 'Mathematics', 국어: 'Korean', 영어: 'English', 사회: 'Social Studies', 역사: 'History', 한국사: 'Korean History', 지리: 'Geography', 윤리: 'Ethics', 정보: 'Informatics', 기술: 'Technology', 가정: 'Home Economics', 기술가정: 'Technology and Home Economics', 음악: 'Music', 미술: 'Art', 체육: 'Physical Education', 보건: 'Health Education', 도덕: 'Moral Education', 일본어: 'Japanese', 중국어: 'Chinese', 인공지능: 'Artificial Intelligence', 코딩: 'Coding', 프로그래밍: 'Programming', 천문학: 'Astronomy', 로봇: 'Robotics', 환경: 'Environment', 경제: 'Economics', 법: 'Law',
+    교사: 'Teacher', 연구자: 'Researcher', 개발자: 'Developer', 직장인: 'Office Worker', 회사원: 'Office Worker', 자영업자: 'Business Owner', 가게사장: 'Shop Owner', 사업가: 'Entrepreneur', 디자이너: 'Designer', 작가: 'Writer', 학생: 'Student', 교감: 'Vice Principal', 교장: 'Principal', 부장: 'Department Head', 교무부장: 'Academic Affairs Head', 강사: 'Instructor', 대학원생: 'Graduate Student', 저자: 'Author', 부모: 'Parent', 가족: 'Family', 개인: 'Personal', 사업: 'Business', 창업: 'Startup',
+    수업: 'Teaching', 담임: 'Homeroom', 부담임: 'Assistant Homeroom', 업무: 'Work', 학교업무: 'School Affairs', 가게살림: 'Bookkeeping', 고객관리: 'Customer Care', 제품개발: 'Product Development', 연수: 'Training', 평가: 'Assessment', 상담: 'Counseling', 진로: 'Career', 생활지도: 'Student Guidance', 행정: 'Administration', 동아리: 'Club', 방과후: 'After School', 행사: 'Events', 연구: 'Research', 논문: 'Papers', 과제: 'Assignments', 학회: 'Conferences', 연구회: 'Research Group', 전학공: 'Teacher Learning Community', 제품: 'Products', 오픈소스: 'Open Source', 공부: 'Learning', 보고서: 'Reports', 회의: 'Meetings', 자기계발: 'Self-Development', 재무: 'Finance', 건강: 'Health', 여행: 'Travel', 집: 'Home', 독서: 'Reading', 글쓰기: 'Writing', 출판: 'Publishing', 홍보: 'Promotion', 예산: 'Budget', 계약: 'Contracts', 민원: 'Civil Affairs', 공문: 'Official Letters', 기획: 'Planning', 운영: 'Operations',
+    물리: 'Physics', 물리학: 'Physics', 화학: 'Chemistry', 생명과학: 'Life Science', 생물: 'Biology', 지구과학: 'Earth Science', 과학: 'Science', 통합과학: 'Integrated Science', 수학: 'Mathematics', 국어: 'Korean', 영어: 'English', 사회: 'Society', 사회교과: 'Social Studies', 역사: 'History', 한국사: 'Korean History', 지리: 'Geography', 윤리: 'Ethics', 정보: 'Information', 정보교과: 'Informatics', 기술: 'Technology', 가정: 'Household', 가정교과: 'Home Economics', 기술가정: 'Technology and Home Economics', 음악: 'Music', 미술: 'Art', 체육: 'Physical Education', 보건: 'Health Care', 보건교육: 'Health Education', 도덕: 'Moral Education', 일본어: 'Japanese', 중국어: 'Chinese', 인공지능: 'Artificial Intelligence', 코딩: 'Coding', 프로그래밍: 'Programming', 천문학: 'Astronomy', 로봇: 'Robotics', 환경: 'Environment', 경제: 'Economics', 법: 'Law',
     세특: 'Student Records', 생기부: 'Student Records', 수행평가: 'Performance Assessment', 지필평가: 'Written Exams', 시험: 'Exams', 출제: 'Exam Writing', 채점: 'Grading', 성적: 'Grades', 학급: 'Class', 학급운영: 'Class Management', 학부모: 'Parents', 가정통신문: 'Parent Letters', 계획서: 'Plans', 결과보고: 'Result Report', 공개수업: 'Open Class', 수업나눔: 'Lesson Sharing', 교육과정: 'Curriculum', 교재: 'Textbook', 학습지: 'Worksheets', 실험: 'Experiments', 탐구: 'Inquiry', 프로젝트: 'Project', 캠프: 'Camp', 축제: 'Festival', 체험학습: 'Field Trip', 수학여행: 'School Trip', 입시: 'Admissions', 대입: 'College Admissions', 면접: 'Interview', 자소서: 'Personal Statement', 졸업: 'Graduation', 입학: 'Admission', 학기: 'Semester', 방학: 'Vacation', 상담기록: 'Counseling Records', 출결: 'Attendance', 시간표: 'Timetable', 발표: 'Presentation', 강의: 'Lectures', 수업자료: 'Class Materials', 홈페이지: 'Homepage', 앱: 'App', 블로그: 'Blog', 유튜브: 'YouTube', 마케팅: 'Marketing', 영업: 'Sales', 인사: 'HR', 회계: 'Accounting', 세금: 'Taxes', 보험: 'Insurance', 투자: 'Investment',
   };
   const enOf = (ko) => EN[String(ko || '').trim().replace(/\s+/g, '')] || '';
 
   // ---------- 장(chapter)·장면 ----------
   const DECK = '/app/tutorial/deck';
-  const CHAPTERS = [['start', '시작', 1, 2], ['agent', '에이전트', 3, 8], ['map', '지도', 9, 12], ['doors', '소환', 13, 22], ['three', '3가지', 23, 30], ['lab', '실습', 31, 37], ['end', '마무리', 38, 99]];
+  // 장 다섯: [이름표, 화면의 말, 첫 쪽, 끝 쪽]. 직접 해 보는 장면의 자리 = 「세 가지」(7쪽) 뒤에 내 폴더 · 세 장면(10쪽) 뒤에 사용법 · 맨 끝에 첫 대화.
+  const CHAPTERS = [['start', '시작', 1, 1], ['agent', '에이전트', 2, 4], ['iris', 'IRIS', 5, 7], ['scenes', '세 장면', 8, 10], ['end', '마무리', 11, 99]];
+  const BUILD_AFTER = 7, USAGE_AFTER = 10;
   const chapOf = (no) => (CHAPTERS.find(([, , a, b]) => no >= a && no <= b) || CHAPTERS.at(-1))[0];
-  let SCENES = [{ id: 'build', kind: 'build', chap: 'three' }, { id: 'usage', kind: 'usage', chap: 'end' }, { id: 'finish', kind: 'finish', chap: 'end' }];
+  let SCENES = [{ id: 'build', kind: 'build', chap: 'iris' }, { id: 'usage', kind: 'usage', chap: 'end' }, { id: 'finish', kind: 'finish', chap: 'end' }];
   const buildIdx = () => SCENES.findIndex(s => s.kind === 'build');
   /** 덱 쪽 목록(manifest) → 장면 줄. 덱을 못 읽으면 IRIS 장면 3개만(튜토리얼 자체는 돈다). */
   function makeScenes(man) {
@@ -38,36 +46,26 @@ window.Tutorial = (() => {
     const out = [];
     for (const s of man.slides) {
       out.push({ id: `d${s.no}`, kind: 'deck', no: s.no, chap: chapOf(s.no), title: s.title });
-      if (s.no === 26) out.push({ id: 'build', kind: 'build', chap: 'three' });
-      if (s.no === 38) out.push({ id: 'usage', kind: 'usage', chap: 'end' });
+      if (s.no === BUILD_AFTER) out.push({ id: 'build', kind: 'build', chap: 'iris' });
+      if (s.no === USAGE_AFTER) out.push({ id: 'usage', kind: 'usage', chap: 'end' });
     }
-    if (!out.some(s => s.kind === 'build')) out.push({ id: 'build', kind: 'build', chap: 'three' });
+    if (!out.some(s => s.kind === 'build')) out.push({ id: 'build', kind: 'build', chap: 'iris' });
     if (!out.some(s => s.kind === 'usage')) out.push({ id: 'usage', kind: 'usage', chap: 'end' });
     out.push({ id: 'finish', kind: 'finish', chap: 'end' });
     SCENES = out;
   }
 
   // ---------- 덱(그림자 DOM) ----------
-  // 안티그래비티 화면 잠금(2026-11-27, 데몬의 판정 state = locked): 덱의 「터미널」 쪽에 있는 안티그래비티 CLI 설치 명령을 보이지 않고 그 자리에 「곧 열립니다」를 적는다 —
-  // 잠긴 PC 에서는 설치해도 IRIS 에서 쓸 수 없으므로. 덱 파일은 고치지 않고 그릴 때만 바꾼다(잠금이 풀리면 원본 그대로 보인다). 다른 회사의 줄 · 앱 · IDE 소개는 그대로다.
-  function lockDeck(root) {
-    let n = 0;
-    for (const code of root.querySelectorAll('.drow code')) {
-      if (!/antigravity\.google\/cli/i.test(code.textContent || '')) continue;
-      code.textContent = 'IRIS 에서는 곧 열립니다'; code.className = 'soon'; n++;
-    }
-    if (n) { const st = document.createElement('style'); st.textContent = '.drow code.soon{font-family:inherit;font-weight:600;background:none;color:var(--mute);border:2px solid var(--line)}'; root.appendChild(st); }
-    return n;
-  }
+  // 안티그래비티 화면 잠금(2026-11-27): 새 덱(2026-11-29)에는 안티그래비티가 나오는 쪽이 없다 — 옛 덱의 CLI 설치 명령을 바꿔 그리던 lockDeck 은 덱과 함께 없앴다.
+  // 덱에 안티그래비티를 다시 적게 되면 잠긴 갈래(「곧 열립니다」)를 함께 넣는다(verify:agy-lock 이 덱에 그 이름이 없는지 본다).
   let deckP = null;
   function loadDeck() {
     if (deckP) return deckP;
     deckP = (async () => {
       const get = async (f, kind) => { const r = await fetch(`${DECK}/${f}`); if (!r.ok) throw new Error(f); return kind === 'json' ? r.json() : r.text(); };
-      const [css, html, man, agy] = await Promise.all([get('deck.css'), get('slides.html'), get('manifest.json', 'json'), fetch('/api/antigravity/status').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
+      const [css, html, man] = await Promise.all([get('deck.css'), get('slides.html'), get('manifest.json', 'json')]);
       const host = $('.tu-deck', el()); const sr = host.shadowRoot || host.attachShadow({ mode: 'open' });
       sr.innerHTML = `<style>${css}</style><div id="stage">${html}</div>`;
-      if (agy?.state === 'locked') lockDeck(sr);
       sr.addEventListener('click', (e) => { if (e.target.closest?.('a')) e.preventDefault(); }); // 덱 안 링크로 창이 다른 곳으로 가지 않게
       if (typeof ResizeObserver === 'function') new ResizeObserver(fitDeck).observe(host);
       makeScenes(man); return man;
@@ -93,13 +91,14 @@ window.Tutorial = (() => {
   const IMG = (n) => `/app/tutorial/${n}.webp`;
   const pts = (a, cls = '') => `<ol class="tu-pts ${cls}">${a.map(([k, s], i) => `<li><b>${i + 1}</b><span><strong>${k}</strong>${s ? `<small>${s}</small>` : ''}</span></li>`).join('')}</ol>`;
   const head = (k, h, extra = '') => `<div class="tu-k">${k}</div><h2>${h}</h2><div class="tu-rule"></div>${extra}`;
-  const ICONS = () => `<div class="tu-icons done">${[['map', '온톨로지', '내 폴더를 만들었어요'], ['binder', '레퍼런스', '자료 넣는 곳을 알아요'], ['toolbox', '도구', '연장을 확인했어요']].map(([n, a, b]) => `<div><img src="${IMG(n)}" alt=""><b>${a}</b><small>${b}</small></div>`).join('')}</div>`;
+  // 마지막 장면의 그림 = 일하는 IRIS 한 장 + 세 가지를 글로 다시 짚기(2026-11-30: 책상 · 서류철 · 연장통 그림은 "와닿지 않음"이라 뺐다 — 7쪽은 실제 예시로 그린다)
+  const ICONS = () => `<figure class="tu-pic"><img src="${DECK}/img/work.webp" alt="IRIS가 책상에서 문서를 쓰고 있다" decoding="async" draggable="false"></figure><div class="tu-icons done">${[['일할 자리', '내 폴더가 생겼어요'], ['지난 자료', '폴더에 넣어 두면 참고해요'], ['연장', '이미 들어 있어요']].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join('')}</div>`;
   const NATIVE = {
     usage: { pill: '하던 일 멈추기 = <b>Esc</b>',
       text: () => head('IRIS 화면', '한 화면에서<br><span>여러 에이전트를</span>', pts([['작업목록', '열린 대화들'], ['새 요청 +', '폴더 · 에이전트 · 요청'], ['확인 카드', '숫자나 단추로 허락'], ['대화 / 터미널', '보기 바꾸기'], ['설정 ⚙', '디자인·도구·업데이트'], ['입력창', '이어서 시키기 · 파일 끌어 놓기']], 'six')),
       art: () => `<figure class="tu-pic shot" data-act="zoom" title="크게 보기"><img src="${IMG('usage')}" alt="IRIS 화면 캡처: ① 작업목록 ② 새 요청(+) ③ 확인 카드 ④ 대화/터미널 전환 ⑤ 설정 ⑥ 입력창에 번호가 붙어 있다" decoding="async" draggable="false"></figure>` },
     finish: { pill: '예시 요청이 채워지고, <b>보내기는 직접</b> 누릅니다',
-      text: () => head('준비 끝', '좋은 몸을 고르고,<br><span>자리와 연장</span>을 마련하기') + finishHtml(),
+      text: () => head('준비 끝', '내 폴더에서<br><span>첫 요청</span>을 보내 봅니다') + finishHtml(),
       art: () => ICONS() },
   };
   const FOLDER = '<svg class="tu-fic" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3.5 6.5h6l2 2h9v10h-17z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
@@ -122,9 +121,9 @@ window.Tutorial = (() => {
       <div class="tu-btns"><button class="tu-btn accent" data-act="first">첫 대화 해 보기</button><button class="tu-btn" data-act="open-sel" title="고른 폴더를 탐색기로 엽니다">폴더 열기</button><button class="tu-btn" data-act="home">홈으로</button></div><div class="tu-made" id="tu-fc-msg"></div></div>`;
   }
   // ---------- 내 폴더 만들기: 성별 → 역할 카드(여러 개 · × 빼기 · + 추가) → 폴더 나무 편집기 → 확인 창 ----------
-  const ROLES = ['교사', '연구자', '개발자', '직장인', '학생'];
+  const ROLES = ['개발자', '교사', '연구자', '직장인', '학생']; // 가나다순(2026-11-29 사용자 결정 — 어느 직업도 앞세우지 않는다). 없는 역할은 「+ 역할 추가」로.
   const SUGGEST = { 교사: ['수업', '담임', '업무', '연수'], 연구자: ['연구', '논문', '과제', '학회'], 개발자: ['제품', '오픈소스', '공부'], 직장인: ['업무', '보고서', '회의', '자기계발'], 학생: ['수업', '과제', '진로'] };
-  const PERIOD_OPTS = () => { const y = info?.year || new Date().getFullYear(); return ['', `${y}년`, `${y}년.1학기`, `${y}년.2학기`, `${y + 1}년`]; };
+  const PERIOD_OPTS = () => { const y = info?.year || new Date().getFullYear(); return ['', `${y}년`, `${y + 1}년`, `${y}년.1학기`, `${y}년.2학기`]; }; // 연도 먼저, 학기는 뒤(학기를 쓰는 사람만 고른다)
   const LV = ['', '역할', '영역', '프로젝트'];
   // 역할 = { ko, existing?(실제 폴더 이름), code?, domains:[{ ko, existing?, code?, group?, tags?, projects:[{ ko, period, existing?, code?, tags? }] }] }
   let roles = [], view = 'grid', active = 0, adding = false, made = '', madeN = 0, madeOpen = '', planSkipped = false, leaving = false, undo = null, modal = false, codeMap = new Map();
@@ -161,7 +160,7 @@ window.Tutorial = (() => {
         <p class="tu-lead">${firstRun ? '캐릭터를 누르면 그 역할의 영역·프로젝트를 적습니다. 필요 없는 역할은 <b>×</b>, 없는 역할은 <b>+</b>로.' : '지금 있는 역할입니다. 누르면 그 아래에 <b>새 영역·프로젝트</b>를 더할 수 있어요. 이미 있는 폴더는 바뀌지 않습니다.'}</p></div>
       <div class="tu-rg">${roles.map((r, i) => `<div class="tu-rc${hasNew(r) ? ' filled' : ''}${r.existing ? ' exist' : ''}" data-role="${i}" role="button" tabindex="0" aria-label="${esc(r.ko)} 역할 ${r.existing ? '보기·더하기' : '채우기'}">${r.existing ? '<span class="tu-rex">이미 있음</span>' : `<button class="tu-rx" type="button" data-rx="${i}" title="${esc(r.ko)} 빼기" aria-label="${esc(r.ko)} 역할 빼기">${X}</button>`}
           <div class="ps-fig ps-turned">${Persona.pic(r.ko, { index: i, sub: hasNew(r) ? newCounts(r) : r.existing ? counts(r) : '눌러서 채우기' })}</div>${hasNew(r) ? `<span class="tu-rok">${CHECK}</span>` : ''}</div>`).join('')}
-        ${adding ? `<div class="tu-rc tu-radd on"><span class="tu-plus">+</span><input class="tu-in" id="tu-newrole" maxlength="30" placeholder="역할 이름(예: 교무부장)" spellcheck="false" autocomplete="off"><div class="tu-btns"><button class="tu-btn sm" data-act="add-cancel" type="button">취소</button><button class="tu-btn sm accent" data-act="add-ok" type="button">추가</button></div></div>`
+        ${adding ? `<div class="tu-rc tu-radd on"><span class="tu-plus">+</span><input class="tu-in" id="tu-newrole" maxlength="30" placeholder="역할 이름(예: 디자이너)" spellcheck="false" autocomplete="off"><div class="tu-btns"><button class="tu-btn sm" data-act="add-cancel" type="button">취소</button><button class="tu-btn sm accent" data-act="add-ok" type="button">추가</button></div></div>`
           : nNew < 20 ? `<button class="tu-rc tu-radd" type="button" data-act="add-role"><span class="tu-plus">+</span><b>역할 추가</b><small>직접 이름 짓기</small></button>` : ''}</div>
       ${makeBar(any ? `<b>${roles.filter(hasNew).map(r => esc(r.ko)).join(' · ')}</b> ${roles.filter(hasNew).length}개 역할 · 확인한 뒤 만들${firstRun ? '어야 다음으로 넘어갑니다' : '면 됩니다'}` : firstRun ? '역할 캐릭터를 눌러 영역·프로젝트를 적어 주세요' : '새로 더할 것이 없으면 그냥 「다음」으로 넘어가세요', !any)}
       ${undo ? `<div class="tu-toast">「${esc(undo.role.ko)}」 역할을 뺐습니다 <button type="button" data-act="undo">되돌리기</button></div>` : ''}`;
@@ -193,11 +192,11 @@ window.Tutorial = (() => {
     const rows = [`<div class="tu-tr lv0">${FOLD(0)}<b>${esc(info?.rootName || 'IRIS')}</b><span class="tu-tlv">내 폴더</span></div>`, r.existing ? rorow(1, r) : trow(1, r, 'R', 'r', { ph: '역할 이름' })];
     r.domains.forEach((d, i) => {
       if (d.existing) rows.push(rorow(2, d));
-      else rows.push(trow(2, d, 'D', `d.${i}`, { ph: '영역 이름(예: 수업)', del: `<button class="tu-tx" type="button" data-rm="d.${i}" title="영역 빼기(안의 프로젝트도)" aria-label="영역 빼기">${X}</button>` }));
+      else rows.push(trow(2, d, 'D', `d.${i}`, { ph: '영역 이름(예: 고객 관리)', del: `<button class="tu-tx" type="button" data-rm="d.${i}" title="영역 빼기(안의 프로젝트도)" aria-label="영역 빼기">${X}</button>` }));
       const old = d.projects.filter(p => p.existing);
       old.slice(0, 6).forEach(p => rows.push(rorow(3, p)));
       if (old.length > 6) rows.push(`<div class="tu-tr lv3 ro more"><span class="tu-more">… 이미 있는 프로젝트 ${old.length - 6}개 더</span></div>`);
-      d.projects.forEach((p, j) => { if (p.existing) return; rows.push(trow(3, p, 'P', `p.${i}.${j}`, { ph: '프로젝트 이름(예: 물리학)',
+      d.projects.forEach((p, j) => { if (p.existing) return; rows.push(trow(3, p, 'P', `p.${i}.${j}`, { ph: '프로젝트 이름(예: 가을 행사)',
         extra: `<select class="tu-tper" data-k="per.${i}.${j}" aria-label="기간">${PERIOD_OPTS().map(o => `<option value="${esc(o)}"${o === (p.period || '') ? ' selected' : ''}>${o ? `〖${esc(o)}〗` : '기간 없음'}</option>`).join('')}</select>`,
         del: `<button class="tu-tx" type="button" data-rm="p.${i}.${j}" title="프로젝트 빼기" aria-label="프로젝트 빼기">${X}</button>` })); });
       if (newP(d).length < 5) rows.push(`<div class="tu-tr lv3 add"><button class="tu-tadd" type="button" data-add="p.${i}">+ 프로젝트</button></div>`);
