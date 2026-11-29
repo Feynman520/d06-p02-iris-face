@@ -440,7 +440,7 @@ window.Settings = (() => {
     const key = `${new Date().toISOString().slice(0, 10)}|${due.map(i => `${i.id}=${i.level}`).join(',')}`;
     try { if (localStorage.getItem('iris.auth.noticed') === key) return; localStorage.setItem('iris.auth.noticed', key); } catch {}
     const sub = due.map(i => i.level === 'expired' ? `${i.label} 만료` : `${i.label} D-${i.daysLeft}`).join(' · ');
-    Notify.push({ title: '로그인 갱신 필요', sub: `${sub} — 설정 → 인증에서 갱신`, status: 'attention', force: true });
+    Notify.push({ title: '로그인 갱신 필요', sub: `${sub} — 설정 → 계정·보안에서 갱신`, status: 'attention', force: true });
   }
   // 넷째 카드 = 안티그래비티(2026-11-23 · 2026-11-25 계정 줄을 이 카드로 옮김). 중계기가 돌려 쓰는 구글 계정(목록의 provider 'google')을 줄로 보이고,
   // 데몬이 agy 에게 물은 판정 줄은 정상이 아닐 때(또는 계정 줄이 없을 때)만 보인다. 구글 계정은 중계기가 스스로 갱신하므로 정상인 줄에는 단추가 없다 —

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/app/style.css">
 <link rel="stylesheet" href="/app/subagents.css">
 <link rel="stylesheet" href="/app/tutorial.css">
+<link rel="stylesheet" href="/app/manual.css">
 <link rel="stylesheet" href="/app/persona.css">
 <link rel="stylesheet" href="/app/planner.css">
 </head>
@@ -176,6 +177,8 @@
       <button class="st-nav-i" data-pane="account"><span class="st-nav-ic" data-icon="shield"></span><span class="st-nav-t">계정·보안<small id="st-sum-account"></small></span><span class="st-nav-b" id="st-badge-account" hidden></span></button>
       <button class="st-nav-i" data-pane="about"><span class="st-nav-ic" data-icon="refresh"></span><span class="st-nav-t">업데이트·정보<small id="st-sum-about"></small></span><span class="st-nav-b new" id="st-badge-about" hidden></span></button>
       <button class="st-nav-i" data-pane="feedback"><span class="st-nav-ic" data-icon="chat"></span><span class="st-nav-t">의견 보내기<small id="st-sum-feedback"></small></span></button>
+      <!-- 사용 설명서(2026-11-30): 설정의 묶음이 아니라 큰 판(#manual, app/manual.js)을 여는 입구 — 묶음 단추(.st-nav-i · data-pane)와 다른 이름을 쓴다 -->
+      <button class="st-nav-x" id="st-manual" type="button" title="IRIS 쓰는 법을 주제별로 찾아봅니다"><span class="st-nav-ic" data-icon="book"></span><span class="st-nav-t">사용 설명서<small>쓰는 법을 찾아봅니다</small></span></button>
       <span class="st-nav-gap"></span>
       <div class="st-nav-foot">
         <button id="btn-shutdown" class="power-btn" title="모든 세션과 그 세션이 띄운 로컬 MCP 를 끝내고 IRIS 를 종료합니다(창 × 와 같음)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3v8M6.3 6.6a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>전부 종료</button>
@@ -344,6 +347,7 @@
 <script src="/app/handoff.js"></script>
 <script src="/app/memory.js"></script>
 <script src="/app/tutorial.js"></script>
+<script src="/app/manual.js"></script>
 <script src="/app/main.js"></script>
 </body>
 </html>

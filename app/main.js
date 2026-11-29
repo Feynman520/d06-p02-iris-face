@@ -831,6 +831,7 @@
     if (renaming) { renaming.cancel(); return; }      // 이름 고치는 중 Esc = 고치기 취소만(작업 중단 아님, v2.85)
     if (window.DoctorView?.isOpen?.()) { window.DoctorView.close(); return; } // IRIS Doctor 창이 떠 있으면 Esc = 그 창 닫기만(작업 중단 아님)
     if (window.Planner?.editing?.()) { window.Planner.onEscape(); return; } // 플래너에서 일정 이름을 고치는 중 Esc = 그 고치기 취소만(다른 서랍 · 판을 닫지 않는다)
+    if (window.Manual?.isOpen?.()) { window.Manual.back(); return; } // 사용 설명서 위에서 Esc = 그 안의 한 단계만(크게 보기 → 찾기 지우기 → 닫기) — 작업 중단으로 새지 않는다
     if (Tutorial.isOpen()) { Tutorial.back(); return; } // 튜토리얼 위에서 Esc = 그 안의 한 단계 뒤로만(크게 보기 닫기·역할 다시 고르기) — 작업 중단으로 새지 않는다(v2.90 → v2.93)
     if (Voice.cancel()) return;                       // 🎤 녹음 중 Esc = 녹음 버림
     if (Settings.isOpen() && window.OntologyView?.back?.()) return; // 온톨로지에서 역할을 골랐거나 검색 중이면 Esc = 한 단계 뒤로만(서랍은 그대로, v2.91)
@@ -890,6 +891,7 @@
   // 인수 안내 카드(설치 패키지 v2, Task 21): 메신저 안내 카드는 그 모듈 서랍을 함께 펼친다.
   Handoff.init({ onOpenModule: (name) => { if (!drawerOpenFor(`mod:${name}`)) openModule(name); } });
   // 첫 실행 튜토리얼(v2.90): 「첫 대화 해 보기」 = 그 폴더를 고른 새 요청 화면 + 예시 문장을 채워 두기만(보내기는 사용자).
+  window.Manual?.init(); // 사용 설명서: 설정 목차의 「사용 설명서」 → 큰 판(app/manual.js — 창 안의 글만 읽는다)
   window.DoctorView?.init(); // IRIS Doctor: 작업목록 바닥의 단추 · 곳곳의 단추 → 검진표 창(Doctor 가 없는 PC 에서는 아무것도 보이지 않는다)
   Tutorial.init({ onFirstChat: ({ path: p, rel, name, agent, text }) => {
     wantSel = null; if (current) goHome({ keepStash: true });

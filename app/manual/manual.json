@@ -1,0 +1,29 @@
+{
+ "schema": 1,
+ "note": "사용 설명서의 목차. 주제 하나 = topics/<id>.html 하나. tags = 사람들이 쓰는 말(화면에 뜨는 오류 글자 포함) — 찾기가 본다. see = 함께 보기. checked = 이 글이 화면과 맞는지 확인한 창의 판. 고친 뒤 npm run verify:manual.",
+ "checked": "2.108",
+ "frequent": ["account-expired", "update", "doctor", "parallel", "folders"],
+ "groups": [
+  { "id": "start", "title": "가. 시작하기", "topics": ["screen", "first-chat", "folders"] },
+  { "id": "work", "title": "나. 일 시키기", "topics": ["chat", "parallel", "planner", "tools"] },
+  { "id": "account", "title": "다. 계정과 연결", "topics": ["accounts", "account-expired", "gate", "mcp-relay"] },
+  { "id": "care", "title": "라. 관리", "topics": ["update", "doctor", "privacy", "uninstall"] }
+ ],
+ "topics": [
+  { "id": "screen", "no": 1, "title": "IRIS 화면 한눈에", "ask": "창의 어디에 무엇이 있나요?", "tags": ["화면", "구성", "작업목록", "입력창", "설정", "어디"], "see": ["first-chat", "parallel"], "checked": "2.108" },
+  { "id": "first-chat", "no": 2, "title": "첫 대화", "ask": "어떻게 일을 맡기나요?", "tags": ["시작", "보내기", "모델", "에이전트 고르기", "새 요청", "Claude", "Codex"], "see": ["folders", "chat"], "checked": "2.108" },
+  { "id": "folders", "no": 3, "title": "내 폴더", "ask": "일할 자리는 어떻게 만들고 고르나요?", "tags": ["폴더", "역할", "영역", "프로젝트", "온톨로지", "폴더 만들기", "폴더 지도", "R01", "D01", "P01"], "see": ["first-chat", "privacy"], "checked": "2.108" },
+  { "id": "chat", "no": 4, "title": "대화 다루기", "ask": "이어서 시키고, 멈추고, 허락하려면?", "tags": ["멈추기", "Esc", "중단", "확인 카드", "허락", "승인", "파일 붙이기", "첨부", "이어서", "재개"], "see": ["parallel", "first-chat"], "checked": "2.108" },
+  { "id": "parallel", "no": 5, "title": "여러 작업을 동시에", "ask": "여러 일을 한꺼번에 맡기면 어떻게 보이나요?", "tags": ["동시에", "작업목록", "여러 개", "세션", "보조 작업", "알림", "완료", "노란불", "색"], "see": ["chat", "planner"], "checked": "2.108" },
+  { "id": "planner", "no": 6, "title": "IRIS Planner", "ask": "일정과 할 일은 어떻게 넣고 챙기나요?", "tags": ["플래너", "일정", "달력", "할 일", "말풍선", "알림", "끝냄", "Planner"], "see": ["parallel"], "checked": "2.108" },
+  { "id": "tools", "no": 7, "title": "도구", "ask": "Skill · MCP · Plugin 은 무엇이고 어떻게 넣고 빼나요?", "tags": ["도구", "Skill", "스킬", "MCP", "Plugin", "플러그인", "설치", "제거", "메신저", "확장 모듈"], "see": ["mcp-relay"], "checked": "2.108" },
+  { "id": "accounts", "no": 8, "title": "계정과 로그인", "ask": "어떤 계정이 필요하고, 얼마나 쓸 수 있나요?", "tags": ["계정", "로그인", "구독", "요금제", "Claude", "ChatGPT", "한도", "사용량"], "see": ["account-expired", "gate"], "checked": "2.108" },
+  { "id": "account-expired", "no": 9, "title": "계정이 만료됐을 때", "ask": "「재로그인 필요」나 「만료」가 떴습니다. 무엇을 하면 되나요?", "tags": ["재로그인", "재로그인 필요", "만료", "로그인 풀림", "로그인 만료", "다시 로그인", "Login expired", "갱신", "1년 열쇠", "로그인 열쇠", "인증", "확인 중"], "see": ["accounts", "gate", "doctor"], "checked": "2.108" },
+  { "id": "gate", "no": 10, "title": "IRIS Gate", "ask": "계정 중계기는 무슨 일을 하나요?", "tags": ["Gate", "게이트", "중계기", "계정 중계기", "계정 여러 개", "대시보드", "한도", "사용량"], "see": ["accounts", "account-expired"], "checked": "2.108" },
+  { "id": "mcp-relay", "no": 11, "title": "MCP 중계기", "ask": "MCP 중계기는 무엇이고 손댈 일이 있나요?", "tags": ["MCP", "MCP 중계기", "중계기", "도구가 안 됨", "한글 MCP"], "see": ["tools"], "checked": "2.108" },
+  { "id": "update", "no": 12, "title": "업데이트", "ask": "새 판은 어떻게 받나요? 내 자료는 그대로인가요?", "tags": ["업데이트", "새 판", "버전", "안정판", "최신판", "판 올리기", "update", "지금 적용", "새 판 목록을 읽지 못했습니다"], "see": ["doctor", "privacy"], "checked": "2.108" },
+  { "id": "doctor", "no": 13, "title": "IRIS Doctor", "ask": "IRIS가 먹통입니다. 어떻게 고치나요?", "tags": ["Doctor", "닥터", "먹통", "고장", "안 열려", "안 됨", "멈춤", "오류", "치료", "살펴보기", "검진"], "see": ["account-expired", "update"], "checked": "2.108" },
+  { "id": "privacy", "no": 14, "title": "내 자료와 개인정보", "ask": "내 파일은 어디에 있고, 무엇이 밖으로 나가나요?", "tags": ["개인정보", "자료", "파일", "밖으로", "보안", "비공개", "AI 회사", "처리방침"], "see": ["folders", "accounts"], "checked": "2.108" },
+  { "id": "uninstall", "no": 15, "title": "지우기와 다시 설치", "ask": "IRIS를 지우면 무엇이 남나요?", "tags": ["지우기", "삭제", "제거", "다시 설치", "재설치", "uninstall"], "see": ["update", "privacy"], "checked": "2.108" }
+ ]
+}

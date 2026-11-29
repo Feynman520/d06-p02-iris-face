@@ -1,0 +1,91 @@
+/* IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home */
+/* 사용 설명서(2026-11-30) — 튜토리얼과 같은 밝은 판(IRIS 테마와 무관하게 .mn 안에서 색을 다시 정한다). 클래스는 mn- 접두로만 짓는다. 동작 = app/manual.js */
+.mn { --mn-bg: #F9FAFF; --mn-card: #fff; --mn-pale: #E7EDFF; --mn-ink: #151C30; --mn-ink-2: #5B6478; --mn-ink-3: #8a92a6; --mn-acc: #2149EF; --mn-soft: rgba(33,73,239,.10); --mn-line: #E3E8F3; --mn-line-2: #D5DBEA;
+  position: fixed; inset: 0; z-index: 8000; display: grid; place-items: center; background: rgba(8,10,20,.62); backdrop-filter: blur(6px); padding: 24px; color: var(--mn-ink); }
+.mn[hidden] { display: none; }
+.mn button { font: inherit; cursor: pointer; border: 0; background: none; color: inherit; }
+.mn-panel { position: relative; width: min(1100px, 100%); height: min(720px, 100%); display: flex; flex-direction: column; background: var(--mn-bg); border: 1px solid var(--mn-line-2); border-radius: 18px; box-shadow: 0 30px 90px rgba(0,0,0,.45); overflow: hidden; }
+.mn-panel:focus { outline: none; }
+.mn-head { display: flex; align-items: center; gap: 14px; padding: 13px 20px 12px; border-bottom: 1px solid var(--mn-line); }
+.mn .mn-brand { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.mn-word { font-size: 17px; font-weight: 800; font-style: italic; letter-spacing: .02em; }
+.mn-sub { font-size: 13.5px; font-weight: 600; color: var(--mn-ink-2); }
+.mn-find { margin-left: auto; display: flex; align-items: center; gap: 8px; width: min(320px, 44%); padding: 0 14px; height: 36px; border: 1px solid var(--mn-line-2); border-radius: 999px; background: var(--mn-card); }
+.mn-find:focus-within { border-color: var(--mn-acc); box-shadow: 0 0 0 3px var(--mn-soft); }
+.mn-find-ic { flex: none; position: relative; width: 13px; height: 13px; border: 2px solid var(--mn-ink-3); border-radius: 50%; }
+.mn-find-ic::after { content: ''; position: absolute; right: -5px; bottom: -4px; width: 6px; height: 2px; background: var(--mn-ink-3); transform: rotate(45deg); }
+.mn-find input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: 13.5px var(--sans); color: var(--mn-ink); }
+.mn-find input::placeholder { color: var(--mn-ink-3); }
+.mn .mn-x { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--mn-ink-2); border: 1px solid var(--mn-line-2); background: var(--mn-card); }
+.mn .mn-x:hover { color: #fff; background: #d6453d; border-color: #d6453d; }
+.mn-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); }
+/* 목차 */
+.mn-toc { border-right: 1px solid var(--mn-line); padding: 14px 10px 18px; overflow: auto; background: #FCFCFF; }
+.mn-toc h5 { margin: 14px 10px 6px; font-size: 11.5px; font-weight: 800; color: var(--mn-ink-3); }
+.mn-toc h5:first-child { margin-top: 2px; }
+.mn-toc a { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px; font-size: 13.5px; color: var(--mn-ink-2); text-decoration: none; }
+.mn-toc a:hover { background: var(--mn-pale); color: var(--mn-ink); }
+.mn-toc a b { flex: none; width: 20px; font-size: 11.5px; font-weight: 700; color: var(--mn-ink-3); font-variant-numeric: tabular-nums; }
+.mn-toc a.on { background: var(--mn-soft); color: var(--mn-acc); font-weight: 800; }
+.mn-toc a.on b { color: var(--mn-acc); }
+/* 본문 */
+.mn-doc { overflow: auto; padding: 28px 42px 36px; font-size: 14.5px; line-height: 1.7; word-break: keep-all; }
+.mn-doc:focus { outline: none; }
+.mn-kick { font-size: 13px; font-weight: 700; color: var(--mn-acc); margin: 0 0 8px; }
+.mn-doc h2 { margin: 0; font-size: 29px; font-weight: 800; letter-spacing: -.025em; line-height: 1.3; color: var(--mn-ink); }
+.mn-ask { margin: 8px 0 0; font-size: 15.5px; color: var(--mn-ink-2); }
+.mn-rule { width: 44px; height: 4px; border-radius: 2px; background: var(--mn-acc); margin: 18px 0 20px; }
+.mn-doc h3 { margin: 26px 0 12px; font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.mn-doc h3::before { content: ''; width: 5px; height: 17px; border-radius: 3px; background: var(--mn-acc); }
+.mn-doc p { margin: 0 0 10px; }
+.mn-gist { display: grid; gap: 6px; padding: 15px 20px; border-radius: 14px; background: var(--mn-pale); }
+.mn-gist p { margin: 0; }
+.mn-gist b { color: var(--mn-acc); }
+.mn-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: mn; }
+.mn-steps > li { position: relative; padding-left: 40px; counter-increment: mn; }
+.mn-steps > li::before { content: counter(mn); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--mn-acc); color: #fff; font-size: 13px; font-weight: 800; }
+.mn-doc ul { margin: 0 0 10px; padding-left: 20px; }
+.mn-doc li { margin: 3px 0; }
+.mn-doc kbd { font: inherit; font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--mn-card); border: 1px solid var(--mn-line-2); white-space: nowrap; }
+.mn-doc table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--mn-card); border: 1px solid var(--mn-line-2); border-radius: 12px; overflow: hidden; font-size: 14px; }
+.mn-doc th, .mn-doc td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--mn-line); }
+.mn-doc th { background: #F3F6FD; font-size: 12.5px; color: var(--mn-ink-2); }
+.mn-doc tr:last-child td { border-bottom: 0; }
+.mn-doc td:first-child { width: 38%; font-weight: 700; }
+.mn-pic { margin: 14px 0 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--mn-line-2); background: #0a0c14; cursor: zoom-in; }
+.mn-pic img { display: block; width: 100%; height: auto; }
+.mn-pic figcaption { padding: 8px 14px; background: var(--mn-card); font-size: 12.5px; color: var(--mn-ink-2); }
+/* 구조 그림(상자와 화살표) */
+.mn-flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 4px 0 6px; }
+.mn-flow > div { flex: 1 1 150px; padding: 12px 14px; border-radius: 12px; background: var(--mn-card); border: 1.5px solid var(--mn-line-2); font-size: 13.5px; line-height: 1.5; }
+.mn-flow > div b { display: block; font-size: 14.5px; margin-bottom: 2px; }
+.mn-flow > div.hot { border-color: var(--mn-acc); box-shadow: 0 0 0 4px var(--mn-soft); }
+.mn-flow > i { flex: none; align-self: center; font-style: normal; font-weight: 800; color: var(--mn-acc); }
+.mn-go { display: flex; flex-wrap: wrap; gap: 10px; }
+.mn .mn-btn { padding: 8px 16px; border-radius: 9px; font-size: 13.5px; font-weight: 700; border: 1px solid var(--mn-line-2); background: var(--mn-card); color: var(--mn-ink); }
+.mn .mn-btn:hover { background: var(--mn-pale); }
+.mn .mn-btn.acc { background: var(--mn-acc); border-color: var(--mn-acc); color: #fff; }
+.mn .mn-btn.acc:hover { filter: brightness(1.1); background: var(--mn-acc); }
+.mn-go-note { margin: 10px 0 0; padding: 8px 12px; border: 1px solid #e0a32e; border-radius: 10px; background: #fff7e6; color: #7a4e00; font-size: 13px; }
+.mn-go-note[hidden] { display: none; }
+.mn-see a, .mn-doc a[data-topic]:not(.mn-card):not(.mn-res) { display: inline-block; margin: 0 8px 8px 0; padding: 5px 14px; border-radius: 999px; background: var(--mn-soft); color: var(--mn-acc); font-size: 13.5px; font-weight: 700; text-decoration: none; }
+.mn-foot { margin: 26px 0 0; padding-top: 14px; border-top: 1px solid var(--mn-line); font-size: 12.5px; color: var(--mn-ink-3); }
+.mn-empty { color: var(--mn-ink-3); }
+/* 첫 화면 · 찾기 결과 */
+.mn-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.mn-card, .mn-res { display: block; padding: 14px 16px; border-radius: 14px; background: var(--mn-card); border: 1.5px solid var(--mn-line-2); text-decoration: none; color: var(--mn-ink); transition: border-color .15s, transform .15s; }
+.mn-card:hover, .mn-res:hover { border-color: var(--mn-acc); transform: translateY(-1px); }
+.mn-card b, .mn-res b { display: block; font-size: 15px; }
+.mn-card span, .mn-res span { display: block; margin-top: 4px; font-size: 13px; color: var(--mn-ink-2); line-height: 1.5; }
+.mn-results { display: grid; gap: 10px; }
+.mn-zoom { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 18px; background: rgba(15,20,40,.6); cursor: zoom-out; }
+.mn-zoom[hidden] { display: none; }
+.mn-zoom img { max-width: 100%; max-height: 100%; border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+/* 설정 목차의 입구(묶음이 아니라 설명서를 여는 단추 — .st-nav-i 와 같은 꼴, 다른 이름) */
+.st-nav-x { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; color: var(--ink-2); text-align: left; margin-top: 6px; border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; padding-top: 12px; }
+.st-nav-x:hover { color: var(--ink); }
+@media (max-width: 820px) {
+  .mn-body { grid-template-columns: 1fr; }
+  .mn-toc { display: none; }
+  .mn-doc { padding: 22px 22px 30px; }
+}

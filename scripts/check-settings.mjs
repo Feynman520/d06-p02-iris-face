@@ -36,7 +36,8 @@ ok(!/class="st-foot"/.test(aside), '1 옛 바닥줄(st-foot) 없음 — 전부 �
 // 2026-11-25: Antigravity 권한 칸은 처음엔 숨김(데몬이 목록을 줄 때만) · 새 대화의 선택값에는 안티그래비티일 때만 그 값이 실린다
 ok(/id="st-agy-grp" hidden/.test(aside) && /sel\.agent === 'antigravity' \? \(st\.agyPermission \|\| ''\)/.test(fs.readFileSync(path.join(ROOT, 'app', 'main.js'), 'utf8')), '1 Antigravity 권한 칸: 처음엔 숨김 · 선택값은 안티그래비티 세션에만');
 const navIcons = [...aside.matchAll(/data-icon="([a-z]+)"/g)].map(m => m[1]);
-ok(navIcons.length === PANES.length && navIcons.every(n => new RegExp(`\\b${n}: '`).test(icons)), `1 목차 아이콘 = icons.js 이름 (${navIcons.join(',')})`);
+// 2026-11-30: 목차의 아이콘 = 묶음 아홉 + 맨 아래 「사용 설명서」 입구(book — 묶음이 아니라 큰 판 #manual 을 여는 단추, verify:manual 이 본다)
+ok(navIcons.length === PANES.length + 1 && navIcons.at(-1) === 'book' && /<button class="st-nav-x" id="st-manual"/.test(html) && navIcons.every(n => new RegExp(`\\b${n}: '`).test(icons)), `1 목차 아이콘 = icons.js 이름 · 묶음 ${PANES.length}개 + 사용 설명서 입구 (${navIcons.join(',')})`);
 ok(/function startPreviews\(\) \{\s*destroyPreviews\(\); if \(!open \|\| pane !== 'design'\) return;/.test(js), '1 애니메이션 미리보기는 「디자인」 묶음이 보일 때만');
 ok(/if \(p === 'design'\) startPreviews\(\); else destroyPreviews\(\);/.test(js), '1 다른 묶음으로 가면 미리보기 정리');
 ok(/Settings\.show\('mods'\)/.test(main) && /Settings\.showPane\('mods'\)/.test(main), '1 헤더 모듈 버튼 → 「확장 모듈」 묶음');
