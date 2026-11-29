@@ -577,7 +577,7 @@
         "codex"
       ],
       "name": "Figma (디자인)",
-      "desc": "피그마 디자인 파일을 읽어 화면·수업 자료 제작에 반영합니다",
+      "desc": "피그마 디자인 파일을 읽어 화면·발표 자료·홍보물 제작에 반영합니다",
       "vendor": "Figma",
       "license": "서비스 약관",
       "home": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
