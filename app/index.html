@@ -59,12 +59,13 @@
         <!-- 2026-11-25 사용자 요청: Antigravity 권한 모드. 목록은 데몬(/api/agents 의 antigravity.permissions)이 준다 — 없으면(안티그래비티가 없는 PC · 다시 켜기 전의 옛 데몬) 이 카드를 숨긴다. -->
         <section class="st-grp" id="st-agy-grp" hidden><h3><span class="chip antigravity">Antigravity</span> <span class="soon-tag" id="st-agy-soon" hidden>곧 열립니다</span></h3>
           <div class="st-opt"><span class="st-opt-text">권한 모드<small>도구를 쓰기 전에 물을지 · 새로 여는 대화부터</small></span><select id="st-agy-perm" class="pick"></select></div></section>
-        <section class="st-grp"><h3>다시 켤 때</h3>
-          <label class="st-opt"><span class="st-opt-text">끊긴 세션 이어 열기<small>IRIS를 켠 채 PC가 꺼졌거나 갑자기 닫힌 세션을 다음 실행 때 같은 카드에서 다시 엽니다</small></span><input id="st-autoresume" class="sw" type="checkbox"></label>
-          <p class="st-hint"><b>켬 권장</b> · 일을 마치면 세션을 닫는 데 익숙한 터미널 사용자. 갑자기 꺼졌을 때만 이어 줍니다.</p>
-          <p class="st-hint"><b>끔 권장</b> · 데스크톱 앱처럼 대화 카드를 여러 개 남겨 두고 기록을 보며 일하는 사람. 켜 두면 PC를 켤 때 남은 카드가 한꺼번에 열려 느려집니다.</p>
-          <p class="st-hint">전부 종료나 창 닫기로 끈 세션은 이 설정과 상관없이 다시 열리지 않습니다. 바꾼 값은 다음 실행부터 적용됩니다.</p>
-          <p class="st-hint" id="st-autoresume-env" hidden>환경 변수 <code>IRIS_FACE_AUTO_RESUME</code> 값을 따르고 있어 여기서는 바꿀 수 없습니다. 이 스위치를 쓰려면 환경 변수를 지우세요.</p></section>
+        <!-- 다시 켤 때: 갑자기 꺼져 끊긴 대화를 다음에 켤 때 다시 열지(설정 키 autoResume, 값이 없으면 켬). 환경 변수 IRIS_FACE_AUTO_RESUME 가 정하고 있으면 스위치는 그 값을 보이며 잠기고 아래 안내(#st-autoresume-env)가 보인다 — 판정 = 데몬 /api/health 의 autoResume. -->
+        <section class="st-grp" id="st-autoresume-grp"><h3>다시 켤 때</h3>
+          <label class="st-opt"><span class="st-opt-text">끊긴 세션 이어 열기<small>갑자기 꺼져 끊긴 대화를 다음에 켤 때 같은 카드에서 다시 엽니다</small></span><input id="st-autoresume" class="sw" type="checkbox"></label>
+          <p class="st-hint">일을 마치면 대화를 닫는 편이면 켜 두는 것이 좋습니다. 갑자기 꺼졌을 때만 이어 줍니다.</p>
+          <p class="st-hint">대화 카드를 여러 개 남겨 두고 쓰면 꺼 두는 것이 좋습니다. 켜 두면 PC를 켤 때 남은 카드가 한꺼번에 열려 느려집니다.</p>
+          <p class="st-hint">「전부 종료」나 창 닫기로 끈 대화는 이 설정과 상관없이 다시 열리지 않습니다. 바꾼 값은 다음에 IRIS를 켤 때부터 적용됩니다.</p>
+          <p class="st-hint" id="st-autoresume-env" hidden>환경 변수 <code>IRIS_FACE_AUTO_RESUME</code>의 값을 따르고 있어 여기서는 바꿀 수 없습니다. 스위치를 쓰려면 그 환경 변수를 지웁니다.</p></section>
       </div>
       <!-- v2.91: 온톨로지(app/ontology.js — 구조 = 역할 캐릭터 격자 + 트리(app/persona.js), 관계 = 나무 밖 관계 그래프) · 도구(app/tools.js — 스킬·MCP·플러그인). 묶음을 처음 열 때 데몬에서 읽는다. -->
       <div class="st-pane wide" data-pane="ontology" hidden>

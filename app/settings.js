@@ -104,10 +104,6 @@ window.Settings = (() => {
     $('#st-root').textContent = health?.root || '';
     // 알림(2026-09-11): 작업 완료 알림 켬/끔 · 창이 뒤에 있을 때 OS 알림
     $('#st-notify').checked = cfg.notifyDone !== false; $('#st-notify-os').checked = cfg.notifyOs !== false; $('#st-notify-os').disabled = cfg.notifyDone === false;
-    // 끊긴 세션 이어 열기(autoResume, 기본 켬): 데몬 환경 변수 IRIS_FACE_AUTO_RESUME 가 있으면 그 값이 이기므로 스위치를 잠그고 까닭을 보인다
-    const arEnv = health?.autoResume?.source === 'env';
-    $('#st-autoresume').checked = arEnv ? !!health.autoResume.enabled : cfg.autoResume !== false;
-    $('#st-autoresume').disabled = arEnv; $('#st-autoresume-env').hidden = !arEnv;
     // 권한 기본값(Claude --permission-mode / Codex -a · --sandbox). 목록은 데몬 /api/agents 에서.
     // 목록은 데몬(/api/agents)이 주지만, 데몬이 재시작 전이라 목록이 없으면 같은 내용을 화면 쪽 사본으로 보여 준다
     const FALLBACK = {
@@ -121,6 +117,7 @@ window.Settings = (() => {
     fill($('#st-sandbox'), agents?.codex?.sandboxes || FALLBACK.sandboxes, cfg.sandbox);
     // Antigravity 권한 모드(2026-11-25): 목록은 데몬만 준다(화면 쪽 사본 없음 — 데몬이 모르는 값을 고르게 하지 않는다). 저장된 값이 목록에 없으면 처음 값(전부 허용).
     syncAgyPerm();
+    syncAutoResume();
     renderMods();
     renderAuth();
     renderUpdate();
@@ -449,6 +446,15 @@ window.Settings = (() => {
   /** 세션 기본값의 Antigravity 권한 카드(2026-11-25): 목록은 데몬만 준다(화면 쪽 사본 없음 — 데몬이 모르는 값을 고르게 하지 않는다).
    *  목록이 없거나(다시 켜기 전의 옛 데몬) 프로그램이 없는 PC(상태 missing)면 숨긴다. 저장된 값이 목록에 없으면 처음 값(전부 허용)으로 보인다.
    *  상태를 늦게 읽어도(loadAgy) 다시 불러 보이기 · 숨기기를 맞춘다. */
+  // 끊긴 세션 이어 열기(세션 기본값 → 다시 켤 때): 환경 변수가 정하고 있으면(데몬 /api/health 의 autoResume.source === 'env') 스위치는 그 값을 보이며 잠기고 안내가 보인다.
+  // 아니면 스위치 = 설정의 autoResume(값이 없으면 켬). 데몬 상태를 아직 못 읽었으면 설정 값대로 두었다가 읽은 뒤 다시 맞춘다(init 의 health 읽기).
+  function syncAutoResume() {
+    const sw = $('#st-autoresume'), note = $('#st-autoresume-env'); if (!sw) return;
+    const ar = health?.autoResume, byEnv = ar?.source === 'env';
+    sw.checked = byEnv ? !!ar.enabled : cfg.autoResume !== false;
+    sw.disabled = byEnv;
+    if (note) note.hidden = !byEnv;
+  }
   function syncAgyPerm() {
     const grp = $('#st-agy-grp'), sel = $('#st-agy-perm'); if (!grp || !sel) return;
     const list = agents?.antigravity?.permissions;
@@ -624,7 +630,7 @@ window.Settings = (() => {
     $('#st-approval').addEventListener('change', (e) => pick({ approval: e.target.value }));
     $('#st-sandbox').addEventListener('change', (e) => pick({ sandbox: e.target.value }));
     $('#st-agy-perm').addEventListener('change', (e) => pick({ agyPermission: e.target.value }));
-    $('#st-autoresume').addEventListener('change', (e) => pick({ autoResume: e.target.checked }));
+    $('#st-autoresume')?.addEventListener('change', (e) => pick({ autoResume: e.target.checked })); // 끊긴 세션 이어 열기 — 다음에 켤 때부터 적용(데몬이 시작할 때 읽는다)
     $('#st-notify').addEventListener('change', (e) => pick({ notifyDone: e.target.checked }));
     $('#st-notify-os').addEventListener('change', (e) => { if (e.target.checked) Notify.requestOs(); pick({ notifyOs: e.target.checked }); });
     $('#st-notify-test').onclick = () => Notify.preview();
@@ -666,7 +672,7 @@ window.Settings = (() => {
     $('#st-tutorial')?.addEventListener('click', () => { hide(); window.Tutorial?.open({ replay: true }); }); // v2.90
     $('#maker').onclick = about;
     applyMaker();
-    fetch('/api/health').then(r => r.json()).then(async (h) => { health = h; applyMaker(); loadLimits(); await pullServer(); applyAll(); opts.onChange?.(cfg); }).catch(() => {});
+    fetch('/api/health').then(r => r.json()).then(async (h) => { health = h; applyMaker(); loadLimits(); await pullServer(); applyAll(); if (open) syncAutoResume(); opts.onChange?.(cfg); }).catch(() => {});
     loadLimits(); setInterval(loadLimits, 60000);
   }
   return { init, show, hide, about, showPane, setUpdate, confirmApply: () => updAct('confirm-apply'), updateAll: () => updAct('apply-all'), /* 업데이트 칸이 쓴다: 받아 둔 것의 확인 카드 · 지금까지의 "전부" 길 */ pane: () => pane, isOpen: () => open, get: () => cfg, health: () => health, refreshModules: () => { if (open) renderMods(); }, installModule: (name) => modAct(name, 'install'), isInstalling: (name) => installing.has(name), onUpdate, setUpdate, showUpdateResult, setAuth, onAuth, applyRemote, resync };

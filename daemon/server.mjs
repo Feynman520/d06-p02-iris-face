@@ -7,7 +7,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { SessionManager, autoResumeState } from './sessions.mjs';
+import { SessionManager } from './sessions.mjs';
+import { autoResumeState } from './auto-resume.mjs'; // 「끊긴 세션 이어 열기」 판정(환경 변수 → 설정 → 켬) — 시작할 때의 자동 재개와 /api/health 가 함께 쓴다
 import { titleFromPrompt } from './title.mjs';
 import { AGENTS, setModelRefresher } from './agents.mjs';
 import { adapterOrDefault } from './agents/index.mjs';
@@ -375,7 +376,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/favicon.ico') { res.writeHead(204); return res.end(); }
     // 전부 종료 중(v2.97)에는 새 세션·재개·전송을 받지 않는다 — 정리하는 사이에 새 CLI 가 떠서 남는 일이 없게(종료 요청·조회는 그대로)
     if (shuttingDown && req.method !== 'GET' && p !== '/api/shutdown') return json(res, 503, { error: 'IRIS 가 종료하는 중입니다' });
-    if (req.method === 'GET' && p === '/api/health') return json(res, 200, { ok: true, version: VERSION, about: ABOUT, pid: process.pid, uptime: process.uptime(), sessions: sm.list().length, root: WS_ROOT, rootName: rootName(WS_ROOT), features: features(), autoResume: autoResumeState(settings.get()) });
+    // autoResume = 끊긴 세션 이어 열기의 지금 판정(요청 때마다 지금 설정으로) — 화면이 source 가 'env' 이면 스위치를 잠근다. 실제 적용은 다음에 켤 때다.
+    if (req.method === 'GET' && p === '/api/health') {
+      const info = { ok: true, version: VERSION, about: ABOUT, pid: process.pid, uptime: process.uptime(), sessions: sm.list().length, root: WS_ROOT, rootName: rootName(WS_ROOT), features: features() };
+      info.autoResume = autoResumeState(settings.get());
+      return json(res, 200, info);
+    }
     if (req.method === 'GET' && p === '/api/settings') return json(res, 200, settings.get());
     if (req.method === 'PUT' && p === '/api/settings') {
       const b = await readBody(req); const saved = settings.set(b);
