@@ -343,8 +343,9 @@ export class SessionManager {
     // 화면 맨 아래 4줄 안에 "빈 입력 프롬프트"(❯ › > 만 있는 줄; 입력틀 테두리·상태줄이 그 아래 1~3줄)가 보이면 대기가 우선 —
     // 승인 대화상자는 입력틀을 통째로 덮으므로 빈 프롬프트가 보이면 확인 요청이 아니다. 사용자가 보낸 글의 메아리("> 좋아 …")는 빈 줄이 아니라 안 걸린다.
     const promptNear = lines.slice(-4).some(l => /^\s*(❯|›|>)\s*$/.test(l));
-    // 코덱스 업데이트 물음도 노란불(2026-11-09): 0.165 부터 안내줄이 "enter continue · esc skip" 이라 ATTENTION_RE("Press enter")에 안 걸리고,
-    // 커서 줄 `› 1. Update now` 가 PROMPT_RE 에 걸려 '대기'로 보였다 → 아래 자동 응답(2)이 안 돌고 첫 요청+Enter 가 「Update now」를 눌러 세션이 끝났다.
+    // 코덱스 업데이트 물음은 물음 글 자체(CODEX_UPDATE_PROMPT_RE)가 보이면 확인 필요로 읽는다(2026-11-09 사고, 코덱스 0.165+): 맨 아래 안내줄이
+    // "Press enter …" 가 아니라 "enter continue · esc skip" 이라 ATTENTION_RE 에 걸리지 않고, 커서 줄 "› 1. Update now" 는 입력 프롬프트(›)처럼 보여 대기로 읽혔다
+    // → 첫 요청을 물음 위에 붙여넣고 친 Enter 가 「1. Update now」를 골라 코덱스가 스스로 업데이트한 뒤 끝났다(방금 만든 대화가 사라짐). 검사 = npm run verify:codex-update
     // 화면 신호가 다른 에이전트(안티그래비티)는 어댑터의 판정을 쓴다(2026-11-23). 클로드 · 코덱스는 아래 공용 판정 그대로.
     const scr = strictAdapter(rec.agent)?.screen;
     let status = scr ? scr.status(tail, lines) : ((WORKING_RE.test(tail) || spinner) ? 'busy' : (promptNear ? 'idle' : ((ATTENTION_RE.test(tail) || CODEX_UPDATE_PROMPT_RE.test(tail)) ? 'attention' : (PROMPT_RE.test(tail) ? 'idle' : 'busy'))));
