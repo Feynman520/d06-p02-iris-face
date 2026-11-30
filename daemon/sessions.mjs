@@ -25,10 +25,13 @@ const BUSY_WINDOW_MS = 2000;
 //   (Windows ConPTY는 괄호 붙여넣기 표식을 키 입력으로 풀어 전달하므로 이 휴리스틱을 피할 수 없다). 고정 150ms 뒤 Enter는 긴 한글 요청·MCP 15개
 //   기동 중 같은 부하에서 그 창 안에 떨어져 요청이 입력창에 남은 채 "생각중"으로 굳었다.
 //   → 화면 출력이 ENTER_QUIET_MS 동안 멈춘(붙여넣기를 다 소화한) 뒤 Enter를 치고, 이후에도 입력창에 요청이 남아 있으면 Enter를 다시 친다(최대 ENTER_TRIES회).
-const ENTER_QUIET_MS = Number(process.env.IRIS_FACE_ENTER_QUIET_MS ?? 300);     // 마지막 화면 출력 뒤 이만큼 조용해야 Enter
-const ENTER_MAX_WAIT_MS = Number(process.env.IRIS_FACE_ENTER_MAX_WAIT_MS ?? 3000); // 스피너 등으로 화면이 계속 움직여도 이 시간 뒤엔 Enter
-// 붙여넣기에 화면이 아직 한 번도 반응하지 않았으면 이만큼까지 기다린다 — 이미지 경로가 든 글은 CLI 가 그림을 다 읽을 때까지(실측 0.5~1.8초) 아무것도 출력하지 않는다(2026-11-05)
-const ENTER_NO_ECHO_MAX_MS = 10000;
+// 첨부 그림이 든 요청(2026-11-05 실측, 클로드코드 2.1.311 — 글의 끝이 그림 파일 경로): CLI 는 그림을 읽는 동안(0.5~1.8초, 큰 그림 · 첫 읽기일수록 길다)
+//   화면에 아무것도 그리지 않다가 글과 [Image #1] 을 한꺼번에 그린다. 경로 글자는 화면에 한 번도 나오지 않는다.
+//   "조용함"을 붙여넣기 전의 마지막 출력부터 재면 그 침묵 동안(붙여넣은 지 0.15초쯤) Enter 를 치게 되고, 그 Enter 는 빠진다.
+//   → 조용함은 "이번 붙여넣기 뒤에 나온 출력"부터 잰다. 화면이 끝내 반응하지 않으면 ENTER_NO_ECHO_MAX_MS 뒤에 친다. 검사 = scripts/check-send-attach.mjs
+const ENTER_QUIET_MS = Number(process.env.IRIS_FACE_ENTER_QUIET_MS ?? 300);     // 붙여넣기에 반응한 화면 출력이 멎고 이만큼 조용해야 Enter
+const ENTER_MAX_WAIT_MS = Number(process.env.IRIS_FACE_ENTER_MAX_WAIT_MS ?? 3000); // 반응한 뒤 스피너 등으로 화면이 계속 움직여도 보낸 지 이 시간 뒤엔 Enter
+const ENTER_NO_ECHO_MAX_MS = Number(process.env.IRIS_FACE_ENTER_NO_ECHO_MAX_MS ?? 10000); // 화면이 붙여넣기에 끝내 반응하지 않아도 보낸 지 이 시간 뒤엔 Enter
 const ENTER_VERIFY_MS = 1200;   // Enter 뒤 이만큼 지나도 요청이 입력창에 그대로면 미전송으로 판정
 const ENTER_TRIES = 3;
 // 작업 중 표식(두 CLI 공통 "esc to interrupt" + 클로드 스피너 문구 + 코덱스 MCP 기동 상태줄). 화면이 계속 갱신돼도 이 표식이 없으면 대기로 본다.
@@ -293,10 +296,12 @@ export class SessionManager {
     const st = this.live.get(id); if (!st) throw new Error(`session not live: ${id}`);
     const rec = this.sessions.get(id);
     const log = (m) => this.hooks.onLog?.(`${id} ${m}`);
-    const flat = (s) => s.replace(/\s+/g, ' ').trim();
-    const tail = flat(text).slice(-10); // 입력창에 요청이 남아 있는지 볼 때 쓰는 꼬리 글자
-    // 첫 줄 머리 글자도 본다: 첨부 경로로 끝나는 요청은 CLI 가 경로를 [Image #N] 으로 바꿔 꼬리가 화면에 나오지 않는다(2026-11-05 "입력창에 남았는데 enter ok")
-    const head = flat(text.split('\n').find((l) => l.trim()) || '').slice(0, 10);
+    // 입력창에 요청이 남아 있는지 볼 때 쓰는 글자 = 꼬리 10글자 또는 첫 줄(비어 있지 않은 첫 줄)의 머리 10글자.
+    // 첨부 그림이 든 요청은 꼬리가 그림 경로인데 CLI 가 경로를 [Image #N] 으로 바꿔 그려 화면에 없다 — 꼬리만 보면 빠진 Enter 를 성공으로 적는다(2026-11-05 실측:
+    // 요청이 입력창에 남아 있다가 다음 요청과 함께 나갔다). 그림만 첨부한 요청은 첫 줄이 "[첨부 파일]" 이라 그것으로 알아본다.
+    const oneSpace = (s) => String(s).replace(/\s+/g, ' '); // 화면의 줄바꿈 · 들여쓰기와 견줄 수 있게 공백 묶음을 한 칸으로
+    const tail = oneSpace(text).trim().slice(-10);
+    const head = oneSpace(text.split(/\r?\n/).find(l => l.trim()) || '').trim().slice(0, 10);
     const sentAt = Date.now();
     st.worked = true; // 이 뒤의 busy→끝 전환은 '작업 완료'(setStatus done) — 화면 알림 근거
     st.pty.write('\x1b[200~' + text + '\x1b[201~');
@@ -305,7 +310,7 @@ export class SessionManager {
     // 화면 신호가 다른 에이전트(안티그래비티)는 어댑터가 자기 식을 낸다. 클로드 · 코덱스는 공용 식 그대로(2026-11-23).
     const scr = strictAdapter(rec?.agent)?.screen;
     const W = scr?.working || WORKING_RE, A = scr?.attention || ATTENTION_RE;
-    const composerHolds = (screen) => { const s = flat(screen); return !W.test(screen) && ((tail && s.includes(tail)) || (head && s.includes(head))); };
+    const composerHolds = (screen) => { const s = oneSpace(screen); return ((!!tail && s.includes(tail)) || (!!head && s.includes(head))) && !W.test(screen); };
     const verify = (n) => {
       if (!alive()) return;
       const screen = this.screenText(id, 10);
@@ -321,13 +326,20 @@ export class SessionManager {
       try { st.pty.write('\r'); } catch { return; }
       setTimeout(() => verify(n), ENTER_VERIFY_MS);
     };
-    // 붙여넣기 뒤 화면이 반응했고 그 출력이 ENTER_QUIET_MS 동안 멈추면(붙여넣기를 다 소화함) Enter. 스피너 등으로 계속 움직여도 ENTER_MAX_WAIT_MS 뒤엔 친다.
-    // 붙여넣기 전 출력만 보고 "조용하다"고 치지 않는다 — 그림을 읽느라 침묵하는 동안 친 Enter 는 빠진다. 끝내 반응이 없으면 ENTER_NO_ECHO_MAX_MS 뒤에 친다.
+    // 화면이 "이번 붙여넣기에 반응한 뒤" ENTER_QUIET_MS 동안 멈추면(붙여넣기를 다 소화함) Enter. 붙여넣기 전의 출력만 가지고 조용하다고 보지 않는다 —
+    // CLI 가 첨부 그림을 읽느라 아무것도 그리지 않는 동안 친 Enter 는 빠진다(위 ENTER_… 주석).
+    //   반응했고 조용해짐                 → 곧바로(보통 글: 반응이 멎은 뒤 약 0.3초)
+    //   반응했는데 계속 움직임(스피너 등) → 보낸 지 ENTER_MAX_WAIT_MS 뒤(반응이 그보다 늦게 왔으면 반응을 본 그때 — 그 Enter 가 빠지면 아래 verify 가 남은 요청을 보고 다시 친다)
+    //   끝내 반응 없음                    → 보낸 지 ENTER_NO_ECHO_MAX_MS 뒤
+    let echoAt = 0; // 이번 붙여넣기 뒤에 나온 화면 출력을 처음 알아챘을 때의 그 출력 시각(0 = 아직 반응 없음)
     const settle = () => {
       if (!alive()) return;
-      const now = Date.now(), last = rec?.lastOutputAt || 0, echoed = last > sentAt;
-      if (echoed && now - last >= ENTER_QUIET_MS) return pressEnter(1);
-      if (now - sentAt >= (echoed ? ENTER_MAX_WAIT_MS : ENTER_NO_ECHO_MAX_MS)) return pressEnter(1);
+      const now = Date.now(), waited = now - sentAt, lastOut = rec?.lastOutputAt || 0;
+      if (!echoAt && lastOut > sentAt) echoAt = lastOut;
+      const go = echoAt
+        ? (now - lastOut >= ENTER_QUIET_MS || waited >= ENTER_MAX_WAIT_MS)
+        : waited >= ENTER_NO_ECHO_MAX_MS;
+      if (go) return pressEnter(1);
       setTimeout(settle, 50);
     };
     setTimeout(settle, Math.min(ENTER_QUIET_MS, 150));
