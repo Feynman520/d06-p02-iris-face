@@ -39,7 +39,7 @@ import { planStructure, createStructure, runOntology, ontologyPython, ontologyGr
 import { AuthWatch } from './auth.mjs';
 import { DoctorGate } from './doctor.mjs';
 import { UpdateChat } from './update-chat.mjs';
-import { sweepUploads, UPLOAD_KEEP_DAYS } from './uploads.mjs';
+import { startSweep } from './upload-keep.mjs'; // 첨부 보관 30일 — 첨부 폴더를 시작할 때 한 번 · 하루 한 번 정리
 import { ToolManager, makeRunner } from './toolinstall.mjs';
 import { childEnv } from './sessions.mjs';
 import { CLAUDE_CONFIG_DIR, CODEX_HOME } from './agents.mjs';
@@ -604,7 +604,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ...f, recent: recent.get(), fresh, live });
     }
     if (req.method === 'POST' && p === '/api/upload') {
-      // 사진·파일 첨부: state/uploads/<시각>-<이름> 에 저장하고 절대경로를 돌려준다(요청문에 경로로 삽입). 30일 지나면 sweepUploads 가 지운다.
+      // 사진·파일 첨부: state/uploads/<시각>-<이름> 에 저장하고 절대경로를 돌려준다(요청문에 경로로 삽입)
+      //   이 폴더의 파일은 30일 지나면 지워진다(upload-keep.mjs — 아래 시작 구역이 같은 폴더를 넘긴다).
       const name = decodeURIComponent(req.headers['x-file-name'] || 'file.bin').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
       const dir = path.join(STATE, 'uploads'); fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${name}`);
@@ -800,9 +801,8 @@ server.listen(PORT, '127.0.0.1', () => { fs.writeFileSync(PID_FILE, String(proce
   try { const ar = autoResumeState(settings.get()); const agyKept = AGY_LOCKED ? sm.lost().filter((r) => r.agent === 'antigravity').map((r) => r.id) : []; if (agyKept.length) log(`auto-resume: antigravity locked — ${agyKept.length} card(s) kept as they are, not resumed (${agyKept.join(', ')})`); const waitGate = ar.enabled && agyConnection === 'gate' && sm.lost().some((r) => r.agent === 'antigravity') && !AGY_LOCKED; const ids = waitGate ? sm.resumeLost({ enabled: ar.enabled, filter: (r) => r.agent !== 'antigravity' }) : sm.resumeLost({ enabled: ar.enabled }); if (waitGate) { const agyLost = () => sm.resumeLost({ enabled: ar.enabled, filter: (r) => r.agent === 'antigravity' }); agyGateFirst.then(agyLost, agyLost); ids.push(...sm.lost().filter((r) => r.agent === 'antigravity').map((r) => r.id)); } if (!ar.enabled) log(`auto-resume: off (${ar.source}), ${sm.lost().length} lost session(s) left for manual resume`); else if (ids.length) log(`auto-resume: ${ids.length} lost session(s) → ${ids.join(', ')}`); } catch (e) { log(`auto-resume error: ${e?.message || e}`); } try { Promise.resolve(voice.preload()).catch((e) => log(`voice: preload skipped ${e.message}`)); } catch (e) { log(`voice: preload skipped ${e.message}`); }
   // 업데이트(v2.58): 적용기가 남긴 결과를 한 번 집어 두고(화면 토스트), 다 쓴 내려받기 폴더를 치운 뒤 하루 1회 확인을 건다.
   try { updateResult = updater.consumeResult(); if (updateResult) noteUpdate(() => updateChat.noteResult(updateResult, updater.installed())); updater.sweep(); const on = updater.start(); log(`update: mode=${updater.mode} daily=${on && updater.enabled ? 'on' : 'off'}`); } catch (e) { log(`update init error: ${e?.message || e}`); }
-  // 첨부 보관 정리: 30일 지난 첨부를 시작할 때와 하루 한 번 지운다(daemon/uploads.mjs).
-  const sweepUp = () => { try { const r = sweepUploads(path.join(STATE, 'uploads')); if (r.removed) log(`uploads: removed ${r.removed} file(s) older than ${UPLOAD_KEEP_DAYS} days (${Math.round(r.bytes / 1024)}KB), kept ${r.kept}`); } catch (e) { log(`uploads sweep error: ${e?.message || e}`); } };
-  sweepUp(); setInterval(sweepUp, 24 * 60 * 60 * 1000).unref();
+  // 첨부 보관 30일: 화면 캡처 · 카메라 사진은 첨부 폴더에만 남으므로 바로 지우지 않고 30일 둔 뒤 지운다 — 시작할 때 한 번, 그 뒤 하루 한 번(타이머는 unref). 로그에는 개수만(파일 이름 없음).
+  try { startSweep(path.join(STATE, 'uploads'), { log }); } catch (e) { log(`uploads sweep init error: ${e?.code || e?.name || 'error'}`); }
   // 플래너: 장부는 포트를 잡은 뒤에 연다(두 번째로 뜬 데몬이 장부를 건드리고 끝나지 않게). 여는 데 실패해도 플래너만 쉰다.
   // 휴지통 30일 · 사본 30장 정리는 시작할 때와 하루 한 번(꺼져 있으면 안 함). 장부가 없으면 아무것도 만들지 않는다.
   try { planner.start(); planner.sweep(); plannerRules.start(); setInterval(() => planner.sweep(), 24 * 60 * 60 * 1000).unref();
