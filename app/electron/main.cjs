@@ -4,10 +4,12 @@
 //   최소화·Ctrl+W(내려놓기) = 세션 유지. 트레이: 창 열기 · 세션 N개 · 전부 종료(확인) · 화면 다시 띄우기(세션 유지, 창 코드만 새로 읽음).
 //   ×·⏻·트레이 「전부 종료」는 모두 quitAll() 한 길 → 데몬 POST /api/shutdown?wait=1(정리·확인이 끝난 뒤 보고) 한 길.
 //   (v2.96 까지: 창 × = 트레이로 숨김, 트레이 「창만 닫기 (세션 유지)」)
-const { app, BrowserWindow, Tray, Menu, nativeImage, dialog, shell, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, dialog, shell, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const { initialSize, refit, watchDisplays } = require('./winsize.cjs'); // 창 크기를 화면 작업 영역 안으로(이유 · 규칙은 winsize.cjs 머리말)
+const { screen } = require('electron'); // 화면 정보(작업 영역 · 화면 사건) — winsize 는 Electron 을 모르므로 여기서 불러 넘긴다
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -105,22 +107,10 @@ function trayIcon() {
   return nativeImage.createFromBitmap(buf, { width: S, height: S });
 }
 
-// 작은 화면 맞춤(2026-10-28 macOS 960×540 신고): 최소 900×600 이 화면 작업 영역보다 크면, 다른 앱에 갔다 돌아올 때
-// 창이 최소 크기로 다시 늘어나 아래(입력창)가 화면 밖으로 밀린다. 최소·기본 크기를 창이 놓인 화면의 작업 영역 안으로 줄인다.
-const BASE = { width: 1440, height: 920, minWidth: 900, minHeight: 600 };
-function workArea(bounds) { try { return (bounds ? screen.getDisplayMatching(bounds) : screen.getPrimaryDisplay()).workAreaSize; } catch { return null; } }
-function fitMinimumSize() {
-  if (!win || win.isDestroyed()) return;
-  const wa = workArea(win.getBounds()); if (!wa) return;
-  win.setMinimumSize(Math.min(BASE.minWidth, wa.width), Math.min(BASE.minHeight, wa.height));
-}
-
 function createWindow() {
-  const wa = workArea() || { width: BASE.width, height: BASE.height };
   win = new BrowserWindow({
-    width: Math.min(BASE.width, wa.width), height: Math.min(BASE.height, wa.height),
-    minWidth: Math.min(BASE.minWidth, wa.width), minHeight: Math.min(BASE.minHeight, wa.height),
-    backgroundColor: '#0f1218', title: 'IRIS', autoHideMenuBar: true, show: false,
+    // 처음 크기 · 최소 크기는 주 화면의 작업 영역 안으로 줄인다 — 고정 값이면 작은 화면에서 OS 가 창을 최소 크기로 늘려 입력창이 화면 밖으로 밀린다
+    ...initialSize(screen), backgroundColor: '#0f1218', title: 'IRIS', autoHideMenuBar: true, show: false,
     ...(ICON ? { icon: ICON } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.cjs') },
   });
@@ -129,7 +119,8 @@ function createWindow() {
   // 키 입력 자가 복구(2026-09-10): 페이지가 "눌렀는데 초점이 없다"고 알리면 창을 blur→focus 해 OS 키보드 초점을 되찾는다.
   // (네이티브 alert/confirm 뒤 창이 초점을 잃어 입력이 죽던 버그의 안전망 — 원인 자체는 app/dialog.js 로 제거)
   win.on('focus', () => { try { win.webContents.focus(); } catch {} });
-  win.on('moved', fitMinimumSize); // 다른 화면으로 옮기면 그 화면 기준으로 최소 크기를 다시 맞춘다
+  // 창을 다른 화면으로 옮기면 그 화면의 작업 영역 기준으로 최소 크기를 다시 맞춘다(작은 화면 = 줄이고, 큰 화면 = 원래대로)
+  win.on('moved', () => { refit(win, screen); });
   // Esc 중계(2026-09-10): 초점이 대화 안 미리보기 iframe(PDF 뷰어 등)에 있으면 페이지 문서에 keydown이 오지 않아 Esc 중단이 죽는다.
   // before-input-event는 어느 프레임에 초점이 있든 창 단위로 먼저 받으므로, 여기서 잡아 페이지에 알린다(페이지가 중복은 300ms 가드로 걸러냄).
   win.webContents.on('before-input-event', (_e, input) => { if (input.type === 'keyDown' && input.key === 'Escape' && !input.isAutoRepeat) { try { win.webContents.send('iris:escape'); } catch {} } });
@@ -248,8 +239,8 @@ async function main() {
   tray.setContextMenu(buildTrayMenu());
   tray.on('click', showWindow);
   createWindow();
-  // 해상도·Dock·화면 연결이 바뀌면 최소 크기를 다시 맞춘다(창을 다시 만들어도 한 번만 걸리게 여기서 등록)
-  for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, fitMinimumSize);
+  // 해상도가 바뀌거나 화면이 더해지고 빠질 때도 최소 크기를 다시 맞춘다. 여기서 한 번만 건다 — 창이 아니라 화면에 거는 것이라 그때의 창을 함수로 넘긴다
+  watchDisplays(screen, () => win);
   let downTicks = 0;
   setInterval(async () => {
     if (quitFlow) return; // 전부 종료 중에는 quitAll() 이 결과를 판정한다

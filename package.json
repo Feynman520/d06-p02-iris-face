@@ -56,6 +56,7 @@
     "verify:bgwork": "node scripts/check-bgwork.mjs",
     "verify:stophook": "node scripts/check-stophook.mjs",
     "verify:header": "node scripts/check-header.mjs",
+    "verify:winsize": "node scripts/check-winsize.mjs",
     "verify:midreport": "node scripts/check-midreport.mjs",
     "verify:auth": "node scripts/check-auth.mjs",
     "verify:rename-drop": "node scripts/check-rename-drop.mjs",
