@@ -419,26 +419,40 @@
   let dropHideTimer = 0;
   const dropHint = (on) => { clearTimeout(dropHideTimer); if (on) { $('#drop-hint').hidden = false; dropHideTimer = setTimeout(() => dropHint(false), 250); } else $('#drop-hint').hidden = true; };
   for (const ev of ['dragenter', 'dragover']) document.addEventListener(ev, (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; dropHint(true); });
-  document.addEventListener('drop', async (e) => {
+  const backToComposer = () => { if (mode === 'chat') $('#composer-text').focus(); }; // 첨부한 뒤: 대화를 보고 있으면 입력창으로 돌아간다(끌어다 놓기 · 붙여넣기 공통)
+  async function attachDropped(e) {
     if (!hasFiles(e)) return; e.preventDefault(); dropHint(false);
     // DataTransfer 는 이 처리기가 끝나면 비워지므로 파일·폴더 구분을 먼저 동기로 뽑아 둔다
     const picked = [...(e.dataTransfer.items || [])].filter(it => it.kind === 'file').map(it => ({ file: it.getAsFile(), dir: !!it.webkitGetAsEntry?.()?.isDirectory })).filter(x => x.file);
     const dirs = picked.filter(x => x.dir).map(x => x.file.name);
     if (dirs.length) await Dialog.notice('폴더는 첨부할 수 없습니다. 파일만 넣을 수 있어요.', { sub: dirs.join(', ') });
     await uploadAll(picked.filter(x => !x.dir).map(x => x.file));
-    if (mode === 'chat') $('#composer-text').focus();
-  });
-  // 붙여넣기 첨부(Ctrl+V): 클립보드에 글 없이 파일·그림만 있을 때(화면 캡처, 복사한 그림)만 끌어다 놓기와 같은 uploadAll 로 보낸다.
-  // 글이 함께 실리면(엑셀 칸 복사 = 글 + 칸 그림) 평소 붙여넣기 그대로. 터미널 보기(xterm·CLI 의 붙여넣기)와 한 줄 입력칸(이름 바꾸기 등)은 건드리지 않는다.
-  // 캡처 그림은 늘 image.png 로 오고 데몬 저장 이름은 초 단위라, 같은 초에 두 번 붙여도 겹치지 않게 밀리초까지 붙인 이름으로 바꾼다.
-  document.addEventListener('paste', async (e) => {
-    const cd = e.clipboardData, files = [...(cd?.files || [])];
-    if (!files.length || cd.getData('text/plain') || e.target.closest?.('#term-wrap') || e.target.tagName === 'INPUT') return;
-    e.preventDefault();
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 19).replace('.', '-'); // 20261105-053012-345
-    await uploadAll(files.map((f, i) => /^image\.\w+$/i.test(f.name) ? new File([f], `paste-${stamp}${files.length > 1 ? `-${i + 1}` : ''}.${f.name.split('.').pop()}`, { type: f.type }) : f));
-    if (mode === 'chat') $('#composer-text').focus();
-  });
+    backToComposer();
+  }
+  document.addEventListener('drop', attachDropped);
+  // 붙여넣기 첨부(Ctrl+V): 화면 캡처 · 복사한 그림을 바로 붙이면 버튼 · 끌어다 놓기와 같은 길(uploadAll)로 들어간다.
+  // 파일만 실린 붙여넣기만 받는다 — 글이 함께 실리면(표의 칸을 복사하면 글과 그 칸의 그림이 같이 온다) 사용자가 원하는 것은 글이라 평소 붙여넣기에 맡긴다.
+  // 터미널 보기(#term-wrap)와 한 줄 입력칸(<input> — 이름 바꾸기 등)은 자기 붙여넣기가 있으므로 건드리지 않는다. 그 밖의 자리는 어디든 첨부.
+  // 캡처 그림은 늘 image.png 같은 이름으로 오는데 올린 파일의 저장 이름은 초 단위로만 갈려 같은 초에 두 번 붙이면 겹친다
+  // → 밀리초까지 넣은 paste-YYYYMMDD-HHMMSS-mmm(UTC) 이름으로 바꿔 보낸다. 한 번에 여럿이면 그 붙여넣기 안의 차례(1부터)를 덧붙인다. 이름이 있는 파일은 그대로.
+  const pasteStamp = () => { const s = new Date().toISOString().replace(/[-:]/g, ''); return `${s.slice(0, 8)}-${s.slice(9, 15)}-${s.slice(16, 19)}`; }; // 20261105T053012.345Z → 20261105-053012-345
+  async function attachPasted(e) {
+    const cd = e.clipboardData; if (!cd) return;
+    const at = e.target instanceof Element ? e.target : null;
+    if (at && (at.tagName === 'INPUT' || at.closest('#term-wrap'))) return;
+    // 클립보드 자료도 이 처리기가 끝나면 비워지므로 파일을 먼저 동기로 뽑아 둔다
+    const files = [...(cd.files || [])];
+    if (!files.length || cd.getData('text/plain')) return;
+    e.preventDefault(); // 기다리기(await) 전에 막아야 한다 — 뒤에 막으면 이미 기본 붙여넣기가 끝나 있다
+    const stamp = pasteStamp();
+    const named = files.map((f, i) => {
+      const m = /^image\.([a-z0-9]+)$/i.exec(f.name); if (!m) return f;
+      return new File([f], `paste-${stamp}${files.length > 1 ? `-${i + 1}` : ''}.${m[1]}`, { type: f.type, lastModified: f.lastModified });
+    });
+    await uploadAll(named);
+    backToComposer();
+  }
+  document.addEventListener('paste', attachPasted);
   let camStream = null;
   $('#btn-cam').onclick = async () => { try { camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false }); $('#cam-video').srcObject = camStream; $('#cam').hidden = false; } catch (err) { Dialog.error({ title: '카메라를 열 수 없습니다', message: '윈도우 설정 → 개인 정보 → 카메라 허용을 확인해 주세요.', detail: err.message }); } };
   function camStop() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('#cam').hidden = true; }
