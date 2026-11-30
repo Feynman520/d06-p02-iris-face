@@ -92,7 +92,7 @@ window.Tutorial = (() => {
   const pts = (a, cls = '') => `<ol class="tu-pts ${cls}">${a.map(([k, s], i) => `<li><b>${i + 1}</b><span><strong>${k}</strong>${s ? `<small>${s}</small>` : ''}</span></li>`).join('')}</ol>`;
   const head = (k, h, extra = '') => `<div class="tu-k">${k}</div><h2>${h}</h2><div class="tu-rule"></div>${extra}`;
   // 마지막 장면의 그림 = 일하는 IRIS 한 장 + 세 가지를 글로 다시 짚기(2026-11-30: 책상 · 서류철 · 연장통 그림은 "와닿지 않음"이라 뺐다 — 7쪽은 실제 예시로 그린다)
-  const ICONS = () => `<figure class="tu-pic"><img src="${DECK}/img/work.webp" alt="IRIS가 책상에서 문서를 쓰고 있다" decoding="async" draggable="false"></figure><div class="tu-icons done">${[['일할 자리', '내 폴더가 생겼어요'], ['지난 자료', '폴더에 넣어 두면 참고해요'], ['연장', '이미 들어 있어요']].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join('')}</div>`;
+  const ICONS = () => `<figure class="tu-pic"><img src="${DECK}/img/work.webp" alt="IRIS가 책상에서 문서를 쓰고 있다" decoding="async" draggable="false"></figure><div class="tu-icons done">${[['온톨로지', '내 폴더가 생겼어요'], ['레퍼런스', '폴더에 넣어 두면 참고해요'], ['도구', '이미 들어 있어요']].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join('')}</div>`;
   const NATIVE = {
     usage: { pill: '하던 일 멈추기 = <b>Esc</b>',
       text: () => head('IRIS 화면', '한 화면에서<br><span>여러 에이전트를</span>', pts([['작업목록', '열린 대화들'], ['새 요청 +', '폴더 · 에이전트 · 요청'], ['확인 카드', '숫자나 단추로 허락'], ['대화 / 터미널', '보기 바꾸기'], ['설정 ⚙', '디자인·도구·업데이트'], ['입력창', '이어서 시키기 · 파일 끌어 놓기']], 'six')),
