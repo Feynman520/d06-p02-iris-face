@@ -1139,3 +1139,58 @@ button.tl-pill[aria-pressed="true"] { border-color: var(--iris); background: var
 .fb-rc { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; color: var(--ink-3); margin-bottom: 6px; }
 .fb-rc code { font: 14px var(--mono); color: var(--ink); background: none; border: 0; padding: 0; }
 @media (prefers-reduced-motion: reduce) { .fb-ink { transition: none; } }
+
+/* ---- 공지 띠(2026-11-30, app/notice-band.js · 시안 docs\시안-새 판 · 공지 확인-2026-11-30\시안 3): 제목 머리(#view-head) 바로 아래 · 첫 화면이면 무대(#stage) 맨 위의 한 줄.
+   흐름 안의 줄이다(absolute · fixed 로 띄우지 않는다) — 대화 · 입력창을 덮지 않고 그만큼 아래로 민다. 보일 것이 없으면 hidden 이라 자리를 차지하지 않는다.
+   보통 = 청보라 · 중요(.imp) = 노랑 · 알림(.alert) = 청보라에 단추 셋. 색은 테마 변수에서 섞는다(밝은 테마에서도 읽히게). 클래스는 nb- 접두로만. ---- */
+.nb { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 12px 6px 16px; font-size: 13px; line-height: 1.5; color: var(--ink);
+  background: color-mix(in srgb, var(--iris) 15%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--iris) 40%, transparent); }
+.nb.imp { background: color-mix(in srgb, var(--warn) 17%, var(--surface)); border-bottom-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.nb-tag { flex: none; font-size: 11.5px; font-weight: 700; line-height: 1.5; color: var(--base); background: var(--iris); border-radius: 6px; padding: 1px 8px; white-space: nowrap; }
+.nb.imp .nb-tag, .nb-row.imp .nb-tag { background: var(--warn); color: #1a1408; }
+.nb-tx { flex: 1 1 0; min-width: 0; padding: 2px 4px; margin: 0 -4px; border-radius: 5px; text-align: left; font: inherit; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.nb-tx:hover .nb-body { color: var(--ink); }
+.nb-title { font-weight: 650; margin-right: 8px; }
+.nb-body { color: var(--ink-2); }
+.nb.open { align-items: flex-start; }
+.nb.open .nb-tag { margin-top: 3px; }
+.nb.open .nb-tx { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; } /* 줄은 낱말 사이에서 바꾼다(끊을 데 없는 긴 글자만 아무 데서나) */
+.nb-row-b, .nb-row-t, .nb-off-p, .nb-sent-note, .nb-sent-why { word-break: keep-all; }
+.nb.open .nb-title { margin-right: 0; }
+.nb.open .nb-body { display: block; margin-top: 2px; line-height: 1.65; white-space: pre-wrap; }
+.nb.open .nb-more { margin-top: 4px; }
+.nb-more { flex: none; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nb-btn { flex: none; font-size: 12px; line-height: 1.5; padding: 3px 10px; border-radius: 7px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--base) 35%, transparent); color: var(--ink); white-space: nowrap; }
+.nb-btn:hover { background: color-mix(in srgb, var(--base) 65%, transparent); }
+.nb-btn.go { background: var(--ink); color: var(--base); border-color: var(--ink); font-weight: 650; }
+.nb-btn.go:hover { background: color-mix(in srgb, var(--ink) 86%, var(--base)); }
+.nb-x { flex: none; width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--ink-2); }
+.nb-x:hover { color: var(--ink); background: color-mix(in srgb, var(--base) 40%, transparent); }
+.nb-acts { flex: none; display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.nb.alert { flex-wrap: wrap; row-gap: 6px; } /* 좁은 창: 글이 먼저 줄고, 그래도 모자라면 단추 줄이 아래로 내려간다(띠 밖으로 넘치지 않는다) */
+.nb.alert .nb-tx { flex: 1 1 260px; }
+/* 설정 → 업데이트·정보: 설명 끝의 글자 단추 · 「공지」 카드 */
+.nb-link { display: inline; padding: 0; font: inherit; color: var(--iris); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--iris) 45%, transparent); text-underline-offset: 2px; white-space: nowrap; }
+.nb-link:hover { text-decoration-color: currentColor; }
+.nb-list { padding: 0 0 2px; }
+.nb-row { padding: 10px 0; }
+.nb-row + .nb-row { border-top: 1px solid var(--line); }
+.nb-row-h { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.nb-row-t { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.nb-row-d { flex: none; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.nb-row-b { margin: 3px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nb-row-go { margin-top: 4px; font-size: 12px; }
+.nb-empty { margin: 4px 0 8px; font-size: 12.5px; color: var(--ink-3); }
+/* 안내 창 안에 넣는 내용(Dialog 의 node): 끌 때 묻는 창의 체크 줄 · 「보낸 내용 보기」의 표 */
+.dlg-msg.has-node { white-space: normal; word-break: keep-all; }
+.nb-off-p { margin: 0; }
+.nb-chk { display: flex; align-items: center; gap: 9px; width: fit-content; margin-top: 12px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.nb-chk input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--iris); cursor: pointer; }
+.nb-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 14px; margin: 2px 0 0; padding: 10px 12px; font-size: 13px; background: var(--base); border: 1px solid var(--line); border-radius: 10px; }
+.nb-kv dt { color: var(--ink-3); white-space: nowrap; }
+.nb-kv dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.nb-kv dd small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--ink-3); word-break: keep-all; }
+.nb-mono { font: 12.2px var(--mono); color: var(--ink); }
+.nb-sent-note { margin: 11px 0 0; font-size: 12.8px; line-height: 1.65; color: var(--ink-2); }
+.nb-sent-note b { color: var(--ink); font-weight: 600; }
+.nb-sent-why { margin: 9px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--raised); font-size: 12.5px; color: var(--ink-2); }

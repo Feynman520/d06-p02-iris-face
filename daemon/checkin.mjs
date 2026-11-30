@@ -5,13 +5,14 @@
 //   · 보내는 몸통의 키는 p_install · p_face · p_pkg 셋뿐이다. 머리는 apikey · Authorization · Content-Type · User-Agent 넷뿐이다.
 //   · 대화에 관한 것은 세지도 보내지도 적어 두지도 않는다(횟수 · 있었는지 · 시각 포함) — 이 파일은 세션 · 대화 기록 모듈을 불러오지 않는다.
 //   · 로그 · 방송 · 오류 글에 설치 번호를 싣지 않는다(번호를 돌려주는 곳은 화면의 「보낸 내용 보기」가 읽는 info() 하나).
-//   · 스위치는 「하루 한 번 새 판 확인」 하나다. 꺼진 동안에는 설치 번호 파일이 PC 에 없다(끄는 순간 지우고, 다시 켜면 다음에 보낼 때 새 번호).
+//   · 스위치는 「하루 한 번 새 판 · 공지 확인」(옛 이름 「하루 한 번 새 판 확인」) 하나다. 꺼진 동안에는 설치 번호 파일이 PC 에 없다(끄는 순간 지우고, 다시 켜면 다음에 보낼 때 새 번호).
 //   · 알리기 전(told 가 아님)에는 보내지 않는다. 개발 폴더에서 도는 창 · 허브 주소를 따로 받지 않은 시험 데몬은 보내지 않는다.
 //   · 공지는 공식 열쇠의 서명이 맞는 것만 받고, 글은 글자로만 다룬다(화면이 textContent 로 넣는다).
 //
 // 두는 자리 = 업데이트해도 남는 폴더(플래너 장부와 같은 꼴): <영혼>\_agent\checkin\ · 시험 데몬은 상태 폴더 아래 checkin\.
 //   install.json { id }                         설치 번호(무작위 uuid) — 처음 보낼 때 만든다
 //   told.json    { told, by }                   알렸는가(by = window: 화면에서 답함 · installer: 설치 화면에서 알림)
+//                { told, by, enabled: false }   설치 화면에서 체크를 끄고 설치함 — 창이 처음 켜질 때 한 번 스위치를 끄고 applied: true 를 덧붙인다(applyInstallerChoice)
 //   sent.json    { days, lastAt, face, pkg }    보낸 날(서울 날짜, 최근 60개) · 마지막으로 보낸 때 · 그때의 판
 //   notices.json { items, dismissed }           받은 공지(서명된 글 · 서명 · 처음 받은 날) · 닫은 공지의 번호
 import fs from 'node:fs';
@@ -311,10 +312,29 @@ export class Checkin {
     return { ok: true };
   }
 
+  // ---- 설치 화면에서 고른 것 ----
+  /**
+   * 설치기가 놓은 표시(told.json)에 "끄고 설치함"(enabled: false)이 적혀 있으면 그 뜻을 **한 번** 따른다:
+   * 스위치를 끄고(끄는 길이 설치 번호 · 보낸 날 파일도 지운다) 표시에 applied: true 를 덧붙인다.
+   * 한 번만인 까닭 = 나중에 사용자가 설정에서 다시 켠 것을 다음에 켤 때 되돌리지 않게. enabled 가 없거나 참이면 스위치를 건드리지 않는다.
+   * 끄지 못했으면 applied 를 적지 않는다(다음에 켤 때 다시 해 본다). 던지지 않는다. → 이번에 껐는가
+   */
+  applyInstallerChoice() {
+    const t = this.#read('told.json');
+    if (!t || t.enabled !== false || t.applied === true) return false;
+    try { this.setEnabled(false); } catch (e) { this.#say(`installer choice: switch off failed (${errKind(e)})`); return false; }
+    if (this.#enabled()) { this.#say('installer choice: switch still on — will retry next start'); return false; }
+    this.#forgetLocal(); // 스위치의 고리가 이미 지웠어도 한 번 더(고리가 없는 짜임에서도 번호가 남지 않게)
+    try { this.#write('told.json', { ...t, applied: true }); } catch (e) { this.#say(`installer choice: could not record (${errKind(e)})`); }
+    this.#say('installer choice applied (off)');
+    return true;
+  }
+
   // ---- 때 ----
   /** 켜지고 firstMs(5분) 뒤 한 번 + everyMs(24시간)마다. 타이머는 데몬이 끝나는 것을 붙잡지 않는다(unref). */
   start() {
     if (this.handles.length) return false;
+    try { this.applyInstallerChoice(); } catch {} // 설치 화면에서 끄고 설치했으면 처음 켜질 때 한 번 끈다
     if (!this.#enabled()) this.#forgetLocal(); // 꺼진 채 켜졌으면 번호 파일이 남아 있지 않게
     const tick = () => { this.run(); }; // run 은 던지지 않는다
     const t1 = this.timers.setTimeout(tick, this.firstMs), t2 = this.timers.setInterval(tick, this.everyMs);

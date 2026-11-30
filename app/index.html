@@ -125,7 +125,13 @@
                적용은 대화가 하지 않는다 — 화면의 확인 카드에서 사용자가 누른다. 위의 머리 단추(기계식 길)는 그대로다. 동작 = app/update-chat.js -->
           <div class="st-opt"><span class="st-opt-text">대화로 업데이트<small id="st-upchat-sub">아이리스가 점검하고 달라질 것을 설명합니다. 오른쪽 칸에서 원하는 것만 체크해 업데이트합니다.</small></span><button id="st-upchat" class="text-btn outline" type="button">열기</button></div>
           <p id="st-doctor-upd" class="st-hint dr-hint" hidden>업데이트가 계속 실패하면 <button class="text-btn accent" type="button" data-doctor="update">IRIS Doctor</button></p>
-          <label class="st-opt"><span class="st-opt-text">하루 한 번 새 판 확인<small>켜 두면 하루 한 번 새 판이 있는지만 읽습니다 — 내려받기는 위 단추를 누를 때만</small></span><input id="st-update-auto" class="sw" type="checkbox"></label></section>
+          <!-- 하루 한 번 새 판 · 공지 확인(2026-11-30 — 시안 docs\시안-새 판 · 공지 확인-2026-11-30\시안 1 의 3번): 스위치는 그대로 하나(id 도 그대로).
+               끌 때는 바로 끄지 않고 묻는 창을 먼저 띄운다(NoticeBand.askOff — 「취소」면 켜진 채). 줄 전체를 label 로 감싸지 않는다(설명 안의 글자 단추를 눌러도 스위치가 바뀌지 않게). -->
+          <div class="st-opt"><span class="st-opt-text"><label for="st-update-auto">하루 한 번 새 판 · 공지 확인</label><small>새 판과 공지가 있는지 확인합니다. 이때 무작위 설치 번호와 판 번호만 IRIS 서버로 보냅니다. 대화 · 파일에 관한 것은 보내지 않습니다. 내려받기는 위 단추를 누를 때만 합니다. <button id="st-sent" class="nb-link" type="button">보낸 내용 보기</button></small></span><input id="st-update-auto" class="sw" type="checkbox"></div></section>
+        <!-- 공지(2026-11-30): 받은 공지 전부(띠에서 내려간 것 포함)를 한 줄씩. 묶음을 열 때마다 GET /api/checkin 으로 다시 읽는다. 글은 app/notice-band.js 가 글자(textContent)로만 채운다. -->
+        <section class="st-grp" id="st-notices-grp"><h3>공지</h3>
+          <div id="st-notices" class="nb-list"></div>
+          <p class="st-hint">공지는 하루 한 번 새 판 · 공지 확인 때 받습니다. 그 확인을 꺼 두면 공지도 오지 않습니다.</p></section>
         <section class="st-grp"><h3>정보</h3>
           <div class="st-opt"><span class="st-opt-text">IRIS 폴더<small><code id="st-root"></code></small></span></div>
           <div class="st-opt"><span class="st-opt-text">처음 쓰는 법<small>에이전트·온톨로지·도구를 다시 둘러보고 폴더를 더 만들 수 있습니다</small></span><button id="st-tutorial" class="text-btn outline" type="button">튜토리얼 다시 보기</button></div></section>
@@ -338,6 +344,7 @@
 <script src="/app/tools.js"></script>
 <script src="/app/settings.js"></script>
 <script src="/app/feedback.js"></script>
+<script src="/app/notice-band.js"></script>
 <script src="/app/doctor.js"></script>
 <script src="/app/update-chat.js"></script>
 <script src="/app/update-panel.js"></script>

@@ -213,7 +213,7 @@ const updater = new Updater({
   installMessenger: (buf) => installFromBuffer(buf, { allow: false, via: 'update' }),
 });
 // ---- 하루 한 번 새 판 · 공지 확인(checkin.mjs): 켜지고 5분 뒤 한 번 + 24시간마다, 같은 서울 날짜에는 한 번만. 보내는 것 = 무작위 설치 번호 · 창의 판 · 설치 패키지의 판뿐. ----
-// 스위치는 위 「하루 한 번 새 판 확인」 하나다(IRIS_FACE_UPDATE_CHECK=0 도 꺼짐으로 본다). 보내지 않는 데몬: 개발 폴더에서 도는 창 · 허브 주소(IRIS_FACE_HUB_URL)를
+// 스위치는 위 「하루 한 번 새 판 · 공지 확인」 하나다(IRIS_FACE_UPDATE_CHECK=0 도 꺼짐으로 본다). 보내지 않는 데몬: 개발 폴더에서 도는 창 · 허브 주소(IRIS_FACE_HUB_URL)를
 // 따로 받지 않은 시험 데몬(포트 ≠ 3458) · 스위치 꺼짐 · 아직 알리지 않음. 환경 변수로 "강제로 보내기"를 만들지 않는다. 로그 · 방송에 설치 번호를 싣지 않는다.
 const checkin = new Checkin({
   dir: checkinDir(), hubUrl: process.env.IRIS_FACE_HUB_URL || null, port: PORT, mode: () => updater.mode,

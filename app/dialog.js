@@ -12,7 +12,8 @@
      if (!(await Dialog.confirm('설명', { title: '…할까요?', okLabel: '설치' }))) return;
        opts = { title, kind: 'ask'|'danger'|'warn'|'error'|'info', icon, okLabel, cancelLabel, danger,
                 tag: '어느 것인지 이름', ledger: [['end'|'keep'|'', '닫히는 것', '…'], …], detail: '원래 오류 글',
-                extra: '세 번째 단추 글' (누르면 'extra' 를 돌려준다), html, wide }
+                extra: '세 번째 단추 글' (누르면 'extra' 를 돌려준다), html, wide,
+                node: 내용으로 넣을 요소(부르는 쪽이 textContent 로 지은 것 — 표 · 체크 줄. 안의 입력 요소는 Tab 으로 닿고, 체크 상자 위의 Enter 는 그 상자를 바꾼다) }
      await Dialog.error({ title, message, detail, retryLabel })  실패 알림 — retryLabel 이 있으면 「다시 시도」를 눌렀을 때 true
      Dialog.notice('…', { sub, tone })                           고를 것이 없는 알림 — 창으로 막지 않고 육각 단추의 말풍선으로(없으면 alert)
    제목을 주지 않으면 글의 첫 줄(60자 이하)이 제목이 된다. 키: Enter = 주 단추 · Esc = 취소(알림은 닫기) · Tab = 단추 사이. */
@@ -54,17 +55,22 @@ window.Dialog = (() => {
     if (first && first.length <= 60) return { title: first, body: nl < 0 ? '' : text.slice(nl + 1).trim() };
     return { title: '', body: text };
   }
-  function open({ message, html, title, confirm, okLabel, cancelLabel, danger, wide, kind, icon, tag, ledger, detail, extra }) {
+  function open({ message, html, node, title, confirm, okLabel, cancelLabel, danger, wide, kind, icon, tag, ledger, detail, extra }) {
     const el = build(); const prev = document.activeElement;
     return new Promise((resolve) => {
       const k = kind || (danger ? 'danger' : confirm ? 'ask' : 'info');
       const box = el.querySelector('.dlg-box'); box.dataset.kind = k; box.classList.toggle('wide', !!wide);
       box.setAttribute('role', k === 'error' || k === 'warn' ? 'alertdialog' : 'dialog');
       // html 은 우리 코드가 만든 신뢰 문자열만(사용자·세션 출력은 message 로)
-      const s = html != null ? { title: title ? String(title) : '', body: '' } : split(title, message);
+      // node 는 부르는 쪽이 글자(textContent)로 지은 요소 — 받은 그대로 붙인다(문자열을 HTML 로 풀지 않는다)
+      const own = node instanceof Node ? node : null;
+      const s = html != null || own ? { title: title ? String(title) : '', body: '' } : split(title, message);
       const msg = $('#dlg-msg');
-      if (html != null) msg.innerHTML = html; else msg.textContent = s.body;
-      msg.hidden = html == null && !s.body;
+      if (own) { msg.textContent = ''; msg.appendChild(own); } else if (html != null) msg.innerHTML = html; else msg.textContent = s.body;
+      msg.hidden = !own && html == null && !s.body;
+      msg.classList.toggle('has-node', !!own);
+      /** 내용 요소 안에서 Tab 으로 닿을 것(체크 상자 · 단추) — node 를 준 창에서만 */
+      const inner = () => (own ? [...msg.querySelectorAll('input, button, select, textarea, a[href]')].filter((x) => !x.disabled && x.getClientRects().length) : []);
       const tt = $('#dlg-title'); tt.textContent = s.title; el.querySelector('.dlg-head').hidden = !s.title;
       $('#dlg-ico').innerHTML = ICONS[icon] || ICONS[KIND_ICON[k]] || ICONS.info;
       const tg = $('#dlg-tag'); tg.textContent = tag ? String(tag) : ''; tg.hidden = !tag;
@@ -92,11 +98,18 @@ window.Dialog = (() => {
         resolve(v);
       };
       const onKey = (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(document.activeElement === ex && extra ? 'extra' : document.activeElement === cancel && confirm ? false : true); }
+        const act = document.activeElement;
+        // 내용 요소 안에 초점이 있을 때의 Enter 는 주 단추를 누르지 않는다 — 체크 상자는 값을 바꾸고, 그 밖의 것(단추 · 링크)은 제 일을 한다
+        if (e.key === 'Enter' && own && act && msg.contains(act)) {
+          e.stopPropagation();
+          if (act.type === 'checkbox') { e.preventDefault(); act.checked = !act.checked; act.dispatchEvent(new Event('change', { bubbles: true })); }
+          return;
+        }
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(act === ex && extra ? 'extra' : act === cancel && confirm ? false : true); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(!confirm ? true : false); }
         else if (e.key === 'Tab') {
           e.preventDefault();
-          const ring = [extra ? ex : null, confirm ? cancel : null, ok].filter(Boolean); const i = ring.indexOf(document.activeElement);
+          const ring = [...inner(), extra ? ex : null, confirm ? cancel : null, ok].filter(Boolean); const i = ring.indexOf(document.activeElement);
           ring[(i + (e.shiftKey ? ring.length - 1 : 1)) % ring.length].focus();
         }
       };
@@ -110,7 +123,7 @@ window.Dialog = (() => {
   const alert = (message, opts = {}) => run({ message, ...opts, confirm: false });
   const confirm = (message, opts = {}) => run({ message, confirm: true, ...opts });
   /** 제목 + 여러 줄 본문(우리 코드가 만든 HTML)을 보여 주는 정보창. 예: 정보(만든 사람) 대화상자. */
-  const info = ({ title, html, okLabel, wide }) => run({ title, html, okLabel: okLabel || '닫기', confirm: false, wide, kind: 'info' });
+  const info = ({ title, html, node, okLabel, wide }) => run({ title, html, node, okLabel: okLabel || '닫기', confirm: false, wide, kind: 'info' });
   /** 실패 알림: 무엇이 안 됐는지(title) → 왜 · 무엇을 하면 되는지(message) → 원래 오류 글(detail, 접혀 있음). retryLabel 을 주면 그 단추를 눌렀을 때 true. */
   const error = ({ title, message, detail, retryLabel }) => run({ title, message: message || '', detail, kind: 'error', confirm: !!retryLabel, okLabel: retryLabel || '닫기', cancelLabel: '닫기' })
     .then((v) => (retryLabel ? v === true : false));

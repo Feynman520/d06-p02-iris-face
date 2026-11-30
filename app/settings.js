@@ -148,6 +148,7 @@ window.Settings = (() => {
     if (open && p === 'tools') window.ToolsView?.show();
     if (open && p === 'feedback') window.FeedbackView?.show();
     if (open && p === 'planner') loadPlannerUsage();
+    if (open && p === 'about') window.NoticeBand?.loadCard(); // 「공지」 카드: 묶음을 열 때마다 받은 공지를 다시 읽는다(app/notice-band.js)
     // 계정 · 보안을 열 때마다 사본이 1분보다 오래됐으면 데몬이 다시 읽는다(2026-11-25 신고: 재로그인 · 재시작 뒤에도 30분 가까이 「끊김」이 남았다).
     if (open && p === 'account') loadAuth(false, true);
   }
@@ -368,7 +369,7 @@ window.Settings = (() => {
   function notice() {
     if (!upd || upd.enabled === false || upd.mode === 'dev') return;
     try { if (localStorage.getItem('iris.update.noticed')) return; localStorage.setItem('iris.update.noticed', '1'); } catch { return; }
-    Notify.push({ title: '업데이트 확인', sub: '하루 한 번 새 판을 확인합니다 — 설정에서 끌 수 있습니다', status: 'idle', force: true });
+    Notify.push({ title: '업데이트 확인', sub: '하루 한 번 새 판과 공지를 확인합니다 — 설정에서 끌 수 있습니다', status: 'idle', force: true });
   }
   /** 데몬의 {type:'update', …} 방송. info 가 실려 오면 그대로 갈아 끼우고, 내려받기 진행은 단추 글만 바꾼다. */
   let offering = false; // 대화가 띄운 적용 확인이 떠 있는 동안
@@ -655,12 +656,21 @@ window.Settings = (() => {
       catch (err) { Dialog.error({ title: '복구 문구를 열지 못했습니다', detail: err.message }); }
       finally { btn.disabled = false; }
     });
+    // 하루 한 번 새 판 · 공지 확인(2026-11-30): 끌 때는 바로 끄지 않고 묻는 창을 먼저(app/notice-band.js askOff — 끄면 설치 번호를 지우고, 고르면 서버의 기록도 지워 달라고 한다).
+    // 묻는 동안 스위치는 켜진 채로 둔다 — 「취소」면 그대로, 「끄기」면 데몬이 준 값으로 다시 그린다. 켤 때는 지금까지의 길(/api/update/settings).
     $('#st-update-auto').addEventListener('change', async (e) => {
       const on = e.target.checked;
+      if (!on && window.NoticeBand?.askOff) {
+        e.target.checked = true;
+        try { await window.NoticeBand.askOff(); } catch (err) { Dialog.notice('설정을 바꾸지 못했습니다.', { sub: err.message }); }
+        renderUpdate();
+        return;
+      }
       try { const r = await fetch('/api/update/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: on }) }); if (r.ok) upd = await r.json(); }
       catch (err) { Dialog.notice('설정을 바꾸지 못했습니다.', { sub: err.message }); }
       renderUpdate();
     });
+    $('#st-sent')?.addEventListener('click', () => { window.NoticeBand?.showSent(); }); // 「보낸 내용 보기」: 이 PC 가 실제로 보낸 것(설치 번호 · 판 · 보낸 날)을 그대로
     loadUpdate();
     // 인증(v2.84): 절 머리 「다시 확인」 + 행마다 갱신 단추
     $('#st-auth-act')?.addEventListener('click', async () => { authBusy = true; renderAuth(); await loadAuth(true); authBusy = false; renderAuth(); });

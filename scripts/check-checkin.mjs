@@ -4,7 +4,7 @@
 //   2) 대화와 무관: 이 모듈이 불러오는 것 · 확인 폴더의 파일과 그 키
 //   3) 보내지 않는 경우: 개발 폴더 · 시험 데몬 · 스위치 끔 · 알리기 전 · 같은 서울 날짜
 //   4) 때: 켠 뒤 5분에 한 번 · 24시간 간격 · unref · 제한 시간
-//   5) 알림과 끄기: ack · 설치기 표시 · 끄면 번호 삭제 · forget_install · 다시 켜면 다른 번호 · 기존 길로 꺼도 삭제
+//   5) 알림과 끄기: ack · 설치기 표시 · 끔으로 설치(enabled: false → 처음 켜질 때 한 번 끔) · 끄면 번호 삭제 · forget_install · 다시 켜면 다른 번호 · 기존 길로 꺼도 삭제
 //   6) 공지: 서명 · 모양 · 링크 · 기간 · below · shown · 닫기 · 글자 그대로
 //   7) 흔적: 로그 · 방송에 설치 번호 없음 · 실패해도 조용히, 다음 차례에 다시
 //   8) 데몬 연결: 시험 데몬 3470 + 임시 상태 폴더 + 가짜 허브(127.0.0.1)
@@ -270,6 +270,41 @@ try {
     ok(J(fileJ(m.dir, 'told.json')) === J({ told: true, by: 'installer' }), '5 이미 있는 표시는 ack 가 덮어쓰지 않는다', J(fileJ(m.dir, 'told.json')));
   }
   {
+    // 설치 화면에서 체크를 끄고 설치함(told.json { told, by: installer, enabled: false }) — 창이 처음 켜질 때 한 번 그 뜻을 따른다
+    const PX = '22222222-2222-4222-8222-222222222222', OFF = { told: true, by: 'installer', enabled: false };
+    const m = mk(); plant(m.dir, 'told.json', OFF);
+    plant(m.dir, 'install.json', { id: PX }); plant(m.dir, 'sent.json', { days: ['2026-11-29'], lastAt: null, face: '2.107.0', pkg: null });
+    const q = await settle(Promise.resolve().then(() => m.c.start()));
+    ok(!q.threw && m.st.enabled === false, '5 끔으로 설치(enabled: false) → 켜질 때 스위치가 꺼진다', J({ q, enabled: m.st.enabled }));
+    ok(!has(m.dir, 'install.json') && !has(m.dir, 'sent.json') && m.c.installId() === null, '5 끔으로 설치 → 설치 번호 · 보낸 날 파일이 없다', J(fs.readdirSync(m.dir)));
+    ok(J(fileJ(m.dir, 'told.json')) === J({ ...OFF, applied: true }), '5 끔으로 설치 → 표시에 applied: true 를 덧붙인다(다른 칸은 그대로)', J(fileJ(m.dir, 'told.json')));
+    await fire(m, 'first'); await fire(m, 'every');
+    ok(m.calls.length === 0 && m.c.why() === 'off' && !has(m.dir, 'install.json'), '5 끔으로 설치한 PC 는 보내지 않는다(0건 · why: off · 번호 없음)', J({ calls: m.calls.length, why: m.c.why() }));
+    ok(m.logs.every((l) => !l.includes(PX)) && m.casts.every((c) => !J(c).includes(PX)), '5 그 과정의 로그 · 방송에 설치 번호가 없다');
+    // 사용자가 설정에서 다시 켠 뒤 재시작 — 적용은 한 번뿐이라 켜진 채로 남는다
+    let touched = 0;
+    const m2 = mk({ dir: m.dir }); m2.st.enabled = true;
+    const c2 = new Checkin({ dir: m.dir, hubUrl: 'https://hub.test', anonKey: 'ANON', fetch: async () => { throw new Error('no network in this check'); }, now: () => T0, mode: 'package', port: 3458,
+      isEnabled: () => m2.st.enabled, setEnabled: (on) => { touched++; m2.st.enabled = !!on; }, versions: () => ({ face: '2.108.0', pkg: '2.0.68' }), keys: KEYS, timers: fakeTimers() });
+    c2.start();
+    ok(touched === 0 && m2.st.enabled === true && J(fileJ(m.dir, 'told.json')) === J({ ...OFF, applied: true }), '5 다시 켠 뒤 재시작해도 켜진 채다(applied 가 있으면 스위치를 건드리지 않는다)', J({ touched, enabled: m2.st.enabled }));
+    m2.c.start(); await fire(m2, 'first');
+    ok(m2.st.enabled === true && m2.calls.length === 1 && m2.c.told() === true, '5 다시 켠 PC 는 다음 차례부터 보낸다(설치 화면에서 이미 알렸다)', `${m2.calls.length}건`);
+  }
+  for (const [label, mark] of [['enabled: true', { told: true, by: 'installer', enabled: true }], ['enabled 없음', { told: true, by: 'installer' }], ['enabled 가 글자 "false"', { told: true, by: 'installer', enabled: 'false' }]]) {
+    let touched = 0;
+    const m = mk({ setEnabled: () => { touched++; } }); plant(m.dir, 'told.json', mark);
+    m.c.start();
+    ok(touched === 0 && m.st.enabled === true && J(fileJ(m.dir, 'told.json')) === J(mark), `5 설치기 표시가 ${label} 이면 스위치를 건드리지 않는다(표시도 그대로)`, J({ touched, told: fileJ(m.dir, 'told.json') }));
+  }
+  {
+    // 끄지 못했으면 적용했다고 적지 않는다(다음에 켤 때 다시) · 켜지는 것을 막지 않는다
+    const OFF = { told: true, by: 'installer', enabled: false };
+    const m = mk({ setEnabled: () => { throw new Error('disk full'); } }); plant(m.dir, 'told.json', OFF);
+    const q = await settle(Promise.resolve().then(() => m.c.start()));
+    ok(!q.threw && q.v === true && J(fileJ(m.dir, 'told.json')) === J(OFF), '5 스위치를 끄지 못하면 applied 를 적지 않고, 데몬이 켜지는 것을 막지 않는다', J({ q, told: fileJ(m.dir, 'told.json') }));
+  }
+  {
     const m = mk(); m.c.ack(); await m.c.run();
     const id1 = fileJ(m.dir, 'install.json')?.id;
     const q = await settle(m.c.off({ forget: false }));
@@ -319,7 +354,7 @@ try {
     ok(!has(md.dir, 'install.json'), '5 개발 폴더의 창이어도 스위치가 꺼져 있으면 번호 파일을 남기지 않는다');
   }
   {
-    // 기존 길: 진짜 Updater 의 스위치(설정의 「하루 한 번 새 판 확인」)만 꺼도 번호 파일이 없어진다 — server.mjs 가 꽂는 고리와 같은 짜임
+    // 기존 길: 진짜 Updater 의 스위치(설정의 「하루 한 번 새 판 · 공지 확인」)만 꺼도 번호 파일이 없어진다 — server.mjs 가 꽂는 고리와 같은 짜임
     const stateDir = path.join(tmp, 'upd-state'), soul = path.join(tmp, 'upd-soul'); fs.mkdirSync(stateDir, { recursive: true }); fs.mkdirSync(soul, { recursive: true });
     const up = new U.Updater({ stateDir, root: soul, modulesDir: path.join(tmp, 'upd-mods'), mode: 'package', fetchImpl: async () => { throw new Error('no network in this check'); } });
     const m = mk({ isEnabled: () => up.enabled, setEnabled: (on) => up.setEnabled(on) });

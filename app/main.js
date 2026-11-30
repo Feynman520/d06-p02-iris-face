@@ -171,7 +171,7 @@
     ws.onclose = () => { $('#link-dot').className = 'link-dot bad'; setTimeout(connect, 1500); };
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data);
-      if (m.type === 'hello') { sessions = m.sessions; if (m.agy) AGY = m.agy; /* agy(2026-11-27) = 안티그래비티 판정(잠겨 있으면 처음부터 locked) — 아래 renderSetup 이 그린다 */ if (m.subs) for (const [id, l] of Object.entries(m.subs)) SubPanel.setList(id, l); bgMap.clear(); if (m.bg) for (const [id, l] of Object.entries(m.bg)) bgMap.set(id, l); if (Array.isArray(m.modules)) setModules(m.modules); if (m.update) Settings.setUpdate(m.update); if (m.updateResult) Settings.showUpdateResult(m.updateResult); renderSetup(m.setup); Handoff.apply(m.handoff); applyLeadAgent(m.handoff); Tutorial.maybeOpen(m.handoff); if (m.mem) MemGauge.onSample(m.mem); if (m.auth) Settings.setAuth(m.auth); window.Planner?.onHello(m.planner); Settings.resync(); render();} // resync = 데몬과 (다시) 붙었을 때 그사이 놓친 설정 변화를 다시 읽는다
+      if (m.type === 'hello') { sessions = m.sessions; if (m.agy) AGY = m.agy; /* agy(2026-11-27) = 안티그래비티 판정(잠겨 있으면 처음부터 locked) — 아래 renderSetup 이 그린다 */ if (m.subs) for (const [id, l] of Object.entries(m.subs)) SubPanel.setList(id, l); bgMap.clear(); if (m.bg) for (const [id, l] of Object.entries(m.bg)) bgMap.set(id, l); if (Array.isArray(m.modules)) setModules(m.modules); if (m.update) Settings.setUpdate(m.update); if (m.updateResult) Settings.showUpdateResult(m.updateResult); renderSetup(m.setup); Handoff.apply(m.handoff); applyLeadAgent(m.handoff); Tutorial.maybeOpen(m.handoff); if (m.mem) MemGauge.onSample(m.mem); if (m.auth) Settings.setAuth(m.auth); window.Planner?.onHello(m.planner); window.NoticeBand?.onHello(m.checkin); Settings.resync(); render();} // resync = 데몬과 (다시) 붙었을 때 그사이 놓친 설정 변화를 다시 읽는다
       else if (m.type === 'shutdown') showQuitting();                                                       // 전부 종료 시작(v2.97) — 어느 창·탭이 시작했든 「종료하는 중」
       else if (m.type === 'mem') MemGauge.onSample(m.s);                                                    // 메모리 계기판(v2.78): 2초마다 실제 RAM·커밋
       else if (m.type === 'setup') renderSetup(m.progress);                                                // 세팅 진행 막대(v2.65)
@@ -187,7 +187,8 @@
       else if (m.type === 'modules') setModules(m.list);                                                   // 모듈 콘센트: 상태·panel·배지
       else if (m.type === 'settings') Settings.applyRemote(m.patch, m.updatedAt, m.from);                            // 설정이 바뀜(이 창이든 다른 창이든) — 화면의 사본을 데몬의 값 · 시각에 맞춘다
       else if (m.type === 'planner') window.Planner?.onMessage(m);                                        // 플래너: 장부가 바뀜 · 말풍선 한마디(2026-11-22)
-      else if (m.type === 'tools') window.ToolsView?.onTools(m);                                          // 도구 설치·제거 진행(판 B, 2026-11-10)
+      else if (m.type === 'checkin') window.NoticeBand?.onMessage(m);                                    // 새 판 · 공지 확인의 상태가 바뀜(번호 없음) → 공지 띠가 GET /api/checkin 으로 다시 읽는다(2026-11-30)
+      else if (m.type === 'tools') window.ToolsView?.onTools(m);                                        // 도구 설치·제거 진행(판 B, 2026-11-10)
       else if (m.type === 'module-notify') Notify.external({ id: `mod:${m.module}:${m.target || ''}`, title: m.title, sub: m.sub });
       else if (m.type === 'subagents') SubPanel.setList(m.id, m.list);        // 보조 작업 목록(칩·⁺N·서랍 탭, 2026-09-11)
       else if (m.type === 'subtranscript') SubPanel.onTranscript(m);          // 서랍이 보고 있는 보조의 기록
@@ -906,6 +907,7 @@
   Handoff.init({ onOpenModule: (name) => { if (!drawerOpenFor(`mod:${name}`)) openModule(name); } });
   // 첫 실행 튜토리얼(v2.90): 「첫 대화 해 보기」 = 그 폴더를 고른 새 요청 화면 + 예시 문장을 채워 두기만(보내기는 사용자).
   window.Manual?.init(); // 사용 설명서: 설정 목차의 「사용 설명서」 → 큰 판(app/manual.js — 창 안의 글만 읽는다)
+  window.NoticeBand?.init(); // 공지 띠: 제목 머리 바로 아래(첫 화면이면 무대 맨 위)의 한 줄 — 떠 있는 창이 아니라 Esc 와 무관하다(app/notice-band.js)
   window.DoctorView?.init(); // IRIS Doctor: 작업목록 바닥의 단추 · 곳곳의 단추 → 검진표 창(Doctor 가 없는 PC 에서는 아무것도 보이지 않는다)
   Tutorial.init({ onFirstChat: ({ path: p, rel, name, agent, text }) => {
     wantSel = null; if (current) goHome({ keepStash: true });
