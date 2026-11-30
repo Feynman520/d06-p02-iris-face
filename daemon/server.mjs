@@ -33,6 +33,7 @@ import { inspectZip, installZip, removeModule } from './modinstall.mjs';
 import { loadCatalog, mergeCatalog, fetchReleaseZip } from './catalog.mjs';
 import { Updater } from './update.mjs';
 import { appInfo as feedbackInfo, sendFeedback, FALLBACK_URL as FEEDBACK_FALLBACK } from './feedback.mjs';
+import { Checkin, checkinDir } from './checkin.mjs'; // 하루 한 번 새 판 · 공지 확인(보내는 것 = 무작위 설치 번호 + 판 번호뿐)
 import { Finalizer } from './finalize.mjs';
 import { SetupProgress } from './progress.mjs';
 import { HandoffFlow, relayReady } from './handoff.mjs';
@@ -211,6 +212,16 @@ const updater = new Updater({
   log: (m) => log(m), broadcast: (o) => broadcast(o),
   installMessenger: (buf) => installFromBuffer(buf, { allow: false, via: 'update' }),
 });
+// ---- 하루 한 번 새 판 · 공지 확인(checkin.mjs): 켜지고 5분 뒤 한 번 + 24시간마다, 같은 서울 날짜에는 한 번만. 보내는 것 = 무작위 설치 번호 · 창의 판 · 설치 패키지의 판뿐. ----
+// 스위치는 위 「하루 한 번 새 판 확인」 하나다(IRIS_FACE_UPDATE_CHECK=0 도 꺼짐으로 본다). 보내지 않는 데몬: 개발 폴더에서 도는 창 · 허브 주소(IRIS_FACE_HUB_URL)를
+// 따로 받지 않은 시험 데몬(포트 ≠ 3458) · 스위치 꺼짐 · 아직 알리지 않음. 환경 변수로 "강제로 보내기"를 만들지 않는다. 로그 · 방송에 설치 번호를 싣지 않는다.
+const checkin = new Checkin({
+  dir: checkinDir(), hubUrl: process.env.IRIS_FACE_HUB_URL || null, port: PORT, mode: () => updater.mode,
+  isEnabled: () => updater.enabled && process.env.IRIS_FACE_UPDATE_CHECK !== '0', setEnabled: (on) => updater.setEnabled(on),
+  versions: () => ({ face: VERSION, pkg: updater.installed().package }), // 창 = package.json 의 판 · 설치 패키지 = 영수증의 판(모르면 null)
+  log: (m) => log(m), broadcast: (o) => broadcast(o),
+});
+updater.onEnabled = (on) => checkin.onSwitch(on); // 어느 길로 스위치를 꺼도(설정의 스위치 · 확인 끄기) 끄는 순간 설치 번호 파일이 지워진다
 // ---- 메모리 계기판(v2.78, 2026-10-04): 실제 RAM·커밋 2초마다 → 최근 30분 → {type:'mem'} 방송. 시작은 listen 뒤(memory.mjs). ----
 // 많이 차지하는 것의 세션 묶음에는 살아 있는 세션만 넘긴다 — 끝난 세션의 PID 는 윈도가 다른 프로그램에 다시 쓴다.
 const memory = new MemoryMonitor({ log, broadcast, sessions: () => sm.list().filter(r => sm.live.has(r.id)).map(r => ({ id: r.id, title: r.title, pid: r.pid })), sweeper: sweeperPath(), python: () => pythonExe() });
@@ -536,6 +547,21 @@ const server = http.createServer(async (req, res) => {
       log(`feedback: ${r.ok ? `sent ${r.receipt}` : `failed ${r.error}`}`); // 내용·이메일은 로그에 싣지 않는다
       return json(res, r.ok ? 200 : 400, r);
     }
+    // ---- 하루 한 번 새 판 · 공지 확인(checkin.mjs): 읽기 하나 + 쓰기 셋. 설치 번호를 돌려주는 곳은 이 읽기 하나뿐이다(화면의 「보낸 내용 보기」). ----
+    if (req.method === 'GET' && p === '/api/checkin') {
+      if (!sameOrigin(req)) return json(res, 403, { error: 'forbidden origin' });
+      return json(res, 200, checkin.info());
+    }
+    if (req.method === 'POST' && (p === '/api/checkin/ack' || p === '/api/checkin/off' || p === '/api/checkin/notices/dismiss')) {
+      // 쓰는 창구 셋은 **화면에서 누른 호출만** 받는다(적용 창구 apply-now 와 같은 문턱 — 알림에 답하기 · 끄기 · 공지 닫기는 사용자가 한다).
+      // 출처 표시가 없는 로컬 호출(대화의 에이전트가 주소를 직접 부르는 경우)은 403. 헤더는 로컬 프로그램이 흉내 낼 수 있으니 인증이 아니라 문턱이다.
+      if (!sameOrigin(req) || !pageCall(req)) { log(`403 checkin ${p}: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { ok: false, why: 'forbidden', reason: 'IRIS 화면에서 사용자가 눌러야 합니다.' }); }
+      const b = await readBody(req);
+      if (p === '/api/checkin/ack') return json(res, 200, { ok: true, checkin: checkin.ack() }); // 알렸다고 적는다 — 보내는 것은 다음 차례부터
+      if (p === '/api/checkin/off') { const r = await checkin.off({ forget: b?.forget === true }); return json(res, 200, { ...r, checkin: checkin.info(), update: updater.info() }); }
+      const r = checkin.dismiss(b?.id);
+      return json(res, r.ok ? 200 : 404, { ...r, notices: checkin.notices() });
+    }
     // ---- 업데이트(v2.58): 확인·설정·내려받기·적용. 전부 같은 출처만(화면에서만 부른다). ----
     if (req.method === 'GET' && p === '/api/update') return json(res, 200, updater.info());
     // 대화형 업데이트의 명령 창구: 세션에만 준 열쇠로 가린다(웹 쪽은 못 부른다). 적용은 이 창구에 없다 — 사용자가 화면의 확인 카드에서 누른다.
@@ -743,7 +769,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 wss.on('connection', (ws) => {
   clients.add(ws); ws.attached = null; ws.attachedSub = null;
   // 적용기가 남긴 결과는 첫 화면에 한 번만 실어 보낸다(v2.58) — 새로고침마다 같은 토스트가 다시 뜨지 않게.
-  send(ws, { type: 'hello', version: VERSION, sessions: publicList(), subs: allSubs(), bg: allBg(), modules: uiModules(), update: updater.info(), updateResult, setup: setupProgress.info(), handoff: handoff.info(), mem: memory.latest(), auth: auth.public(), planner: planner.hello(), agy: agyStatus.brief() }); // agy(2026-11-27) = 안티그래비티 판정 — 잠겨 있으면 처음부터 state = locked
+  send(ws, { type: 'hello', version: VERSION, sessions: publicList(), subs: allSubs(), bg: allBg(), modules: uiModules(), update: updater.info(), updateResult, setup: setupProgress.info(), handoff: handoff.info(), mem: memory.latest(), auth: auth.public(), planner: planner.hello(), agy: agyStatus.brief(), checkin: checkin.brief() }); // checkin = 새 판 · 공지 확인의 요약(알렸는가 · 스위치 · 보내는 PC 인가 · 보일 공지 수 — 설치 번호 없음) · agy(2026-11-27) = 안티그래비티 판정 — 잠겨 있으면 처음부터 state = locked
   if (updateResult) updateResult = null;
   // 화면 잠금: 잠겨 있으면 주기 방송(1분마다의 { type: 'agy' })이 없으므로 붙자마자 한 번 보낸다 — 화면이 받는 첫 agy 방송부터 state = locked
   if (AGY_LOCKED) send(ws, { type: 'agy', status: agyStatus.brief() });
@@ -785,7 +811,7 @@ function shutdown() {
     if (!report) report = { ok: false, verified: false, timeout: true, sessions: [], ended: 0, survivors: [] };
     // 플래너의 숨은 호출을 끝내지 못했으면 "다 끝났다"고 하지 않는다 — 남은 것으로 보고에 넣어 창이 그대로 알리게 한다
     if (plannerHidden && !plannerHidden.gone) { report.ok = false; for (const pid of plannerHidden.left || [plannerHidden.pid]) report.survivors.push({ pid, name: '플래너의 숨은 호출', session: '' }); }
-    try { voice.stop(); } catch {} try { sleepWatcher.stop(); } catch {} try { updater.stop(); } catch {} try { memory.stop(); } catch {}
+    try { voice.stop(); } catch {} try { sleepWatcher.stop(); } catch {} try { updater.stop(); } catch {} try { checkin.stop(); } catch {} try { memory.stop(); } catch {}
     try { fs.writeFileSync(path.join(STATE, 'shutdown-report.json'), JSON.stringify({ ...report, ...(plannerHidden ? { plannerHidden } : {}), at: new Date().toISOString(), version: VERSION }, null, 2), 'utf8'); } catch {}
     if (plannerHidden && !plannerHidden.gone) log(`shutdown: planner hidden call still alive pid=${plannerHidden.pid}`);
     try { fs.unlinkSync(PID_FILE); } catch {}
@@ -807,6 +833,8 @@ server.listen(PORT, '127.0.0.1', () => { fs.writeFileSync(PID_FILE, String(proce
   try { const ar = autoResumeState(settings.get()); const agyKept = AGY_LOCKED ? sm.lost().filter((r) => r.agent === 'antigravity').map((r) => r.id) : []; if (agyKept.length) log(`auto-resume: antigravity locked — ${agyKept.length} card(s) kept as they are, not resumed (${agyKept.join(', ')})`); const waitGate = ar.enabled && agyConnection === 'gate' && sm.lost().some((r) => r.agent === 'antigravity') && !AGY_LOCKED; const ids = waitGate ? sm.resumeLost({ enabled: ar.enabled, filter: (r) => r.agent !== 'antigravity' }) : sm.resumeLost({ enabled: ar.enabled }); if (waitGate) { const agyLost = () => sm.resumeLost({ enabled: ar.enabled, filter: (r) => r.agent === 'antigravity' }); agyGateFirst.then(agyLost, agyLost); ids.push(...sm.lost().filter((r) => r.agent === 'antigravity').map((r) => r.id)); } if (!ar.enabled) log(`auto-resume: off (${ar.source}), ${sm.lost().length} lost session(s) left for manual resume`); else if (ids.length) log(`auto-resume: ${ids.length} lost session(s) → ${ids.join(', ')}`); } catch (e) { log(`auto-resume error: ${e?.message || e}`); } try { Promise.resolve(voice.preload()).catch((e) => log(`voice: preload skipped ${e.message}`)); } catch (e) { log(`voice: preload skipped ${e.message}`); }
   // 업데이트(v2.58): 적용기가 남긴 결과를 한 번 집어 두고(화면 토스트), 다 쓴 내려받기 폴더를 치운 뒤 하루 1회 확인을 건다.
   try { updateResult = updater.consumeResult(); if (updateResult) noteUpdate(() => updateChat.noteResult(updateResult, updater.installed())); updater.sweep(); const on = updater.start(); log(`update: mode=${updater.mode} daily=${on && updater.enabled ? 'on' : 'off'}`); } catch (e) { log(`update init error: ${e?.message || e}`); }
+  // 하루 한 번 새 판 · 공지 확인: 포트를 잡은 뒤에만 건다(5분 뒤 한 번 + 24시간마다, 타이머는 unref). 로그에는 보내는지와 까닭만 — 설치 번호 없음.
+  try { checkin.start(); const cw = checkin.why(); log(`checkin: ${cw ? `not sending (${cw})` : 'on'}`); } catch (e) { log(`checkin init error: ${e?.code || e?.name || 'error'}`); }
   // 첨부 보관 30일: 화면 캡처 · 카메라 사진은 첨부 폴더에만 남으므로 바로 지우지 않고 30일 둔 뒤 지운다 — 시작할 때 한 번, 그 뒤 하루 한 번(타이머는 unref). 로그에는 개수만(파일 이름 없음).
   try { startSweep(path.join(STATE, 'uploads'), { log }); } catch (e) { log(`uploads sweep init error: ${e?.code || e?.name || 'error'}`); }
   // 플래너: 장부는 포트를 잡은 뒤에 연다(두 번째로 뜬 데몬이 장부를 건드리고 끝나지 않게). 여는 데 실패해도 플래너만 쉰다.

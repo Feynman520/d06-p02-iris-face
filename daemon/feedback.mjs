@@ -3,11 +3,12 @@
 // 사용자가 「보내기」를 누를 때만 바깥에 연결한다(모듈 없는 창의 무접촉 약속은 "누르기 전 연결 0" 으로 지킨다 —
 // 이 파일은 불러올 때 아무 연결도 만들지 않는다. 시험 = scripts/check-feedback.mjs · check-nomodule.mjs).
 // 받는 곳 = IRIS 공용 DB(IRIS 허브 Supabase)의 넣기 전용 함수 submit_feedback(P08 허브 server/migrations/0005_feedback.sql — 2026-11-13 메신저 저장소에서 옮김).
-// 아래 anon 키는 공개해도 안전하다(표는 직접 읽기·쓰기 전부 막혀 있고, 함수 안에서 길이·횟수·크기 상한을 건다).
+// 허브 주소와 anon 키는 daemon/hub.mjs 한 곳에 있다(공개해도 안전 — 표는 직접 읽기·쓰기 전부 막혀 있고, 함수 안에서 길이·횟수·크기 상한을 건다).
 // 함께 보내는 정보 = 창·설치 패키지·윈도 판 한 줄뿐. 대화·폴더 이름·계정·경로는 보내지 않는다.
 import os from 'node:os';
+import { HUB } from './hub.mjs';
 
-export const HUB = Object.freeze({ url: 'https://bgintjgktcajltvmtpia.supabase.co', anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJnaW50amdrdGNhamx0dm10cGlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyMTc0NTQsImV4cCI6MjEwNDc5MzQ1NH0.X-b7j6cYkgG0rr_K5eOkT_Sxyzw3foYDnxbdMIi2AUo' });
+export { HUB }; // 지금까지 이 파일이 내보내던 이름 그대로(값의 자리만 hub.mjs 로 옮겼다)
 export const KINDS = ['bug', 'improve', 'feature', 'other'];
 export const PLACES = ['install', 'face', 'messenger', 'site', 'unknown'];
 export const MAX_BODY = 4000;

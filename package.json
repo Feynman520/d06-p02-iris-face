@@ -73,6 +73,7 @@
     "verify:shortcut": "node scripts/check-shortcut.mjs",
     "verify:close-window": "node scripts/check-close-window.mjs",
     "verify:feedback": "node scripts/check-feedback.mjs",
+    "verify:checkin": "node scripts/check-checkin.mjs",
     "verify:doctor": "node scripts/check-doctor.mjs",
     "verify:update-chat": "node scripts/check-update-chat.mjs",
     "verify:agent-baseline": "node scripts/check-agent-baseline.mjs",

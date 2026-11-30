@@ -231,7 +231,8 @@ export class Updater {
       applying: this.applying || false, plan: this.state.plan || null, lastResult: this.state.lastResult || null,
     };
   }
-  setEnabled(on) { this.state.enabled = !!on; this.persist(); this.log(`update: daily check ${this.state.enabled ? 'on' : 'off'}`); return this.info(); }
+  // onEnabled = 스위치가 바뀐 것을 알리는 고리(server.mjs 가 꽂는다 — 끄는 순간 「새 판 · 공지 확인」의 설치 번호 파일을 지우는 데 쓴다, checkin.mjs). 고리가 실패해도 스위치는 바뀐다.
+  setEnabled(on) { this.state.enabled = !!on; this.persist(); this.log(`update: daily check ${this.state.enabled ? 'on' : 'off'}`); try { this.onEnabled?.(this.state.enabled); } catch {} return this.info(); }
 
   // ---- 확인(하루 1회 + 즉시) ----
   async fetchLatest(src, name = null) {

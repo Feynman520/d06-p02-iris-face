@@ -70,7 +70,9 @@ const nodes = (t) => t.filter(p => /^node(\.exe)?$/i.test(p.name)).length;
 ok(nodes(ta) === 3 && nodes(tb) === 3 && nodes(tc) === 3 && nodes(to) === 2, `가짜 세션 가계도 준비(세션→MCP→MCP 자식, conhost 포함 ${ta.length}/${tb.length}/${tc.length}개), orphan node ${nodes(to)}`);
 
 // ---------- 2) 개별 ✕ ----------
+// 고정 1.5초가 아니라 "다 끝날 때까지 최대 10초" — PC 가 바쁠 때(다른 검사 · 시험이 함께 돌 때) 1.5초를 넘겨 코드 문제 없이 깨졌다(2026-11-30)
 sm.close(c.id); await sleep(1500);
+for (let i = 0; i < 34 && !allDead(tc); i++) await sleep(250);
 ok(allDead(tc), `개별 ✕: 그 세션 가계도 ${tc.length}개 종료`);
 ok(!sm.get(c.id), '개별 ✕: 카드 삭제(기존 동작 유지)');
 ok(!allDead(ta) && ta.every(p => pidAlive(p.pid)) && tb.every(p => pidAlive(p.pid)) && to.every(p => pidAlive(p.pid)) && pidAlive(stranger), '개별 ✕: 다른 세션·이전 실행 카드·무관한 프로세스는 그대로');
