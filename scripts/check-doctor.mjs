@@ -209,6 +209,8 @@ const RECS = { v: 1, ok: true, items: [{ at: '2026-11-26T07:24:13.057Z', kind: '
   ok(!/\b(alert|confirm|prompt)\s*\(/.test(js.replace(/Dialog\.\w+\(/g, '')) && /Dialog\.error\(\{ title:/.test(js), '2 알림은 Dialog 로만');
   ok((js.replace(/^\s*\/\/.*$/gm, '').match(/innerHTML/g) || []).length === 1 && /node\.innerHTML = window\.Icons \? Icons\.svg\(name, size\) : ''/.test(js), '2 받은 값은 글로만 넣는다(innerHTML 은 우리 아이콘을 넣는 한 군데)');
   ok(['pulse', 'plus', 'alert', 'help', 'window', 'box', 'gate', 'coin', 'pc', 'check', 'close', 'refresh', 'clock', 'key', 'chat', 'globe'].every((n) => new RegExp(`\\n\\s+'?${n}'?: '`).test(icons)) && html.includes('<script src="/app/doctor.js"></script>'), '2 아이콘(도장 · 항목 · 뱃지에 쓰는 이름이 모두 등록돼 있음) · 스크립트');
+  // 2026-12-02 사용자 결정("바탕화면 바로가기 Doctor 는 필요없음") — 새 설치에는 바탕화면 바로가기가 없다(설치 패키지 2.0.69). 창 밖의 입구는 시작 메뉴라고만 말한다.
+  ok(js.includes("const ELSEWHERE = '시작 메뉴의 「IRIS Doctor」로도 열 수 있습니다.';") && !/바탕화면/.test(js) && !/바탕화면/.test(src('app/manual/topics/doctor.html')) && src('app/manual/topics/doctor.html').includes('시작 메뉴의 「IRIS Doctor」'), '2 창 밖의 입구 = 시작 메뉴(바탕화면 바로가기를 안내하지 않는다 — 화면 · 사용 설명서)');
   ok(/if \(!sameOrigin\(req\)\) \{ log\(`403 doctor open/.test(sv) && /if \(!sameOrigin\(req\)\) \{ log\(`403 doctor checkup/.test(sv) && /if \(!d\.available\) return json\(res, 404/.test(sv), '2 창구: 열기 · 검진은 같은 출처만 · Doctor 가 없으면 404');
   ok(!/import\([^)]*iris-doctor|from '[^']*iris-doctor/.test(dm) && !/\bexec(Sync)?\(|shell: true/.test(dm), '2 데몬은 Doctor 코드를 불러오지 않고(자식으로만) · 명령 글을 만들지 않음');
   const num = (name) => Number((dm.match(new RegExp(`const ${name} = ([\\d_]+)`)) || [])[1]?.replace(/_/g, ''));

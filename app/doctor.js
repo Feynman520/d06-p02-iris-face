@@ -198,7 +198,7 @@ window.DoctorView = (() => {
     failed: ['IRIS Doctor 가 답하지 않았습니다.', 'IRIS Doctor 프로그램이 답을 주지 않았습니다.'],
     none: ['IRIS 가 요청에 답하지 않았습니다.', 'IRIS 창 안쪽에서 답을 받지 못했습니다.'],
   };
-  const ELSEWHERE = '바탕화면이나 시작 메뉴의 「IRIS Doctor」로도 열 수 있습니다.';
+  const ELSEWHERE = '시작 메뉴의 「IRIS Doctor」로도 열 수 있습니다.';
   /** 창 밖의 Doctor 창을 연다(치료 · 계정 연결은 거기서). 말은 확인된 만큼만 한다. */
   async function openOutside() {
     if (opening) return;
