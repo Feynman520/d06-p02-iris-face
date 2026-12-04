@@ -22,7 +22,7 @@
   { "id": "gate", "no": 10, "title": "IRIS Gate", "ask": "계정 중계기는 무슨 일을 하나요?", "tags": ["Gate", "게이트", "중계기", "계정 중계기", "계정 여러 개", "대시보드", "한도", "사용량"], "see": ["accounts", "account-expired"], "checked": "2.108" },
   { "id": "mcp-relay", "no": 11, "title": "MCP 중계기", "ask": "MCP 중계기는 무엇이고 손댈 일이 있나요?", "tags": ["MCP", "MCP 중계기", "중계기", "도구가 안 됨", "한글 MCP"], "see": ["tools"], "checked": "2.108" },
   { "id": "update", "no": 12, "title": "업데이트", "ask": "새 판은 어떻게 받나요? 내 자료는 그대로인가요?", "tags": ["업데이트", "새 판", "버전", "안정판", "최신판", "판 올리기", "update", "지금 적용", "새 판 목록을 읽지 못했습니다", "공지", "설치 번호"], "see": ["doctor", "privacy"], "checked": "2.108" },
-  { "id": "doctor", "no": 13, "title": "IRIS Doctor", "ask": "IRIS가 먹통입니다. 어떻게 고치나요?", "tags": ["Doctor", "닥터", "먹통", "고장", "안 열려", "안 됨", "멈춤", "오류", "치료", "살펴보기", "검진"], "see": ["account-expired", "update"], "checked": "2.109" },
+  { "id": "doctor", "no": 13, "title": "IRIS Doctor", "ask": "IRIS가 먹통입니다. 어떻게 고치나요?", "tags": ["Doctor", "닥터", "먹통", "고장", "안 열려", "안 됨", "멈춤", "오류", "치료", "살펴보기", "검진"], "see": ["account-expired", "update"], "checked": "2.110" },
   { "id": "privacy", "no": 14, "title": "내 자료와 개인정보", "ask": "내 파일은 어디에 있고, 무엇이 밖으로 나가나요?", "tags": ["개인정보", "자료", "파일", "밖으로", "보안", "비공개", "AI 회사", "처리방침", "공지", "설치 번호"], "see": ["folders", "accounts"], "checked": "2.108" },
   { "id": "uninstall", "no": 15, "title": "지우기와 다시 설치", "ask": "IRIS를 지우면 무엇이 남나요?", "tags": ["지우기", "삭제", "제거", "다시 설치", "재설치", "uninstall"], "see": ["update", "privacy"], "checked": "2.108" }
  ]
