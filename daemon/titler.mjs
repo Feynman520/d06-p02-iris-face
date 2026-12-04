@@ -12,6 +12,8 @@ import { stripFaceNote } from './facenote.mjs';
 import { applyLongKey } from './auth.mjs';
 import { CLAUDE_CONFIG_DIR } from './agents.mjs';
 import { adapterOrDefault } from './agents/index.mjs';
+import { applyReceiptEnv } from './sessions.mjs'; // 서로 불러오지만(sessions → titler) 둘 다 실행 때에만 쓰는 함수 선언이라 안전하다(finalize.mjs 와 같은 방식)
+import { consoleText } from './console-text.mjs';
 
 export const TITLE_MODEL = 'haiku';
 const TIMEOUT_MS = 90_000;
@@ -34,13 +36,17 @@ export function findClaudeExe() {
 }
 
 // 데몬이 클로드코드 세션 안에서 시작됐을 때 물려받는 "자식 세션" 표식을 걷어낸다(sessions.mjs와 같은 규칙)
-export function childEnv() {
-  const env = { ...process.env };
+// 그리고 세션과 같은 환경 만들기(applyReceiptEnv)를 거친다 — 설치 PC 에서는 codex · claude 가 PATH 맨 앞의 shims 에만 있다.
+// 2026-12-03 컴퓨터실 현장: 이 길을 안 거쳐 코덱스 제목 짓기(`cmd.exe /c codex exec …`)가 codex 를 못 찾고 대화마다 `title gen(codex) exit=1` 이 쌓였다.
+// 인자 { receipt, base } 는 시험용 주입 지점(check-first-session.mjs 6절) — 평소에는 실제 영수증 · 데몬의 환경.
+export function childEnv({ receipt, base = process.env } = {}) {
+  const env = { ...base };
   for (const k of Object.keys(env)) {
     if (k === 'CLAUDE_CONFIG_DIR') continue;
     if (/^CLAUDE_CODE_/.test(k) || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT') delete env[k];
   }
   env.MAX_THINKING_TOKENS = '0'; // 생각 끄기: 켜면 API 구간이 20초, 끄면 1초(2026-09-10 실측)
+  applyReceiptEnv(env, receipt); // 영수증 env + PATH 맨 앞 shims · node · git · python(receipt 가 undefined 면 실제 영수증, null 이면 없음)
   applyLongKey(env, { configDir: CLAUDE_CONFIG_DIR }); // 1년 열쇠가 있으면 세션과 같은 열쇠(v2.84)
   return env;
 }
@@ -81,15 +87,18 @@ export function generateTitle(prompt, { log = () => {}, exe = undefined, agent =
   if (spec.skip) { log(spec.skip); return Promise.resolve(''); }
   const { file, args, stdinText } = spec;
   return new Promise((resolve) => {
-    const t0 = Date.now(); let out = '', err = '', done = false;
-    const finish = (v, why) => { if (done) return; done = true; clearTimeout(timer); log(`title gen(${ad.id}) ${why} ${((Date.now() - t0) / 1000).toFixed(1)}s${v ? ` "${v}"` : ''}${err.trim() ? ` stderr=${err.trim().slice(0, 160)}` : ''}`); resolve(v); };
+    const t0 = Date.now(); let out = '', done = false; const errBufs = [];
+    // 오류 글은 바이트로 모아 끝에 한 번 읽는다 — cmd.exe 가 낸 글은 UTF-8 이 아니라 콘솔 코드 페이지(한국어 윈도우 = cp949)라
+    // 그대로 글자로 이으면 daemon.log 에 깨진 글이 남는다(2026-12-03 현장 기록). 읽는 식 = console-text.mjs 한 곳.
+    const errText = () => consoleText(Buffer.concat(errBufs)).trim();
+    const finish = (v, why) => { if (done) return; done = true; clearTimeout(timer); const err = errText(); log(`title gen(${ad.id}) ${why} ${((Date.now() - t0) / 1000).toFixed(1)}s${v ? ` "${v}"` : ''}${err ? ` stderr=${err.slice(0, 160)}` : ''}`); resolve(v); };
     let proc;
     try { proc = spawn(file, args, { env: childEnv(), cwd: os.tmpdir(), windowsHide: true, stdio: [stdinText == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] }); }
     catch (e) { return finish('', `spawn failed: ${e.message}`); }
     const timer = setTimeout(() => { try { proc.kill(); } catch {} finish('', 'timeout'); }, TIMEOUT_MS);
     if (stdinText != null) { try { proc.stdin.end(stdinText); } catch {} }
     proc.stdout.on('data', (d) => { out += d; });
-    proc.stderr.on('data', (d) => { err += d; });
+    proc.stderr.on('data', (d) => { errBufs.push(Buffer.isBuffer(d) ? d : Buffer.from(String(d))); });
     proc.on('error', (e) => finish('', `error: ${e.message}`));
     proc.on('exit', (code) => { const t = cleanTitle(ad.titleFromOutput(out, { lastAnswer })); finish(t, code === 0 && t ? 'ok' : `exit=${code} out="${String(out).trim().slice(0, 80)}"`); });
   });

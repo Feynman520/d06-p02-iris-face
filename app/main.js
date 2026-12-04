@@ -94,6 +94,13 @@
   const agentBlock = (k) => AgentGate.block(k, AGENTS, ACCT, AGY);
   /** 잠긴 Antigravity 로 무엇을 하려 할 때의 안내(말풍선 하나 — 고장이 아니므로 오류 창 · IRIS Doctor 권유를 띄우지 않는다) */
   const lockedNotice = (sub = '') => Dialog.notice(AgentGate.LOCK_TIP, { sub, tone: 'info' });
+  /** 터미널 연결이 끊긴 대화의 알림(2026-12-03 — 데몬이 같은 카드에서 다시 열었거나 「종료됨」으로 남긴 뒤에 온다). 말풍선 하나, 고를 것은 없다. */
+  function dropNotice(m) {
+    const s = sessions.find(x => x.id === m.id); const name = s ? (s.title || shortPath(s.cwd)) : '';
+    const head = name ? `「${name}」 대화의 연결이 끊겨` : '대화의 연결이 끊겨';
+    if (m.resumed) Dialog.notice(`${head} 다시 열었습니다.`, { sub: m.busy ? '하던 일은 멈췄습니다. 이어서 할 일을 다시 말해 주세요.' : '대화 내용은 그대로입니다.', tone: m.busy ? 'warn' : 'info' });
+    else Dialog.notice(`${head} 닫혔습니다.`, { sub: m.why === 'no-record' ? '첫 요청이 전해지기 전이었습니다. 새 대화로 다시 시작해 주세요.' : '「여기서 재개」를 누르면 같은 대화를 이어 엽니다.', tone: 'warn' });
+  }
   /** 꺼진 에이전트 단추를 눌렀을 때: 왜 꺼졌는지(단추의 설명 글)와 IRIS Doctor 로 가는 단추. Doctor 가 없는 PC 에서는 지금까지처럼 아무 일도 없다. */
   function agentOffHelp(b) {
     if (b.classList.contains('locked')) { lockedNotice(); return; } // 화면 잠금 = 준비 중일 뿐 고장이 아니다 — Doctor 로 보내지 않는다
@@ -195,6 +202,7 @@
       else if (m.type === 'bg') { bgMap.set(m.id, Array.isArray(m.list) ? m.list : []); render(); Notify.onSubs(m.id, liveN(m.id), SubPanel.list(m.id).length, sessions.find(x => x.id === m.id)); } // 배경 작업(v2.80)
       else if (m.type === 'sessions') { sessions = m.list; render(); renderQuitting(); adoptWanted(); }
       else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; render(); renderQuitting(); if (m.id === current) Transcript.setBusy(m.status === 'busy'); Notify.onStatus(m, s, liveN(m.id)); } }
+      else if (m.type === 'drop') dropNotice(m);                                                         // 터미널 연결이 끊김(2026-12-03) — 데몬이 같은 카드에서 다시 열었거나 「종료됨」으로 남겼다
       else if (m.type === 'replay') { if (m.id === current && term) { term.reset(); term.write(m.data); } }
       else if (m.type === 'output') { if (m.id === current && term) term.write(m.data); }
       else if (m.type === 'transcript') { if (m.id === current) { if (m.reset) Transcript.render(m.items, m.meta); else Transcript.append(m.items, m.meta); afterTranscript(m.meta); } }
@@ -371,7 +379,11 @@
     if (term) return;
     term = new Terminal({ fontFamily: '"Cascadia Code", "Cascadia Mono", "D2Coding", Consolas, monospace', fontSize: 13, theme: { background: '#070910' }, cursorBlink: true, allowProposedApi: true, scrollback: 5000 });
     fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($('#term'));
-    term.onData((d) => { if (current) send({ type: 'input', id: current, data: d }); });
+    // 터미널은 키보드 입력일 때만 키 사건을 먼저 내고 곧바로(같은 차례에) 같은 글자를 입력으로 낸다 — 프로그램의 질문에 스스로 낸 답에는 키 사건이 없다.
+    // 그 차이를 typed 로 실어 보낸다(데몬이 조합 키 + F3 처럼 답과 글자가 같은 키를 가릴 때 쓴다).
+    let lastKey = null;
+    term.onKey(({ key }) => { lastKey = key; queueMicrotask(() => { lastKey = null; }); });
+    term.onData((d) => { if (!current) return; const typed = lastKey !== null && lastKey === d; lastKey = null; send(typed ? { type: 'input', id: current, data: d, typed: true } : { type: 'input', id: current, data: d }); });
     new ResizeObserver(() => doFit()).observe($('#term-wrap'));
   }
   function doFit() { if (!term || !current || mode !== 'term') return; try { fit.fit(); send({ type: 'resize', id: current, cols: term.cols, rows: term.rows }); } catch {} }

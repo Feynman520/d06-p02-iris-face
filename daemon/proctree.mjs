@@ -77,6 +77,41 @@ export function taskkillTree(pid) {
   try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10_000 }); } catch {}
 }
 
+/** 목록의 프로세스를 "번호 + 시작 시각이 같은 그 프로세스"일 때만 끝낸다(2026-12-03, 터미널 연결 끊김 처리 전용 — 가계도 전체를 목록으로 받고 /T 를 쓰지 않는다).
+ *  번호만 보고 끝내면, 표를 읽은 뒤 그 번호를 이어받은 남의 프로그램을 끝낼 수 있다. 그래서 PowerShell 이 프로세스 핸들을 잡은 채
+ *  (핸들을 잡고 있는 동안 그 번호는 다른 프로그램에 넘어가지 않는다) 시작 시각을 대조하고, 같을 때만 그 핸들로 끝낸다.
+ *  돌려주는 값 = Map(pid → 'killed' | 'other'(번호를 남이 씀 — 끝내지 않음) | 'gone'(이미 없음) | 'error'(확인 못 함 — 끝내지 않음)).
+ *  그 Map 의 when = Map(pid → 끝낸 때 · 없음을 본 때(ms)). 잡은 핸들은 이 PowerShell 이 끝날 때까지 놓지 않는다($held) —
+ *  그래서 "끝낸 때"까지 그 번호는 다른 프로그램에 넘어가지 않았고, 그때까지 그 번호를 부모로 뜬 것은 모두 그 프로세스의 자식이다(부르는 쪽이 끝낸 뒤에 새로 뜬 것을 가려내는 근거).
+ *  시작 시각을 모르는 줄은 건너뛴다(끝내지 않는다). 실행 자체가 안 되면 null(아무것도 끝내지 않음). */
+const KILL_EXACT = "$ErrorActionPreference='Stop';$held=@();$now={[long][math]::Round([DateTime]::UtcNow.ToFileTimeUtc()/10000-11644473600000)};"
+  + "foreach($it in '@SPEC@'.Split(',')){$a=$it.Split(':');$id=[int]$a[0];$want=[double]$a[1];$p=$null;"
+  + "try{$p=[System.Diagnostics.Process]::GetProcessById($id)}catch{('G|'+$id+'|'+(& $now));continue};$held+=$p;"
+  + "try{$null=$p.Handle;$ms=[math]::Round($p.StartTime.ToFileTimeUtc()/10000-11644473600000);if([math]::Abs($ms-$want) -le 2){$p.Kill();('K|'+$id+'|'+(& $now))}else{('X|'+$id)}}"
+  + "catch{$gone=$false;try{$gone=$p.HasExited}catch{};if($gone){('G|'+$id+'|'+(& $now))}else{('E|'+$id)}}}";
+const KILL_WORD = { K: 'killed', X: 'other', G: 'gone', E: 'error' };
+export function killExact(list, { timeoutMs = 10_000 } = {}) {
+  const items = (list || []).filter((p) => Number.isInteger(p?.pid) && p.pid > 0 && Number.isFinite(p?.start) && p.start > 0);
+  if (!items.length) return Promise.resolve(new Map());
+  const spec = items.map((p) => `${p.pid}:${Math.round(p.start)}`).join(','); // 숫자 · 쌍점 · 쉼표뿐이다
+  return new Promise((resolve) => {
+    let out = '', done = false;
+    const finish = (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } };
+    let child; try { child = spawn(PS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', KILL_EXACT.replace('@SPEC@', spec)], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return resolve(null); }
+    const t = setTimeout(() => { try { child.kill(); } catch {} finish(null); }, timeoutMs);
+    child.stdout.on('data', (d) => { out += d.toString('utf8'); });
+    child.on('error', () => finish(null));
+    child.on('close', () => {
+      const map = new Map(); map.when = new Map();
+      for (const line of out.split(/\r?\n/)) {
+        const m = line.match(/^([KXGE])\|(\d+)(?:\|(\d+))?$/); if (!m) continue;
+        map.set(Number(m[2]), KILL_WORD[m[1]]); if (m[3]) map.when.set(Number(m[2]), Number(m[3]));
+      }
+      finish(map.size ? map : null);
+    });
+  });
+}
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** 목록이 전부 사라질 때까지 기다린다(최대 maxMs). 돌려주는 값 = 아직 PID 가 살아 있는 것. */
 export async function waitGone(list, maxMs = 1500, stepMs = 150) {

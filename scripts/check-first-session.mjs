@@ -58,5 +58,24 @@ const ok = (cond, name) => { if (cond) { pass++; console.log(`PASS ${name}`); } 
   ok(!('PATH' in after) && typeof after.Path === 'string' && after.Path.endsWith('C:\\Windows'), "기존 'Path' 키 이름 그대로 갱신(새 PATH 키를 만들지 않음)");
 }
 
+// 6) 제목 생성기(titler.childEnv)도 세션과 같은 환경 만들기(applyReceiptEnv)를 거친다 — 2026-12-03 컴퓨터실 현장:
+//    설치 PC 에서 코덱스 대화의 제목 짓기(`cmd.exe /c codex exec …`)가 codex 를 못 찾아 대화마다 `title gen(codex) exit=1` 이 쌓였다
+//    (세션은 PATH 맨 앞에 shims 를 두는데 제목 생성기만 그 길을 안 거쳤다). 플래너 대화(planner-talk.mjs)도 같은 childEnv 를 쓴다.
+{
+  const { childEnv } = await import('../daemon/titler.mjs');
+  const receipt = { env: { CODEX_HOME: 'C:\\NOVA\\_agent\\codex', ANTHROPIC_BASE_URL: 'http://127.0.0.1:3456' } };
+  const base = { PATH: 'C:\\Windows;C:\\Windows\\System32', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDECODE: '1', KEEP: 'x' };
+  const env = childEnv({ receipt, base });
+  const parts = String(env.PATH || '').split(path.delimiter);
+  ok(parts[0].toLowerCase().endsWith(path.join('_agent', 'shared', 'shims').toLowerCase()), '제목 생성기: PATH 맨 앞 = <root>\\_agent\\shared\\shims (codex.cmd · claude 심을 찾는 자리)');
+  ok(parts[1].toLowerCase().endsWith(path.join('_agent', 'shared', 'tools', 'node').toLowerCase()), '제목 생성기: 두 번째 = <tools>\\node (세션과 같은 순서)');
+  ok(String(env.PATH).endsWith(base.PATH), '제목 생성기: 원래 PATH 는 뒤에 그대로');
+  ok(env.CODEX_HOME === receipt.env.CODEX_HOME && env.ANTHROPIC_BASE_URL === receipt.env.ANTHROPIC_BASE_URL, '제목 생성기: 영수증의 CODEX_HOME · ANTHROPIC_BASE_URL 채움');
+  ok(env.MAX_THINKING_TOKENS === '0' && env.KEEP === 'x' && !('CLAUDE_CODE_ENTRYPOINT' in env) && !('CLAUDECODE' in env), '제목 생성기: 생각 끄기 · 자식 세션 표식 걷기는 그대로');
+  ok(base.PATH === 'C:\\Windows;C:\\Windows\\System32' && !('MAX_THINKING_TOKENS' in base), '제목 생성기: 받은 환경 객체는 고치지 않음(사본에 만든다)');
+  const plain = childEnv({ receipt: null, base });
+  ok(plain.PATH === base.PATH && !('CODEX_HOME' in plain), '제목 생성기: 영수증 없음 = PATH 그대로(이 PC 의 현행)');
+}
+
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

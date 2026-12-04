@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { consoleText } from './console-text.mjs';
 
 // ---------------- 폴더 만들기 ----------------
 export const LIMITS = Object.freeze({ roles: 20, domains: 5, projects: 5, ko: 30, en: 40 }); // v2.95.1: 새 역할 8 → 20(역할 그림 20모습과 같게)
@@ -183,15 +184,26 @@ export function ontologyPython(root, fallback) {
   if (fs.existsSync(shim)) return shim;
   return fallback || 'python';
 }
-function runPy(python, args, { cwd, env, timeoutMs }) {
+/** 파이썬 명령 하나를 돌린다 → { code, out }. 내보내는 까닭 = 검사(check-tutorial 4b)가 진짜 cmd.exe 로 돌려 본다.
+ *  전달 파일(.cmd · .bat — 설치본의 `shims\python.cmd`)은 cmd.exe 를 거친다. **명령줄 전체를 따옴표로 한 겹 더 감싼다**:
+ *  `/s` 는 `/c` 뒤 글의 맨 앞 · 맨 뒤 따옴표를 벗기므로, 감싸지 않으면 경로의 여는 따옴표와 마지막 인자의 닫는 따옴표가 벗겨져
+ *  명령이 한 번도 돌지 못한다(2026-12-03 컴퓨터실 현장 — 폴더는 만들어졌는데 온톨로지 그래프가 안 그려짐).
+ *  출력은 바이트로 모아 끝에 한 번 읽는다(cmd 가 낸 글은 콘솔 코드 페이지 — console-text.mjs). */
+export function runPy(python, args, { cwd, env, timeoutMs }) {
   return new Promise((resolve) => {
     const isCmd = /\.(cmd|bat)$/i.test(python);
-    const child = isCmd ? spawn('cmd.exe', ['/d', '/s', '/c', `"${python}" ${args.map((a) => `"${a}"`).join(' ')}`], { cwd, env, windowsHide: true, windowsVerbatimArguments: true })
+    const child = isCmd ? spawn('cmd.exe', ['/d', '/s', '/c', `""${python}" ${args.map((a) => `"${a}"`).join(' ')}"`], { cwd, env, windowsHide: true, windowsVerbatimArguments: true })
       : spawn(python, args, { cwd, env, windowsHide: true });
-    let out = ''; const t = setTimeout(() => { try { child.kill(); } catch {} }, timeoutMs);
-    child.stdout?.on('data', (c) => { out += c; }); child.stderr?.on('data', (c) => { out += c; });
+    const bufs = []; const keep = (c) => { bufs.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c))); };
+    const text = () => consoleText(Buffer.concat(bufs));
+    const t = setTimeout(() => { try { child.kill(); } catch {} }, timeoutMs);
+    child.stdout?.on('data', keep); child.stderr?.on('data', keep);
     child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out: String(e?.message || e) }); });
-    child.on('exit', (code) => { clearTimeout(t); resolve({ code, out }); });
+    // 끝남(exit) 뒤 남은 출력이 다 들어오기(close)를 잠깐 기다린다 — 오류 글의 꼬리가 잘리지 않게. 손자 프로세스가 통로를 쥐고 있어
+    // close 가 오지 않아도(v2.49 의 무한 대기) 0.5초 뒤에는 그때까지 받은 것으로 끝낸다.
+    let code0 = null, late = null; const done = () => { clearTimeout(late); resolve({ code: code0, out: text() }); };
+    child.on('exit', (code) => { clearTimeout(t); code0 = code; late = setTimeout(done, 500); });
+    child.on('close', () => { if (late) done(); });
   });
 }
 /** `_ontology\build_graph.py --init --write` → `--compile`. 도구가 없으면 { ran:false }. 실패해도 폴더는 그대로(그래프만 다음 정리 때). */

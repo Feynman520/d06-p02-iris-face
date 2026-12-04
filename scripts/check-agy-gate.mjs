@@ -121,7 +121,7 @@ const body = src.slice(src.indexOf('export function preTrust(cwd, env)'), src.in
 ok(body.indexOf("e.code = 'AGY_NOT_READY'") > 0 && body.indexOf('applyRoute(env, connection)') > body.indexOf("e.code = 'AGY_NOT_READY'"), 'preTrust: 준비 검사 뒤에 applyRoute(env, connection)');
 ok(/export const readyCheck = \(cwd\) => \{ preTrust\(cwd\); \};/.test(src), 'readyCheck = preTrust(cwd) — 바꾸기 · 재개 전에도 길 판정(지금 세션을 끄기 전에 멈춤)');
 const sess = fs.readFileSync(path.join(ROOT, 'daemon/sessions.mjs'), 'utf8');
-ok(/const t = ad\.preTrust\(cwd, env\);/.test(sess) && sess.indexOf('const t = ad.preTrust(cwd, env);') < sess.indexOf('return pty.spawn(cmd.file, cmd.args'), 'sessions.spawn: 띄우기 전에 그 환경으로 preTrust');
+ok(/const t = ad\.preTrust\(cwd, env\);/.test(sess) && sess.indexOf('return this.openPty(cmd, ad.id, { cols, rows, cwd, env }, id);') > 0 && sess.indexOf('const t = ad.preTrust(cwd, env);') < sess.indexOf('return this.openPty(cmd, ad.id, { cols, rows, cwd, env }, id);'), 'sessions.spawn: 띄우기 전에 그 환경으로 preTrust'); // 2026-12-03: 띄우는 줄이 openPty(터미널 호스트 고르기)로 바뀜 — 같은 env 를 그대로 넘긴다
 
 // 5. 한도 조회: 중계기를 못 쓰면 agy 를 띄우지 않고 state = gate
 process.env.IRIS_AGY_EXE = process.execPath; // 띄우면 안 되는 자리(띄우면 출력을 못 읽어 unknown 이 된다)

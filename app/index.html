@@ -319,16 +319,27 @@
 <div id="dr-modal" class="dr-modal" hidden>
   <div class="dr-win" role="dialog" aria-modal="true" aria-labelledby="dr-title">
     <!-- 2026-11-26 사용자 선택(시안 「다」 문제만 크게 + 바닥 「다-1」 뱃지 줄): 결론 한 문장 → 확인할 것만 카드로 → "나머지 N가지는 정상" 한 줄 → 단추 하나.
-         맨 아래 = 왼쪽 Doctor 계정 뱃지(Claude · Codex) · 오른쪽 「지난 기록」 뱃지. 글은 쉬운 말로(Doctor 가 주는 name · say · more). -->
+         글은 쉬운 말로(Doctor 가 주는 name · say · more).
+         2026-12-03 사용자 선택(컴퓨터실 점검 뒤 — 시안 2 「B 계정마다 한 줄」): Doctor 계정은 바닥 뱃지가 아니라 머리 아래 띠(#dr-strip)에 한 줄씩 —
+         이름 · 계정 전체 · 상태 · 뱃지 모양 단추(바꾸기 · 연결하기 · 다시 연결 · 확인하기). 계정이 하나도 없으면 띠 대신 가운데에 연결 카드 둘(시안 1-나). 맨 아래 = 「지난 기록」 뱃지. -->
     <header class="dr-head"><span class="dr-ic" data-dr-icon></span><h2 id="dr-title">IRIS Doctor</h2><span class="dr-sp"></span>
       <span id="dr-when" class="dr-when"></span><button id="dr-again" class="dr-tb" type="button"><span data-dr-i="refresh"></span>다시 살펴보기</button><button id="dr-close" class="icon-btn" type="button" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></header>
+    <div id="dr-strip" class="dr-strip" aria-label="Doctor 계정" hidden></div>
     <div class="dr-main">
+      <!-- 창 안 치료(2026-12-04 사용자 선택 = 시안 4의 「6-가 걸음 띠 + 지금 걸음 한 장」 · 「7-가 치료하기 바로 위의 한 줄 칸」):
+           치료하는 동안에는 걸음 띠(#dr-trail)가 보이고 가운데가 지금 걸음의 내용으로 바뀐다. 단추는 #dr-tact, 바닥 왼쪽의 한 줄은 #dr-foot-note. -->
+      <div id="dr-trail" class="dr-trail" aria-label="치료 걸음" hidden></div>
       <div id="dr-hero" class="dr-hero"><span id="dr-seal" class="dr-seal"></span><h3 id="dr-big" class="dr-big"></h3><p id="dr-sub" class="dr-sub"></p></div>
       <div id="dr-list" class="dr-list"></div>
       <div id="dr-rest" class="dr-rest" hidden></div>
-      <div id="dr-act" class="dr-act"><button id="dr-open" class="dr-cta" type="button">치료하기</button><p id="dr-cta-note" class="dr-note"></p></div>
+      <div id="dr-act" class="dr-act">
+        <label class="dr-field" for="dr-sym-in"><span id="dr-sym-lab"></span><small id="dr-sym-opt"></small></label>
+        <input id="dr-sym-in" class="dr-in" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="예: 코덱스 대화가 자꾸 끊겨요">
+        <button id="dr-open" class="dr-cta" type="button">치료하기</button><p id="dr-cta-note" class="dr-note"></p>
+      </div>
+      <div id="dr-tact" class="dr-tact" hidden></div>
     </div>
-    <footer class="dr-foot"><span class="dr-lab">Doctor 계정</span><span id="dr-accounts" class="dr-accs"></span><span class="dr-sp"></span><span id="dr-rec-warn" class="dr-lab" hidden>이번 결과는 기록하지 못했습니다</span><button id="dr-rec" class="dr-bdg" type="button"><span data-dr-i="clock"></span><span id="dr-rec-t">지난 기록</span><span id="dr-rec-n" class="dr-cnt" hidden></span></button></footer>
+    <footer class="dr-foot"><span id="dr-foot-note" class="dr-lab"></span><span class="dr-sp"></span><span id="dr-rec-warn" class="dr-lab" hidden>이번 결과는 기록하지 못했습니다</span><button id="dr-rec" class="dr-bdg" type="button"><span data-dr-i="clock"></span><span id="dr-rec-t">지난 기록</span><span id="dr-rec-n" class="dr-cnt" hidden></span></button></footer>
   </div>
 </div>
 <script src="/app/dialog.js"></script>

@@ -138,6 +138,34 @@ ok(folderName('R01', '교사', 'Teacher') === 'R01-교사(Teacher)' && folderNam
   ok(ontologyGraph(path.join(tmp, 'none')).reason === 'missing', '4 그래프 파일 없음 = 안내용 reason');
 }
 
+// ---------- 4b) 온톨로지 명령 실행(runPy) · 콘솔 글 읽기 ----------
+// 2026-12-03 컴퓨터실 현장: 설치본의 파이썬은 전달 파일(`…\shims\python.cmd`)인데, `cmd.exe /d /s /c` 에 넘기는 명령줄에
+// 바깥 따옴표 한 겹이 빠져 온톨로지 명령이 한 번도 돌지 못했다(/s 는 맨 앞 · 맨 뒤 따옴표를 벗긴다 → 경로가 깨짐).
+// 그때 cmd 가 낸 오류 글(cp949)을 UTF-8 로 읽어 daemon.log 에는 깨진 글만 남았다. 진짜 cmd.exe 로 돌려 본다(영혼 · 데몬 접촉 0).
+{
+  const T = await import('../daemon/tutorial.mjs');
+  const C = await import('../daemon/console-text.mjs').catch(() => ({}));
+  const BAD = String.fromCharCode(0xFFFD); // 깨진 자리 표시(대체 문자)
+  const soul = path.join(tmp, '영혼 폴더 (시험)');
+  const shimDir = path.join(soul, '_agent', 'shared', 'shims'); fs.mkdirSync(shimDir, { recursive: true });
+  const shim = path.join(shimDir, 'python.cmd'); fs.writeFileSync(shim, '@echo off\r\necho SHIM-RAN %*\r\nexit /b 7\r\n');
+  const script = path.join(soul, '_ontology', 'build_graph.py'); fs.mkdirSync(path.dirname(script), { recursive: true }); fs.writeFileSync(script, '');
+  const run = (py, args) => (typeof T.runPy === 'function' ? T.runPy(py, args, { cwd: tmp, env: process.env, timeoutMs: 20000 }) : Promise.resolve({ code: null, out: '' }));
+  const a = await run(shim, [script, '--init', '--write']);
+  ok(a.code === 7 && /SHIM-RAN/.test(a.out), `4b 전달 파일(python.cmd)이 실제로 돈다 — 공백 · 괄호 · 한글이 든 영혼 폴더에서도 (code=${a.code})`);
+  ok(a.out.includes('build_graph.py') && a.out.includes('--init') && a.out.includes('--write') && a.out.includes('영혼 폴더 (시험)') && !a.out.includes(BAD), '4b 인자가 그대로 넘어가고(스크립트 경로 · 옵션) 한글 경로가 깨지지 않게 읽힌다');
+  const b = await run(process.execPath, ['-e', "process.stdout.write('DIRECT-RAN'); process.exit(3)"]);
+  ok(b.code === 3 && b.out === 'DIRECT-RAN', '4b 실행 파일(.exe)은 지금까지처럼 바로 띄운다');
+  const c = await run(path.join(shimDir, '없는 파일.cmd'), [script]);
+  ok(c.code !== 0 && c.code !== null && c.out.trim().length > 0 && !c.out.includes(BAD), `4b 없는 전달 파일 = 실패 코드 + 읽을 수 있는 오류 글(깨진 글자 없음) (code=${c.code})`);
+  const ct = C.consoleText;
+  ok(typeof ct === 'function' && ct(Buffer.from([0xC7, 0xD1, 0xB1, 0xDB, 0x20, 0x6F, 0x6B])) === '한글 ok', '4b consoleText: cp949 바이트 = 한글');
+  ok(typeof ct === 'function' && ct(Buffer.from('한글 — ok ✓', 'utf8')) === '한글 — ok ✓' && ct(Buffer.from('plain ascii')) === 'plain ascii', '4b consoleText: UTF-8 · 영문은 그대로');
+  ok(typeof ct === 'function' && ct(null) === '' && ct(Buffer.alloc(0)) === '' && ct('이미 글자') === '이미 글자' && typeof ct(Buffer.from([0xFF, 0xFE, 0x41])) === 'string', '4b consoleText: 빈 값 · 글자 · 어느 쪽도 아닌 바이트에도 던지지 않는다');
+  const tsrc = fs.readFileSync(path.join(ROOT, 'daemon', 'titler.mjs'), 'utf8'), usrc = fs.readFileSync(path.join(ROOT, 'daemon', 'tutorial.mjs'), 'utf8');
+  ok(/consoleText\(/.test(tsrc) && /consoleText\(/.test(usrc) && !/err \+= d/.test(tsrc), '4b 제목 생성기의 오류 글 · 온톨로지 명령의 출력은 consoleText 로 읽는다(바이트를 그대로 글자로 잇지 않는다)');
+}
+
 // ---------- 5) 첫 실행 흐름 ----------
 {
   const r = makeSoul('flow'); const calls = [];

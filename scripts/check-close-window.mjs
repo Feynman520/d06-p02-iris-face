@@ -86,8 +86,12 @@ async function round(label, closeAct, times, withMinimize) {
   ok(/hwnd=/.test(shown), `${label}: 시험 창 표시(${shown})`);
   await sleep(2500); // 페이지·preload 준비
   if (withMinimize) {
-    const m = win(e.pid, 'min'); await sleep(3000);
-    ok(/iconic=True/.test(win(e.pid, 'find')) && pidAlive(e.pid) && !!(await health(BASE)) && tree.every(p => pidAlive(p.pid)), `${label}: 최소화 → 창 내려감, 데몬·가짜 세션·가짜 MCP 유지 (${m})`);
+    // 최소화 메시지는 한 번만 보낸다. 내려갔는지는 "정해진 3초 뒤 한 번"이 아니라 "내려갈 때까지 최대 15초" 본다
+    // (2026-12-03: PC 가 바쁜 전체 실행에서 3초 뒤 한 번 보기가 한 차례 흔들림 — 혼자 돌리면 늘 통과. 조건은 그대로, 기다리는 방식만 바꿈).
+    const m = win(e.pid, 'min'); const tMin = Date.now();
+    let after = ''; do { await sleep(500); after = win(e.pid, 'find'); } while (!/iconic=True/.test(after) && Date.now() - tMin < 15000);
+    const down = /iconic=True/.test(after), eAlive = pidAlive(e.pid), dAlive = !!(await health(BASE)), treeAlive = tree.every(p => pidAlive(p.pid));
+    ok(down && eAlive && dAlive && treeAlive, `${label}: 최소화 → 창 내려감, 데몬·가짜 세션·가짜 MCP 유지 (보낼 때 ${m} · ${Math.round((Date.now() - tMin) / 100) / 10}초 뒤 ${after || '창 못 찾음'} · 창 ${eAlive ? '살아 있음' : '죽음'} · 데몬 ${dAlive ? '응답' : '무응답'} · 가계도 ${treeAlive ? '유지' : '깨짐'})`);
   }
   // 정리(프로세스 표 읽기·종료·확인)하는 동안 창이 먼저 사라지면 "닫혔다"고 오해한다 — 창이 보이는(최소화 아님) 채로 남아 있어야 한다.
   // v2.103(2026-11-11): 닫은 뒤 PowerShell 을 새로 띄워 한 번 보던 방식은 띄우는 데만 약 0.9초라, 정리가 그보다 빨리 끝나는 PC 에서

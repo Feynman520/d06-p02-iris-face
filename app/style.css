@@ -540,7 +540,7 @@ a { color: var(--iris); }
 .dr-modal { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; padding: 24px; background: rgba(0,0,0,.55); }
 .dr-modal[hidden] { display: none; }
 /* 검진표 창(2026-11-26 다시 그림 — 사용자 선택 = 시안 「다」 문제만 크게 + 바닥 「다-1」 뱃지 줄): 가운데 결론 → 확인할 것만 카드 → "나머지는 정상" 한 줄 → 단추 하나 → 뱃지 바닥 */
-.dr-win { width: min(680px, 100%); max-height: min(700px, 100%); display: flex; flex-direction: column; background: var(--overlay); border: 1px solid var(--line-2); border-radius: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.6); overflow: hidden; }
+.dr-win { width: min(680px, 100%); max-height: min(780px, 100%); display: flex; flex-direction: column; background: var(--overlay); border: 1px solid var(--line-2); border-radius: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.6); overflow: hidden; }
 .dr-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--line); flex: none; }
 .dr-head h2 { margin: 0; font-size: 16px; font-weight: 700; } .dr-ic { display: grid; place-items: center; color: var(--iris); }
 .dr-sp { flex: 1; } .dr-when { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -581,15 +581,58 @@ a { color: var(--iris); }
 .dr-skel { height: 52px; border-radius: 12px; background: var(--raised); opacity: .6; }
 .dr-empty { color: var(--ink-2); font-size: 13px; padding: 6px 0; margin: 0; text-align: center; }
 .dr-rec { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px; border-bottom: 1px solid var(--line); } .dr-rec:last-child { border-bottom: 0; } .dr-rt { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 78px; }
-/* 바닥: 왼쪽 Doctor 계정 뱃지 · 오른쪽 지난 기록 뱃지 */
+/* 머리 아래 계정 띠(2026-12-03 사용자 선택 = 시안 2 「B 계정마다 한 줄」): 점 · 이름 · 계정 전체 · 상태 · 뱃지 모양 단추 */
+.dr-strip { flex: none; border-bottom: 1px solid var(--line); background: rgba(0,0,0,.16); } .dr-strip[hidden] { display: none; }
+.dr-acct { display: grid; grid-template-columns: 8px 50px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 7px 14px 7px 18px; min-height: 40px; } .dr-acct + .dr-acct { border-top: 1px solid var(--line); }
+.dr-acct .dr-dot.none { background: transparent; box-shadow: inset 0 0 0 1px var(--ink-3); }
+.dr-svc { font-size: 12.5px; font-weight: 700; } .dr-ast { font-size: 12px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; } .dr-ast.warn { color: var(--warn); }
+.dr-mail { font-size: 13px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; word-break: break-all; user-select: text; } .dr-mail.dim { color: var(--ink-3); font-weight: 400; word-break: keep-all; user-select: none; }
+.dr-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px 0 9px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid var(--line-2); color: var(--ink-2); background: rgba(255,255,255,.03); cursor: pointer; }
+.dr-btn:hover { background: rgba(255,255,255,.09); color: var(--ink); } .dr-btn svg { width: 13px; height: 13px; stroke-width: 2; }
+.dr-btn.add { color: var(--iris); border-color: rgba(143,168,255,.45); background: var(--iris-soft); } .dr-btn.add:hover { background: rgba(143,168,255,.26); color: var(--iris); }
+.dr-btn.warn { color: var(--warn); border-color: rgba(242,200,121,.45); background: rgba(242,200,121,.13); } .dr-btn.warn:hover { background: rgba(242,200,121,.22); color: var(--warn); }
+/* 창 안 계정 연결(2026-12-04): 누른 그 줄 · 그 카드가 진행을 말한다 — 깜박이는 점 · 말 · 남은 시간 · 「브라우저 다시 열기」 「취소」 */
+.dr-btn:disabled, .dr-cta.dr-acc:disabled { opacity: .45; cursor: default; }
+.dr-btns { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.dr-dot.run { background: var(--iris); animation: dr-blink 1.1s ease-in-out infinite; } @keyframes dr-blink { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dr-dot.run { animation: none; } }
+.dr-acct.busy { background: var(--iris-soft); } .dr-acct.busy .dr-mail { font-weight: 600; word-break: keep-all; user-select: none; }
+.dr-acard.busy { border-color: rgba(143,168,255,.5); background: var(--iris-soft); } .dr-acard.busy .dr-btns { justify-content: flex-start; margin-top: 2px; }
+.dr-acard small.dr-cerr { color: var(--warn); }
+/* 계정이 하나도 없을 때(시안 1-나): 연결 카드 둘 + 맨 아래 작은 길 하나 */
+.dr-seal.link { background: var(--iris-soft); color: var(--iris); box-shadow: inset 0 0 0 1.5px rgba(143,168,255,.5); }
+.dr-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dr-acard { display: flex; flex-direction: column; gap: 9px; padding: 15px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--raised); } .dr-acard b { font-size: 15px; } .dr-acard small { color: var(--ink-2); font-size: 12.5px; }
+.dr-acard .dr-cta { padding: 9px 12px; font-size: 13.5px; }
+/* 창 안 치료(2026-12-04 사용자 선택 = 시안 4 「6-가 걸음 띠 + 지금 걸음 한 장」 · 「7-가 치료하기 바로 위의 한 줄 칸」) */
+.dr-trail { display: flex; align-items: center; gap: 8px; padding: 18px 0 2px; } .dr-trail[hidden] { display: none; }
+.dr-st { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.dr-sn { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none; font-style: normal; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.dr-sn svg { width: 11px; height: 11px; stroke-width: 2.6; }
+.dr-st.past { color: var(--ink-2); } .dr-st.past .dr-sn { background: rgba(111,211,154,.15); color: var(--ok); box-shadow: inset 0 0 0 1.5px rgba(111,211,154,.5); }
+.dr-st.now { color: var(--ink); font-weight: 700; } .dr-st.now .dr-sn { background: var(--iris); color: #0b0f1e; box-shadow: none; }
+.dr-sl { flex: 1; min-width: 10px; height: 1px; background: var(--line-2); }
+.dr-pl { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); } .dr-pl.run { border-color: rgba(143,168,255,.5); background: var(--iris-soft); }
+.dr-ph { display: flex; align-items: center; gap: 10px; } .dr-ph b { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; }
+.dr-pn { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; flex: none; font-style: normal; font-size: 11.5px; font-weight: 700; background: rgba(255,255,255,.06); color: var(--ink-2); }
+.dr-pd { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0 0 32px; font-size: 12.5px; line-height: 1.55; } .dr-pd dt { color: var(--ink-3); white-space: nowrap; } .dr-pd dd { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; user-select: text; }
+.dr-pill.ok { color: var(--ok); border-color: rgba(111,211,154,.45); } .dr-pill.warn { color: var(--warn); border-color: rgba(242,200,121,.45); } .dr-pill.run { color: var(--iris); border-color: rgba(143,168,255,.45); }
+.dr-keep { margin: 2px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--ink-3); overflow-wrap: anywhere; }
+.dr-th { margin: 8px 0 0; font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.dr-tl { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; line-height: 1.55; } .dr-tl b { flex: none; max-width: 45%; font-weight: 600; overflow-wrap: anywhere; } .dr-tl span { color: var(--ink-2); overflow-wrap: anywhere; }
+/* 치료 화면의 단추 줄: 계획 · 결과 카드가 길어 가운데가 스크롤돼도 늘 보인다(「치료 시작」 · 「멈추기」를 스크롤해 찾게 하지 않는다) */
+.dr-tact { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 10px; margin: 8px 0 0; padding: 12px 0 22px; background: var(--overlay); box-shadow: 0 -12px 12px -10px var(--overlay); } .dr-tact[hidden] { display: none; } .dr-tact .dr-cta { flex: 1; }
+.dr-field { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: 12.5px; color: var(--ink-2); } .dr-field small { color: var(--ink-3); font-size: 12px; } .dr-field small:empty { display: none; }
+.dr-in { width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(0,0,0,.18); color: var(--ink); font: inherit; font-size: 13.5px; }
+.dr-in:focus { outline: none; border-color: var(--iris); } .dr-in::placeholder { color: var(--ink-3); } .dr-in:disabled { opacity: .5; }
+.rail-doctor.run .rail-doctor-st { color: var(--iris); }
+.dr-tip { margin: 6px 0 0; text-align: center; color: var(--ink-3); font-size: 12.5px; } .dr-skip { margin: 0 0 24px; text-align: center; color: var(--ink-3); font-size: 12.5px; } .dr-skip .dr-lnk { margin-left: 5px; }
+@media (max-width: 640px) { .dr-pair { grid-template-columns: 1fr; } .dr-acct { grid-template-columns: 8px 50px minmax(0, 1fr) auto; } .dr-acct .dr-ast { display: none; } }
+/* 바닥: 오른쪽 지난 기록 뱃지(계정은 머리 아래 띠로 올라갔다) */
 .dr-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); background: rgba(0,0,0,.16); flex: none; flex-wrap: wrap; }
-.dr-lab { font-size: 12px; color: var(--ink-3); margin-right: 2px; } .dr-accs { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.dr-lab { font-size: 12px; color: var(--ink-3); margin-right: 2px; }
 .dr-bdg { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 600; border: 1px solid var(--line-2); color: var(--ink); background: rgba(255,255,255,.04); white-space: nowrap; cursor: pointer; }
-.dr-bdg:hover { background: rgba(255,255,255,.09); } .dr-bdg svg { width: 14px; height: 14px; stroke-width: 2; } .dr-bdg .dr-as { font-weight: 500; color: var(--ink-2); }
-.dr-bdg.ok { border-color: rgba(111,211,154,.42); background: rgba(111,211,154,.13); } .dr-bdg.ok svg, .dr-bdg.ok .dr-as { color: var(--ok); }
-.dr-bdg.add { border-style: dashed; border-color: rgba(143,168,255,.65); color: var(--iris); background: transparent; } .dr-bdg.add:hover { background: var(--iris-soft); }
-.dr-bdg.warn { border-color: rgba(242,200,121,.5); background: rgba(242,200,121,.13); } .dr-bdg.warn svg, .dr-bdg.warn .dr-as { color: var(--warn); }
-.dr-bdg.off { color: var(--ink-3); } .dr-bdg.off .dr-as { color: var(--ink-3); }
+.dr-bdg:hover { background: rgba(255,255,255,.09); } .dr-bdg svg { width: 14px; height: 14px; stroke-width: 2; }
 .dr-cnt { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--iris-soft); color: var(--iris); font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; margin-right: -5px; } .dr-cnt[hidden] { display: none; }
 @media (max-width: 640px) { .dr-main { padding: 0 20px; } }
 .st-nav-gap { flex: 1; min-height: 12px; }
@@ -786,7 +829,8 @@ input[type=range] { accent-color: var(--iris); width: 160px; }
 
 /* ---- 화면 안 대화상자(app/dialog.js) — 네이티브 alert/confirm 대체. 창 초점을 잃지 않는다 ---- */
 /* 모양(2026-11-24 사용자 선택 = 시안 A 「가운데 카드」): 종류 아이콘 + 제목 한 줄 → 설명 → 「닫히는 것 / 남는 것」 표 → 단추. 종류의 색은 --k 하나로(물음 = 청보라 · 위험 · 실패 = 붉은색 · 주의 = 노란색). */
-.dlg { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(4,6,12,.58); }
+/* 안내 창은 Doctor 창(45) · 일정 창(40)보다 위다 — 그 창들에서 띄운 확인 · 실패 알림이 뒤에 깔려 눌리지 않던 것(2026-12-04, 검사 = verify:doctor 가 실제 마우스로 누른다) */
+.dlg { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(4,6,12,.58); }
 .dlg-box { --k: var(--iris); --dlg-bg: color-mix(in srgb, var(--overlay) 88%, var(--base)); --on-bad: #2a0a12;
   width: fit-content; min-width: min(380px, calc(100vw - 48px)); max-width: min(460px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto;
   background: var(--dlg-bg); border: 1px solid var(--line-2); border-radius: 14px; padding: 18px 18px 14px; box-shadow: 0 24px 60px rgba(0,0,0,.55); }

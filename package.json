@@ -59,6 +59,7 @@
     "verify:winsize": "node scripts/check-winsize.mjs",
     "verify:paste": "node scripts/check-paste.mjs",
     "verify:autoresume": "node scripts/check-autoresume.mjs",
+    "verify:ptydrop": "node scripts/check-ptydrop.mjs",
     "verify:midreport": "node scripts/check-midreport.mjs",
     "verify:auth": "node scripts/check-auth.mjs",
     "verify:rename-drop": "node scripts/check-rename-drop.mjs",

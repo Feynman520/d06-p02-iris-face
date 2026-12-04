@@ -97,11 +97,13 @@ export class AuthWatch {
     this.info = null; this.job = null; this.timer = null; this.lastKey = '';
     // 2026-11-25 사용자 신고 "재로그인하고 재시작까지 했는데 설정에는 계속 끊김": 사본을 30분에 한 번만 다시 읽었다.
     this.refreshing = null; this.healthSig = null; this.watchTimer = null;
+    this.issuing = null; // IRIS Doctor 창이 부른 1년 열쇠 발급(issue) — 도는 동안 { child, cancelled }
   }
-  run(script, args = [], { timeoutMs = 15_000, onLine } = {}) {
+  run(script, args = [], { timeoutMs = 15_000, onLine, onChild } = {}) {
     return new Promise((resolve) => {
       let out = '', done = false;
       const child = spawn(this.node, [path.join(this.dir, script), ...args], { cwd: this.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      if (onChild) { try { onChild(child); } catch {} }
       const finish = (code) => { if (done) return; done = true; clearTimeout(t); resolve({ code, out }); };
       const t = setTimeout(() => { try { child.kill(); } catch {} finish(-1); }, timeoutMs);
       const take = (d) => { const s = String(d); out += s; if (onLine) for (const l of s.split(/\r?\n/)) if (l.trim()) onLine(l); };
@@ -168,7 +170,7 @@ export class AuthWatch {
   /** 한 항목 갱신. iris:* = 1년 열쇠 발급(브라우저 승인 1회), tc:anthropic:* / tc:codex:* = 대시보드 로그인 흐름. */
   async renew(id) {
     if (!this.available) return { ok: false, error: 'auth tool not installed' };
-    if (this.job?.running) return { ok: false, error: '다른 갱신이 진행 중입니다' };
+    if (this.job?.running || this.issuing) return { ok: false, error: '다른 갱신이 진행 중입니다' };
     const item = (this.info?.items || []).find((i) => i.id === id);
     if (!item) return { ok: false, error: `모르는 항목: ${id}` };
     // 1년 열쇠 발급: IRIS 창용(iris:*) 또는 이미 1년 열쇠로 바꾼 중계기 계정(renew = teamclaude-longkey, --account 로 그 계정만 교체)
@@ -208,6 +210,34 @@ export class AuthWatch {
       return { ok: true, started: 'teamclaude-login', message: `브라우저에서 ${item.label} 계정으로 승인해 주세요.` };
     }
     return { ok: false, error: `갱신 방법 없음: ${item.renew}` };
+  }
+  /**
+   * 1년 열쇠를 새로 받는다 — 항목 없이(2026-12-04 IRIS Doctor 창의 「연결하기 · 바꾸기」: IRIS 에 쓸 수 있는 열쇠가 없거나, 다른 계정으로 바꿀 때. 브라우저 승인 1회).
+   * → { ok:false, why: 'no-tool' | 'busy' } | { ok:true, done: Promise<{ ok:true } | { ok:false, why: 'cancelled' | 'timeout' | 'failed' }> }
+   * priv = 시크릿 창으로 연다(평소 브라우저의 계정으로 저절로 승인되지 않게 — 바꾸기). 열쇠 · 계정 이름 · 승인 주소는 돌려주지도 방송하지도 않는다.
+   */
+  issue({ priv = false, timeoutSec = 900 } = {}) {
+    if (!this.available) return { ok: false, why: 'no-tool' };
+    if (this.job?.running || this.issuing) return { ok: false, why: 'busy' };
+    const sec = Math.max(30, Math.min(900, Math.round(Number(timeoutSec) || 900)));
+    const me = { child: null, cancelled: false }; this.issuing = me;
+    const t0 = Date.now();
+    const done = this.run('longkey.mjs', [...(priv ? ['--private'] : []), '--timeout', String(sec)], { timeoutMs: (sec + 20) * 1000, onChild: (c) => { me.child = c; } }).then(async (r) => {
+      const last = r.out.split(/\r?\n/).filter((l) => l.startsWith('RESULT ')).pop();
+      let res = null; try { res = JSON.parse(last.slice(7)); } catch {}
+      if (this.issuing === me) this.issuing = null;
+      const ok = res?.ok === true && !me.cancelled;
+      this.log(`auth: 1년 열쇠 발급(doctor) ${ok ? 'ok' : me.cancelled ? 'cancelled' : 'fail'}`);
+      if (res?.ok === true) { await this.refresh().catch(() => {}); this.broadcast({ type: 'auth', info: this.public() }); } // 열쇠 파일이 바뀌었다 — 계정 · 보안 화면의 사본을 맞춘다
+      return ok ? { ok: true } : { ok: false, why: me.cancelled ? 'cancelled' : Date.now() - t0 >= sec * 1000 - 2000 ? 'timeout' : 'failed' };
+    });
+    return { ok: true, done };
+  }
+  /** 위 발급을 그만둔다 — 우리가 띄운 그 자식 하나만 끝낸다(열린 브라우저 창은 건드리지 않는다). 돌던 것이 없으면 false. */
+  cancelIssue() {
+    const me = this.issuing; if (!me) return false;
+    me.cancelled = true; try { me.child?.kill(); } catch {}
+    return true;
   }
   async pollDashLogin(item, { everyMs = 3000, maxMs = 11 * 60_000 } = {}) {
     const until = Date.now() + maxMs;

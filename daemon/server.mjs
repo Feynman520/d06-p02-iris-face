@@ -79,6 +79,9 @@ const sm = new SessionManager(STATE, {
   onPrompt: (id, prompt) => broadcast({ type: 'prompt', id, prompt }), // 확인 카드(v2.43): 노란불의 질문·선택지, null = 카드 내림. 세션 목록(publicList)에도 rec.prompt 로 실린다.
   onList: () => broadcast({ type: 'sessions', list: publicList() }),
   onLog: (msg) => log(msg),
+  // 터미널 연결 끊김(2026-12-03, sessions.mjs ptyDropped): 화면에 한 줄 알린다(대화 번호 · 이어 열었는지 · 일하던 중이었는지만 — 내용 없음).
+  onDrop: (id, info) => broadcast({ type: 'drop', id, resumed: !!info?.resumed, busy: !!info?.busy, why: info?.why || '' }),
+  autoResume: () => autoResumeState(settings.get()).enabled, // 끊긴 카드를 스스로 이어 열지 = 「끊긴 세션 이어 열기」와 같은 스위치
   sessionEnv: (env, { id }) => { try { updateChat.applyEnv(env, id); } catch {} return plannerCli.applyEnv(env, id); }, // + 대화형 업데이트 명령(iris-update)의 열쇠 — 플래너가 꺼져 있어도 준다(update-chat.mjs) // 세션용 플래너 명령의 열쇠 · 명령 폴더(planner-cli.mjs, 플래너가 꺼져 있으면 아무것도 안 함)
   noteExtra: () => plannerCli.note(),
   // v2.73: 대화 기록의 차례가 열려 있는가(transcript.mjs turnState) — 화면 글자 판정의 교차 확인(sessions.mjs idleCheck). 기록이 없으면 null.
@@ -202,7 +205,8 @@ async function ensureDash() {
 // 받은 결과에서도 한 겹 더 뺀다(옛 도구 대비). 화면의 계정 줄 · 톱니 점 · 알림에 나오지 않는다. 클로드 · 코덱스 항목과 감시 주기는 그대로다.
 const auth = new AuthWatch({ log: (m) => log(m), broadcast: (o) => broadcast(o), ensureDash, skipProviders: AGY_LOCKED ? ['google'] : [] });
 // ---- IRIS Doctor 입구(선택 기능): 바깥 Doctor 를 여는 손잡이 + 복구에 쓸 계정의 상태 요약. Doctor 가 없으면 화면이 묶음을 숨긴다. 상주시키는 것은 없다(화면이 물을 때만 읽는다). ----
-const doctor = new DoctorGate({ log: (m) => log(m) });
+// 창 안 계정 연결(2026-12-04): 클로드는 IRIS 의 1년 열쇠를 Doctor 가 가져다 쓴다 — 쓸 열쇠가 없거나 다른 계정으로 바꿀 때만 열쇠 발급 도구를 먼저 돌린다(도구가 없는 PC 에서는 그 길만 없다).
+const doctor = new DoctorGate({ log: (m) => log(m), keys: auth.available ? { issue: (o) => auth.issue(o), cancel: () => auth.cancelIssue() } : null });
 const features = () => ({ doctor: doctor.public(), auth: auth.available, memory: memory.features(), dashboard: DASH_AVAILABLE, dashPort: dashPort(), voice: voice.status().available, python: !!voice.py, modules: uiModules(), update: { mode: updater.mode, enabled: updater.enabled } });
 
 // ---- 업데이트(설계 2·3·4절, v2.58): 하루 1회 릴리스 확인 → 사용자가 누르면 받기·검증 → 메신저는 이 자리, IRIS 창·구조판은 적용기에 넘김. ----
@@ -519,17 +523,49 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/auth/refresh') { await auth.refresh(); return json(res, 200, auth.public()); }
       if (p === '/api/auth/renew') { const b = await readBody(req); const r = await auth.renew(String(b.id || '')); return json(res, r.ok ? 200 : 400, { ...r, auth: auth.public() }); }
     }
-    // ---- IRIS Doctor 입구: 상태 요약 읽기(계정 이름 · 열쇠 없음) · 열기(같은 출처만). Doctor 가 없으면 404. 상태를 읽지 못해도 열기는 된다. ----
-    if (p === '/api/doctor' || p === '/api/doctor/open' || p === '/api/doctor/checkup' || p === '/api/doctor/records') {
+    // ---- IRIS Doctor 입구: 상태 요약 읽기(열쇠 없음 · 계정 이름은 실음 — 2026-12-03 창의 계정 띠, 그래서 읽기도 같은 출처만) · 열기(같은 출처만). Doctor 가 없으면 404. 상태를 읽지 못해도 열기는 된다. ----
+    if (p === '/api/doctor' || p === '/api/doctor/open' || p === '/api/doctor/checkup' || p === '/api/doctor/records' || p === '/api/doctor/connect' || p === '/api/doctor/connect/cancel' || p === '/api/doctor/connect/reopen' || p === '/api/doctor/treat' || p === '/api/doctor/treat/answer' || p === '/api/doctor/treat/stop') {
       const d = doctor.public();
       if (!d.available) return json(res, 404, { error: 'not found' });
+      // 창 안 치료(2026-12-04): 상태 읽기는 같은 출처만(계획 · 결과의 글이 실린다) · 시작 · 답 · 멈추기는 **화면에서 누른 호출만**(pageCall — 대화의 에이전트가 주소를 직접 불러 치료를 시작하거나 계획에 대신 답하지 못하게).
+      // 적어 준 증상 · 계획 · 결과의 글은 로그에 싣지 않는다(로그에는 낱말만 — daemon/doctor.mjs).
+      if (p.startsWith('/api/doctor/treat')) {
+        if (req.method === 'GET' && p === '/api/doctor/treat') {
+          if (!sameOrigin(req)) { log(`403 doctor treat status: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
+          return json(res, 200, await doctor.treatStatus());
+        }
+        if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+        if (!sameOrigin(req) || !pageCall(req)) { log(`403 doctor treat: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { ok: false, why: 'forbidden' }); }
+        if (p === '/api/doctor/treat/stop') return json(res, 200, await doctor.treatStop());
+        const b = await readBody(req).catch(() => ({}));
+        if (p === '/api/doctor/treat/answer') return json(res, 200, await doctor.treatAnswer(b?.answer === 'yes' ? 'yes' : b?.answer === 'no' ? 'no' : ''));
+        return json(res, 200, await doctor.treatStart(typeof b?.symptom === 'string' ? b.symptom : null));
+      }
+      // 창 안 계정 연결(2026-12-04): 상태 읽기는 같은 출처만 · 시작 · 취소 · 다시 열기는 **화면에서 누른 호출만**(pageCall — 출처 표시 없는 로컬 호출이 브라우저 로그인을 띄우지 못하게).
+      // 주고받는 것은 상태 낱말 · 까닭 낱말 · 남은 초뿐이다(열쇠 · 계정 이름 · 로그인 주소 없음).
+      if (p.startsWith('/api/doctor/connect')) {
+        if (req.method === 'GET' && p === '/api/doctor/connect') {
+          if (!sameOrigin(req)) { log(`403 doctor connect status: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
+          return json(res, 200, await doctor.connectStatus());
+        }
+        if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+        if (!sameOrigin(req) || !pageCall(req)) { log(`403 doctor connect: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { ok: false, why: 'forbidden' }); }
+        if (p === '/api/doctor/connect/cancel') return json(res, 200, await doctor.connectCancel());
+        if (p === '/api/doctor/connect/reopen') return json(res, 200, await doctor.connectReopen());
+        const b = await readBody(req).catch(() => ({}));
+        return json(res, 200, await doctor.connect(String(b?.service || ''), { mode: b?.mode === 'verify' ? 'verify' : 'link', issue: b?.issue === 'key' || b?.issue === 'private' ? b.issue : null }));
+      }
       // 검진(읽기만 — Doctor 가 검진표를 이 PC 의 기록에 남긴다) · 기록 읽기. 검진은 누를 때만 돈다.
       if (req.method === 'GET' && p === '/api/doctor/records') return json(res, 200, await doctor.records());
       if (req.method === 'POST' && p === '/api/doctor/checkup') {
         if (!sameOrigin(req)) { log(`403 doctor checkup: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
         return json(res, 200, await doctor.checkup({ fresh: url.searchParams.get('fresh') === '1' }));
       }
-      if (req.method === 'GET' && p === '/api/doctor') return json(res, 200, { ...d, link: await doctor.status({ fresh: url.searchParams.get('fresh') === '1' }) });
+      if (req.method === 'GET' && p === '/api/doctor') {
+        // 답에 계정 이름이 실린다 — 다른 사이트의 페이지가 부른 것이면 주지 않는다(로그에는 출처만, 이름은 적지 않는다)
+        if (!sameOrigin(req)) { log(`403 doctor status: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
+        return json(res, 200, { ...d, link: await doctor.status({ fresh: url.searchParams.get('fresh') === '1' }) });
+      }
       if (req.method === 'POST' && p === '/api/doctor/open') {
         if (!sameOrigin(req)) { log(`403 doctor open: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
         return json(res, 200, await doctor.open());
@@ -732,6 +768,7 @@ const server = http.createServer(async (req, res) => {
         const toOtherAgent = sm.checkSwitch(id, b.agent);
         const before = sm.get(id); const beforeCmd = before.cmdline;
         await agyGateReady(b.agent || before.agent); // 거절 검사(checkSwitch) 뒤 · 지금 세션을 끄기 전(2026-11-23)
+        await sm.releaseDropHold(id); // 끊김 처리가 프로그램을 남긴 채 멈춘 카드만: 남은 프로그램을 확인 · 정리한 뒤에 연다(안 되면 여기서 멈춘다 · 그 밖의 카드는 곧바로 지나간다)
         let rec;
         if (toOtherAgent) {
           // 다른 에이전트로: 이전 대화를 글로 묶어 새 CLI의 첫 요청으로 넘긴다(맥락 이어받기)
@@ -749,7 +786,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ...rec });
       }
       // 죽은 카드 그 자리에서 재개(화면 "여기서 재개" 버튼, 2026-09-11 v2.42). 살아 있는 세션이면 400.
-      if (req.method === 'POST' && action === 'resume') { const b = await readBody(req); await agyGateReady(sm.get(id)?.agent); const rec = sm.resume(id, { prompt: String(b.text || '') }); log(`resume ${id} pid=${rec.pid} [${rec.cmdline}]`); broadcast({ type: 'sessions', list: publicList() }); return json(res, 200, { ...rec }); }
+      if (req.method === 'POST' && action === 'resume') { const b = await readBody(req); await sm.releaseDropHold(id); await agyGateReady(sm.get(id)?.agent); const rec = sm.resume(id, { prompt: String(b.text || '') }); log(`resume ${id} pid=${rec.pid} [${rec.cmdline}]`); broadcast({ type: 'sessions', list: publicList() }); return json(res, 200, { ...rec }); }
       if (req.method === 'POST' && action === 'forget') { sm.forget(id); log(`forget ${id}`); return json(res, 200, { ok: true }); }
       if (req.method === 'DELETE' && !action) { const rec = sm.close(id); log(`close ${id} pid=${rec.pid}`); return json(res, 200, { ok: true }); }
     }
@@ -784,7 +821,7 @@ wss.on('connection', (ws) => {
         const rec = sm.get(msg.id); const w = rec && subsFor(rec); const tr = w?.transcript(msg.key);
         send(ws, { type: 'subtranscript', id: msg.id, key: msg.key, reset: true, items: tr?.items || [], meta: tr?.meta || null, missing: !tr });
       }
-      else if (msg.type === 'input') sm.write(msg.id, String(msg.data ?? ''));
+      else if (msg.type === 'input') sm.write(msg.id, String(msg.data ?? ''), { typed: msg.typed === true }); // typed = 화면이 "사람이 친 키"라고 표시한 것
       else if (msg.type === 'resize') sm.resize(msg.id, Number(msg.cols), Number(msg.rows));
     } catch (e) { send(ws, { type: 'error', id: msg.id, error: e.message }); }
   });
