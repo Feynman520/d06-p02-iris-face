@@ -68,26 +68,32 @@ window.Settings = (() => {
   async function loadLimits() {
     // TeamClaude 도구가 없는 PC(데몬 features.dashboard === false)면 배터리 자리를 통째로 숨긴다 — main.js 가 같은 신호로 Ctrl+D 서랍도 끈다.
     if (health?.features?.dashboard === false) { $('#limits').hidden = true; $('#limits').innerHTML = ''; return; }
+    // 세 배터리(Claude · Codex · Antigravity)는 데몬의 판정(daemon/limits.mjs judgeLimits) 하나를 같은 규칙으로 그린다(2026-12-05 사용자 지정):
+    //   연결된 계정 없음(none) = 그리지 않음 · 계정은 있는데 값을 못 읽음(unknown) = 빈 배터리 「—」 · 그 밖 = 남은 주간 % · 주간 한도를 다 쓰면 0%.
+    // 안티그래비티만 따로 물어(/api/antigravity/status) 그리던 길은 없앴다 — 그 판정이 실패하면 0% 가 아니라 배터리가 사라졌다. 다시 만들지 않는다.
     try {
-      const r = await fetch('/api/limits'); const l = await r.json(); const a = l?.anthropic, c = l?.codex; const L = (v) => v == null ? '?' : left(v) + '%';
-      $('#limits').innerHTML = l
-        ? battery('Claude', a?.account, a?.d7, `왕관 계정 ${a?.account || '?'} — 남은 잔량: 주간 ${L(a?.d7)} · Fable 주간 ${L(a?.d7Fable)} · 5시간 ${L(a?.h5)}  (누르면 사용량 대시보드)`) + battery('Codex', c?.account, c?.d7, `왕관 계정 ${c?.account || '?'} — 남은 잔량: 주간 ${L(c?.d7)} · 5시간 ${L(c?.h5)}  (누르면 사용량 대시보드)`)
-        : '<span class="batt-off">대시보드</span>';
+      const r = await fetch('/api/limits'); const l = await r.json();
+      const html = l ? BATTS.map(([key, label]) => batteryOf(label, key, l)).join('') : '';
+      // 그릴 배터리가 하나도 없어도(계정이 아직 없음) 누를 자리는 남긴다 — 이 단추가 대시보드(계정을 더하는 곳)의 입구다
+      $('#limits').innerHTML = html || '<span class="batt-off">대시보드</span>';
     } catch { $('#limits').innerHTML = '<span class="batt-off">대시보드</span>'; }
-    // 셋째 배터리 = 안티그래비티(데몬이 agy 에게 물은 남은 한도, 2026-11-23). 중계기 길(gate)이면 agy 가 중계기를 거쳐 물으므로 지금 그 구글 계정의 한도다.
-    // 못 읽었으면 그리지 않는다(클로드 · 코덱스 배터리는 위 그대로).
-    try {
-      const g = await (await fetch('/api/antigravity/status')).json();
-      if (g?.state === 'ok' && Array.isArray(g.groups)) {
-        const all = g.groups.flatMap((x) => (x.buckets || []).map((b) => ({ ...b, group: x.name })));
-        const h = all.find((b) => /argon/i.test(b.group) && b.window === 'weekly') || all.find((b) => b.window === 'weekly') || all[0];
-        const R = (b) => (b?.remaining == null ? '?' : Math.round(b.remaining * 100) + '%');
-        const when = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '?'; };
-        const tip = `Antigravity 남은 한도 — ${all.map((b) => `${b.group} ${b.window === '5h' ? '5시간' : b.window === 'weekly' ? '주간' : b.window} ${R(b)}(다시 참 ${when(b.reset)})`).join(' · ')}`;
-        $('#limits').querySelectorAll('.batt-agy').forEach((e) => e.remove()); // 두 번 불려도 하나만
-        if (h) $('#limits').insertAdjacentHTML('beforeend', battery('Antigravity', null, h.remaining == null ? null : 1 - h.remaining, tip).replace('class="batt ', 'class="batt batt-agy '));
-      }
-    } catch {}
+  }
+  const BATTS = [['anthropic', 'Claude'], ['codex', 'Codex'], ['google', 'Antigravity']];
+  const whenText = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '?'; };
+  function batteryOf(label, key, l) {
+    const e = l[key];
+    // 옛 데몬(판정 표시 v 없음 — 화면만 새로 불린 때): 값이 있으면 %, 없으면 「—」 로 지금까지처럼
+    const st = e ? (e.state || (e.d7 == null ? 'unknown' : 'ok')) : (l.v ? 'none' : (key === 'google' ? 'none' : 'unknown'));
+    if (st === 'none') return '';
+    const tail = '  (누르면 사용량 대시보드)';
+    if (st !== 'ok') return battery(label, null, null, `${label} — ${e?.why === 'login' ? '연결된 계정의 로그인을 확인해야 합니다' : '연결된 계정의 주간 한도를 아직 읽지 못했습니다'}${tail}`);
+    const L = (v) => v == null ? '?' : left(v) + '%';
+    let tip;
+    if (e.spent) tip = `${label} — 주간 한도를 모두 썼습니다 · 다시 참 ${whenText(e.d7Reset)}`;
+    else if (key === 'google' && Array.isArray(e.buckets) && e.buckets.length) tip = `계정 ${e.account || '?'} — 남은 한도: ${e.buckets.map((b) => `${b.group} ${b.window === '5h' ? '5시간' : b.window === 'weekly' ? '주간' : b.window} ${Math.round(b.remaining * 100)}%(다시 참 ${whenText(b.reset)})`).join(' · ')}`;
+    else tip = `${e.blocked ? '계정' : '왕관 계정'} ${e.account || '?'} — 남은 잔량: 주간 ${L(e.d7)}${key === 'anthropic' ? ` · Fable 주간 ${L(e.d7Fable)}` : ''} · 5시간 ${L(e.h5)}`;
+    if (e.blocked && !e.spent) tip += ' · 지금은 5시간 한도 등으로 잠깐 쉬는 중';
+    return battery(label, e.account, e.d7, tip + tail);
   }
 
   // ---- 패널 ----

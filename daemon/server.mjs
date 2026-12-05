@@ -412,7 +412,7 @@ const server = http.createServer(async (req, res) => {
     // v2.76: 버튼 옆 안내의 재료 — 에이전트별 계정 수(null = 판단 안 함)·프로그램 없음·잠든 목록.
     if (req.method === 'GET' && p === '/api/agents/status') return json(res, 200, agentStatus());
     if (req.method === 'GET' && p === '/api/antigravity/status') return json(res, 200, agyStatus.current() || { state: 'unknown' });
-    if (req.method === 'GET' && p === '/api/limits') return json(res, 200, await readLimits());
+    if (req.method === 'GET' && p === '/api/limits') return json(res, 200, await readLimits({ skip: AGY_LOCKED ? ['google'] : [] })); // 헤더 배터리 셋의 판정은 limits.mjs 한 곳 — 잠긴 PC 에서는 구글 값을 셈하지도 싣지도 않는다
     // 메모리 계기판(v2.78): 최근 30분 기록 · 많이 차지하는 것(펼쳤을 때만, 8초 캐시) · 잔여물 미리보기(종료 안 함, 같은 출처만)
     if (req.method === 'GET' && p === '/api/memory') return json(res, 200, memory.history());
     if (req.method === 'GET' && p === '/api/memory/top') return json(res, 200, await memory.top());
