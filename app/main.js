@@ -243,7 +243,7 @@
       li.innerHTML = `<span class="dot ${viewStatus(s)}" title="${statusText(s)}"></span>
         <span class="sname" title="${esc(`${s.title || shortPath(s.cwd)}\n(두 번 클릭 · F2 = 이름 바꾸기)`)}"><span class="stitle">${esc(s.title || shortPath(s.cwd))}</span>${liveN(s.id) ? `<span class="subn${SubPanel.running(s.id) || bgN(s.id) ? '' : ' quiet'}" title="${esc([`살아 있는 보조 작업 ${SubPanel.alive(s.id)}개(실행 중 ${SubPanel.running(s.id)}) · 배경 작업 ${bgN(s.id)}개`, ...bgLines(s.id)].join('\n'))}">⁺${liveN(s.id)}</span>` : ''}</span><span class="sside"><span class="sidx">${i + 1}</span><button class="srename" title="이름 바꾸기 (F2)" aria-label="이름 바꾸기">${Icons.svg('pencil', 14)}</button></span>
         <span class="smeta"><span class="chip ${s.agent}">${AGENT_KO[s.agent]}</span> ${s.title ? `<span class="sfold" title="${esc(s.cwd)}">${esc(shortPath(s.cwd))}</span> · ` : ''}${esc(s.modelLabel || s.model)}${s.effort ? ' · ' + esc(s.effort) : ''}${permText(s) ? ' · ' + esc(permText(s)) : ''} · ${statusText(s)}</span>`;
-      li.onclick = () => { if (s.id === current && setupMode === 'new') return; select(s.id); }; // 이미 보는 줄은 다시 그리지 않는다 — 두 번 클릭의 둘째 클릭이 사라진 줄에 떨어지지 않게(v2.85)
+      li.onclick = () => { if (s.id === current && setupMode === 'new') { uncoverStage(); return; } select(s.id); }; // 이미 보는 줄은 다시 그리지 않는다 — 두 번 클릭의 둘째 클릭이 사라진 줄에 떨어지지 않게(v2.85) · 서랍에 가려 있었으면 서랍만 걷는다
       li.querySelector('.srename').onclick = (e) => { e.stopPropagation(); startRename(s.id, li.querySelector('.stitle')); }; // 연필(v2.86) = 선택하지 않고 그 자리에서 고친다
       // 끌어서 순서 바꾸기(HTML5 DnD): 놓는 위치는 대상 행의 위/아래 절반으로 판단
       li.ondragstart = (e) => { dragId = s.id; li.classList.add('dragging'); try { e.dataTransfer.setData('text/plain', s.id); e.dataTransfer.effectAllowed = 'move'; } catch {} };
@@ -334,9 +334,13 @@
   }
 
   // ---------- 세션 선택 / 새 요청 모드 ----------
-  function select(id) { if (wantSel && wantSel.id !== id) wantSel = null; /* 다른 대화를 열었다 = 방금 만든 대화를 기다렸다 여는 일을 접는다 */ current = id; setupMode = 'new'; ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
+  // 서랍(설정 · 대시보드 · 모듈)이 무대를 덮고 있으면 걷는다(2026-12-05 사용자 신고 "대시보드 서랍이 열린 상태에서 세션을 클릭해도 안 넘어감" —
+  // 대화는 서랍 밑에서 바뀌는데 서랍이 그대로라 안 바뀐 것처럼 보였다). 대화 · 첫 화면으로 가는 길(select · goHome)이 모두 부른다 — 그 길을 새로 만들면 같이 부른다.
+  function uncoverStage() { if (Settings.isOpen()) Settings.hide(); closeDrawer(); }
+  // o.keepDrawer = 사용자가 누른 것이 아니라 늦게 온 목록을 따라 여는 길(adoptWanted)이 준다 — 그사이 사용자가 연 서랍을 닫지 않게.
+  function select(id, o) { if (o?.keepDrawer !== true) uncoverStage(); if (wantSel && wantSel.id !== id) wantSel = null; /* 다른 대화를 열었다 = 방금 만든 대화를 기다렸다 여는 일을 접는다 */ current = id; setupMode = 'new'; ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
   // o.keepStash = 홈으로 온 바로 뒤에 입력창을 다른 글로 채우는 길(플래너 「대화 이어가기」 · 튜토리얼 「첫 대화」)이 준다 — 보관한 글을 꺼냈다가 덮어쓰지 않게. 단추의 onclick 은 사건 객체를 넘기므로 true 일 때만 본다.
-  function goHome(o) { wantSel = null; /* 사용자가 스스로 홈으로 갔다 — 늦게 온 목록이 인터뷰 대화로 끌고 가지 않게 */ current = null; setupMode = 'new'; send({ type: 'detach' }); SubPanel.onSession(null); Transcript.clear(); Approval.render(null); if (o?.keepStash !== true) restoreStash(); render(); $('#composer-text').focus(); }
+  function goHome(o) { uncoverStage(); wantSel = null; /* 사용자가 스스로 홈으로 갔다 — 늦게 온 목록이 인터뷰 대화로 끌고 가지 않게 */ current = null; setupMode = 'new'; send({ type: 'detach' }); SubPanel.onSession(null); Transcript.clear(); Approval.render(null); if (o?.keepStash !== true) restoreStash(); render(); $('#composer-text').focus(); }
   function attach(id) { send({ type: 'attach', id }); setTimeout(doFit, 50); loadTranscript(id); }
   async function loadTranscript(id) {
     Transcript.clear(); $('#vh-usage').textContent = ''; $('#vh-mwarn').hidden = true; $('#activity').hidden = true;
@@ -671,7 +675,7 @@
     if (!sessions.some((s) => s.id === w.id)) return;
     wantSel = null;
     if (current) return; // 그사이 사용자가 다른 대화를 열었으면 끼어들지 않는다
-    select(w.id); Transcript.prime(w.text);
+    select(w.id, { keepDrawer: true }); Transcript.prime(w.text);
   }
   async function quickStart({ prompt, cwd } = {}) {
     if (quickBusy) return { ok: false, reason: 'busy' };
@@ -899,7 +903,7 @@
         if (!(await Dialog.confirm('입력창에 쓰던 요청이 있습니다. 이 폴더에서 새 작업을 시작하면 그 글은 지워집니다.', { title: '쓰던 요청을 지우고 시작할까요?', kind: 'warn', okLabel: '지우고 시작' }))) return;
         draftBox.value = ''; attachments.length = 0; renderAttach(); draftBox.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      wantSel = null; if (current) goHome({ keepStash: true });
+      wantSel = null; uncoverStage(); if (current) goHome({ keepStash: true });
       folder = { path: p, rel: p, name: String(p).split(/[\\/]/).filter(Boolean).pop() || p };
       render(); const box = $('#composer-text'); if (text) { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); } box.focus(); box.setSelectionRange(box.value.length, box.value.length);
     },
@@ -922,7 +926,7 @@
   window.NoticeBand?.init(); // 공지 띠: 제목 머리 바로 아래(첫 화면이면 무대 맨 위)의 한 줄 — 떠 있는 창이 아니라 Esc 와 무관하다(app/notice-band.js)
   window.DoctorView?.init(); // IRIS Doctor: 작업목록 바닥의 단추 · 곳곳의 단추 → 검진표 창(Doctor 가 없는 PC 에서는 아무것도 보이지 않는다)
   Tutorial.init({ onFirstChat: ({ path: p, rel, name, agent, text }) => {
-    wantSel = null; if (current) goHome({ keepStash: true });
+    wantSel = null; uncoverStage(); if (current) goHome({ keepStash: true });
     folder = { path: p, rel, name };
     if (AGENTS[agent] && sel.agent !== agent) { sel.agent = agent; saveSel(); renderSetup(); }
     render(); const ta2 = $('#composer-text'); ta2.value = text; ta2.dispatchEvent(new Event('input', { bubbles: true })); ta2.focus(); ta2.setSelectionRange(ta2.value.length, ta2.value.length);

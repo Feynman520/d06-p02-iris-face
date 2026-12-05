@@ -5,6 +5,7 @@
 //   2절(playwright 있을 때) 시험 데몬 3459 + 헤드리스 크로미엄:
 //       폴더 선택 창에 디스크의 새 폴더가 보임 · 계정 0개인 에이전트 버튼 = 비활성(누름 무시·말풍선) + 입력창 위 긴 안내 글 없음
 //       · 서랍은 한 번에 하나(설정 ↔ 대시보드: 다른 서랍을 누르면 앞 서랍이 닫힘)
+//       · 서랍이 떠 있어도 작업목록의 대화 · 새 세션(+) · Ctrl+숫자로 넘어간다(2026-12-05 — 끝난 시험 카드 둘, CLI 접촉 0)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,7 +60,10 @@ else {
   const dash = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-fp-dash-'));
   fs.writeFileSync(path.join(dash, 'ensure-dash.mjs'), '// 시험용 빈 자리 — 화면이 /api/dash/ensure 를 가로채므로 실행되지 않는다\n', 'utf8');
   fs.writeFileSync(path.join(state, 'settings.json'), JSON.stringify({ voice: { preload: false } }), 'utf8');
-  fs.writeFileSync(path.join(state, 'sessions.json'), '[]', 'utf8');
+  // 끝난 카드 둘(프로세스 없음 — CLI 를 띄우지 않는다): 서랍이 떠 있을 때 작업목록의 대화로 넘어가는지 보는 데 쓴다
+  const DEAD = 999999;
+  fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify(['f1', 'f2'].map((id, i) => (
+    { id, cwd: soul, agent: 'claude', model: 'opus', effort: 'high', status: 'exited', pid: DEAD, sessionId: null, title: `시험 대화 ${i + 1}`, titleSource: 'user' }))), 'utf8');
   fs.rmSync(GRAPH, { force: true }); // 그래프 없는 영혼 = 신고 상황
   const d = spawn(process.execPath, [path.join(ROOT, 'daemon', 'server.mjs')], { cwd: ROOT, windowsHide: true, stdio: 'ignore',
     env: { ...process.env, IRIS_ROOT: soul, IRIS_FACE_PORT: String(PORT), IRIS_FACE_STATE: state, IRIS_FACE_MODULES: mods, IRIS_FACE_AUTO_RESUME: '0', IRIS_FACE_UPDATE_CHECK: '0',
@@ -105,6 +109,31 @@ else {
     ok(await stOpen() && !(await dashOpen()), '2 대시보드 → 설정: 대시보드가 닫히고 설정');
     await p.locator('#btn-settings').click(); await sleep(300);
     ok(!(await stOpen()) && !(await dashOpen()), '2 설정 다시 누르면 둘 다 닫힘');
+
+    // 서랍이 떠 있어도 작업목록의 대화 · 새 대화로 넘어간다(2026-12-05 사용자 신고 "대시보드 서랍이 열린 상태에서 세션을 클릭해도 안 넘어감"
+    // — 서랍이 무대를 덮고 있어 밑에서만 바뀌었다). 어느 서랍이든 대화로 가는 길은 서랍을 걷는다.
+    const active = () => p.evaluate(() => document.querySelector('#session-list .srow.active')?.dataset.id || null);
+    const viewOn = () => p.locator('#view').evaluate(e => !e.hidden);
+    const dashGone = () => p.locator('#dash').evaluate(e => e.hidden && !e.classList.contains('open'));
+    const row = (id) => p.locator(`#session-list .srow[data-id="${id}"]`);
+    ok(await row('f1').count() === 1 && await row('f2').count() === 1, '2 작업목록에 시험 대화 둘');
+    await p.locator('#limits').click(); await sleep(700);
+    ok(await dashOpen(), '2 대시보드 열림(대화로 넘어가기 전)');
+    await row('f1').click(); await sleep(800);
+    ok(await dashGone() && await active() === 'f1' && await viewOn(), '2 대시보드 → 대화: 서랍이 닫히고 그 대화가 보임');
+    await p.locator('#btn-settings').click(); await sleep(500);
+    await row('f2').click(); await sleep(500);
+    ok(!(await stOpen()) && await active() === 'f2' && await viewOn(), '2 설정 → 다른 대화: 설정이 닫히고 그 대화가 보임');
+    await p.locator('#limits').click(); await sleep(700);
+    await row('f2').click(); await sleep(800);
+    ok(await dashGone() && await active() === 'f2', '2 대시보드 → 보던 대화를 다시 누름: 서랍만 닫힘');
+    await p.locator('#btn-settings').click(); await sleep(500);
+    await p.keyboard.press('Control+1'); await sleep(500);
+    ok(!(await stOpen()) && await active() === 'f1', '2 설정 → Ctrl+1: 설정이 닫히고 첫 대화');
+    await p.locator('#limits').click(); await sleep(700);
+    await p.locator('#btn-home').click(); await sleep(800);
+    ok(await dashGone() && await active() === null && !(await viewOn()), '2 대시보드 → 새 세션(+): 서랍이 닫히고 첫 화면');
+    ok(await p.evaluate(() => document.activeElement?.id) === 'composer-text', '2 서랍을 걷은 뒤 초점은 입력창');
     ok(errs.length === 0, `2 페이지 오류 ${errs.length}건${errs.length ? ' ' + errs.join(' | ') : ''}`);
     await p.close();
   } catch (e) { ok(false, '2 예외 ' + e.message); }

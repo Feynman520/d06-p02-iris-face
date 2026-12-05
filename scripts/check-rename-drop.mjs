@@ -76,7 +76,7 @@ ok(/lastEscAt = now;\s*\n\s*if \(renaming\) \{ renaming\.cancel\(\); return; \}/
 const sr = main.slice(main.indexOf('function startRename('), main.indexOf('// ---------- 세션 선택'));
 ok(/e\.stopPropagation\(\);/.test(sr) && /isComposing/.test(sr) && /lastEscAt = Date\.now\(\)/.test(sr), '화면: 입력칸 키 차단 · 한글 조합 Enter 무시 · Esc 중계 가드');
 ok(/maxLength = 48/.test(sr) && /'blur', \(\) => finish\(false\)/.test(sr) && /draggable = false/.test(sr), '화면: 48자 · 바깥 클릭 취소 · 끌기 끔');
-ok(/li\.onclick = \(\) => \{ if \(s\.id === current && setupMode === 'new'\) return;/.test(main), '화면: 보던 줄 클릭은 다시 그리지 않음(두 번 클릭 보존)');
+ok(/li\.onclick = \(\) => \{ if \(s\.id === current && setupMode === 'new'\) \{ uncoverStage\(\); return; \}/.test(main), '화면: 보던 줄 클릭은 다시 그리지 않음(두 번 클릭 보존 — 2026-12-05 부터 서랍에 가려 있었으면 서랍만 걷는다)');
 ok(/includes\('Files'\)/.test(main) && /'dragenter', 'dragover'/.test(main) && /document\.addEventListener\('drop'/.test(main), '화면: Files 끌기만 받음(사이드바 순서 바꾸기와 구분)');
 ok(/isDirectory/.test(main) && /uploadAll\(picked\.filter\(x => !x\.dir\)/.test(main), '화면: 폴더는 거르고 파일만 같은 업로드 길로');
 ok(/f\.size > UPLOAD_MAX/.test(main) && /50 \* 1024 \* 1024/.test(server), '화면: 50MB 초과는 보내기 전에 거름(데몬 한도와 같음)');
