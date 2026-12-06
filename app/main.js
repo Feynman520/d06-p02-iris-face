@@ -601,7 +601,7 @@
   }
   async function installModule(name) {
     const m = modules.find(x => x.name === name); if (!m || m.installed !== false || isInstalling(name)) return;
-    if (!(await Dialog.confirm('최신 판을 내려받아 서명을 확인한 뒤 설치합니다. 설치가 끝나면 바로 시작합니다.', { title: `${m.label} 모듈을 설치할까요?`, icon: 'download', okLabel: '설치' }))) return;
+    if (!(await Dialog.confirm('최신 판을 내려받아 서명을 확인한 뒤 설치합니다.\n설치가 끝나면 바로 시작합니다.', { title: `${m.label} 모듈을 설치할까요?`, icon: 'download', okLabel: '설치' }))) return;
     clearTimeout(pendingOpen.get(name)); pendingOpen.set(name, setTimeout(() => pendingOpen.delete(name), 60000));
     renderModules();
     const ok = await (window.Settings?.installModule ? Settings.installModule(name) : installFallback(name));
