@@ -57,6 +57,7 @@
     "verify:stophook": "node scripts/check-stophook.mjs",
     "verify:header": "node scripts/check-header.mjs",
     "verify:winsize": "node scripts/check-winsize.mjs",
+    "verify:scrollbar": "node scripts/check-scrollbar.mjs",
     "verify:paste": "node scripts/check-paste.mjs",
     "verify:autoresume": "node scripts/check-autoresume.mjs",
     "verify:ptydrop": "node scripts/check-ptydrop.mjs",

@@ -75,7 +75,6 @@
 .pl-grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 2; }
 .pl-grip:hover, .pl.resizing .pl-grip { background: color-mix(in srgb, var(--iris) 30%, transparent); }
 .pl.resizing { user-select: none; }
-.pl-list, .pl-thread { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .pl-sp { flex: 1; }
 .pl-head { flex: none; display: flex; align-items: center; gap: 2px; padding: 12px 8px 10px 16px; }
 .pl-head strong { font-size: 17px; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; margin-right: 8px; white-space: nowrap; }
@@ -197,7 +196,7 @@
 .pl-m-ti { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 650; line-height: 1.4; letter-spacing: -.01em; word-break: keep-all; overflow-wrap: anywhere; }
 .pl-m-ti.done { color: var(--ink-3); text-decoration: line-through; }
 .pl-m-in { flex: 1; min-width: 0; height: 34px; padding: 0 10px; font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); background: var(--base); border: 1px solid var(--iris); border-radius: 9px; outline: none; }
-.pl-m-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 18px 4px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.pl-m-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 18px 4px; }
 .pl-m-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 14px 32px; }
 .pl-m-bd { display: grid; gap: 10px; padding-bottom: 6px; }
 .pl-m-row { display: grid; grid-template-columns: 20px 1fr; gap: 12px; align-items: start; color: var(--ink-2); font-size: 13px; line-height: 1.5; }

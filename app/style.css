@@ -12,6 +12,10 @@
   --rail-w: 248px; --dock-w: 880px; --r: 10px;
 }
 * { box-sizing: border-box; }
+/* 스크롤바(창 전체 공통): 평소에는 보이지 않고, 마우스를 올린 칸에서만 가는 막대가 나타난다.
+   자리는 늘 같은 폭으로 잡혀 있어 막대가 나타날 때 글이 밀리지 않는다. 칸마다 따로 색 · 굵기를 주지 않는다(검사 = verify:scrollbar). */
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+*:hover { scrollbar-color: color-mix(in srgb, var(--ink-2) 36%, transparent) transparent; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; background: var(--base); color: var(--ink); font: 14px/1.55 var(--sans); letter-spacing: .01em; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -671,7 +675,6 @@ a { color: var(--iris); }
 .sw { display: inline-flex; gap: 3px; padding: 6px; border: 1px solid; border-radius: 8px; }
 .sw i { width: 14px; height: 14px; border-radius: 3px; display: block; }
 .st-list { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 12px; scroll-snap-type: x proximity; } /* v2.87: 큰 격자 → 가로로 넘기는 띠 */
-.st-list::-webkit-scrollbar { height: 8px; } .st-list::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 8px; }
 .st-card.stage { padding: 0 0 8px; overflow: hidden; flex: none; width: 150px; scroll-snap-align: start; }
 .stage-pv { display: block; width: 100%; height: 88px; background: var(--base); }
 .st-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
