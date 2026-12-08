@@ -243,6 +243,15 @@ export function applyModels(table, list) {
   return true;
 }
 let modelsAt = 0, modelsKey = '', modelsRun = null, cacheTried = false;
+// 못 읽은 뒤 다시 묻는 간격(2026-12-08 사용자 승인): 10분 → 20분 → 40분 → 60분(끝). 전에는 실패해도 1분마다 agy 를 띄워
+// (계정 한도 소진 · 로그인 필요 같은 오래가는 실패에서) 하루 1,440번 · 로그 같은 줄 2,281개가 쌓였다. 상태 확인(위 refresh)의 '실패 뒤 10분'과 같은 생각이다.
+// 기다리지 않고 바로 다시 묻는 때: agy 가 업데이트됐거나 길이 바뀜(열쇠가 달라짐) · 상태가 '정상'으로 돌아옴(로그인 · 한도 회복).
+export const MODELS_FAIL_WAITS = [10, 20, 40, 60].map((m) => m * 60_000);
+let modelsFail = { n: 0, at: 0, key: '', state: null };
+const failWait = (n) => MODELS_FAIL_WAITS[Math.min(n, MODELS_FAIL_WAITS.length) - 1];
+/** 시험용: 목록 읽기의 기억을 지운다 · 마지막 시도 시각을 옮긴다(시간이 지난 것처럼) */
+export function _resetModels() { modelsAt = 0; modelsKey = ''; modelsRun = null; cacheTried = false; modelsFail = { n: 0, at: 0, key: '', state: null }; }
+export function _ageModels(ms) { modelsAt -= ms; modelsFail.at -= ms; }
 /** @returns {Promise<boolean>} 목록이 바뀌었으면 true(저장한 목록을 처음 입힌 것도 포함) */
 export function refreshModels(table, { log = () => {} } = {}) {
   if (isLocked()) return Promise.resolve(false); // 화면 잠금: agy models 를 묻지 않고 저장한 목록도 읽지 않는다(목록은 손 표 그대로)
@@ -256,13 +265,22 @@ export function refreshModels(table, { log = () => {} } = {}) {
   }
   if (key === modelsKey && Date.now() - modelsAt < 6 * 3600_000) return Promise.resolve(fromCache);
   if (modelsRun) return modelsRun.then((ch) => ch || fromCache);
+  // 지난번에 못 읽었으면 간격을 두고 다시 묻는다(같은 실행 파일 · 같은 길이고, 상태가 그 사이 '정상'으로 돌아온 것이 아닐 때)
+  if (modelsFail.n && modelsFail.key === key && Date.now() - modelsFail.at < failWait(modelsFail.n)
+    && !(last?.state === 'ok' && modelsFail.state !== 'ok')) return Promise.resolve(fromCache);
   // gate 면 중계기를 쓸 수 있을 때만 묻는다(못 쓰면 목록을 바꾸지 않는다 — 이 PC 로그인으로 묻지 않는다)
   const env = { ...process.env };
   try { gate.applyRoute(env, connection); } catch { return Promise.resolve(fromCache); }
   modelsRun = runner(exe, ['models'], { env }).then((x) => {
     modelsRun = null;
     const list = parseModels(x.out);
-    if (x.error || x.code !== 0 || !list.length) { log(`models: antigravity 목록 못 읽음(${x.error || `exit ${x.code}`}) — 목록 그대로`); return fromCache; }
+    if (x.error || x.code !== 0 || !list.length) {
+      modelsFail = { n: (modelsFail.key === key ? modelsFail.n : 0) + 1, at: Date.now(), key, state: last?.state || null };
+      log(`models: antigravity 목록 못 읽음(${x.error || `exit ${x.code}`}) — 목록 그대로, ${Math.round(failWait(modelsFail.n) / 60_000)}분 뒤 다시 물음(${modelsFail.n}번째 실패)`);
+      return fromCache;
+    }
+    if (modelsFail.n) log(`models: antigravity 목록이 다시 읽힘(${modelsFail.n}번 실패 뒤)`);
+    modelsFail = { n: 0, at: 0, key: '', state: null };
     modelsKey = key; modelsAt = Date.now();
     try { fs.mkdirSync(STATE, { recursive: true }); fs.writeFileSync(MODELS_FILE, JSON.stringify({ at: now(), key, models: list }, null, 2) + '\n', 'utf8'); } catch {}
     const changed = applyModels(table, list);

@@ -19,6 +19,9 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-models-'));
 // 1~7절은 실행 파일 읽기(예비 길)만 본다 — CLI 에게 묻는 길은 9절. 가짜 실행 파일을 실제로 띄우지 않게 '답 없음'을 꽂는다.
 const noAsk = () => { throw new Error('시험: CLI 없음'); };
+// 이 검사는 실제 codex 를 띄우지 않는다 — 따로 꽂지 않은 ModelCatalog 는 '코덱스 답 없음'으로 선다(9-5 가 예비 길을 가짜 답으로 본다).
+const _MC = ModelCatalog;
+const NoCodexCatalog = class extends _MC { constructor(o = {}) { super({ askCodex: () => null, ...o }); } };
 process.env.IRIS_FACE_STATE = path.join(tmp, 'state'); // agents.mjs 의 fast-mode.json 을 실 state 가 아닌 곳에(무접촉)
 
 // ---- 가짜 실행 파일: 실제 CLI 안의 글자 모양 그대로(11/10 실측) + 경계 시험용 잡음 ----
@@ -96,7 +99,7 @@ ok(codexModelsFrom(stCodex, null).length === stCodex.length, '코덱스 목록 �
 const AG = { claude: { models: [{ id: 'opus', label: 'Opus 5.5' }, { id: 'fable', label: 'Fable 5.1' }], default: { model: 'opus' } }, codex: { models: stCodex.map((m) => ({ ...m })), default: { model: 'gpt-6.1-sol' } } };
 const live = path.join(tmp, 'live.exe'); fs.copyFileSync(oldBin, live);
 let scans = 0;
-const cat = new ModelCatalog({ AGENTS: AG, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan.json'), resolve: () => live, scan: (f) => { scans++; return scanClaudeBinary(f); } });
+const cat = new NoCodexCatalog({ AGENTS: AG, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan.json'), resolve: () => live, scan: (f) => { scans++; return scanClaudeBinary(f); } });
 cat.refresh({ force: true });
 ok(AG.claude.models.find((m) => m.id === 'opus').label === 'Opus 5' && scans === 1, '붙이기: 옛 CLI → Opus 5');
 ok(AG.codex.default.model === 'gpt-6-astra', '코덱스 기본 모델이 그 PC 에 없으면 목록 첫 모델로');
@@ -104,14 +107,14 @@ cat.refresh(); ok(scans === 1, '실행 파일 그대로면 다시 읽지 않음'
 fs.copyFileSync(newBin, live); const t = new Date(Date.now() + 5000); fs.utimesSync(live, t, t);
 const changed = cat.refresh();
 ok(changed && scans === 2 && AG.claude.models.find((m) => m.id === 'fable').label === 'Fable 5.2', '실행 파일이 바뀌면 다시 읽어 Fable 5.2');
-const cat2 = new ModelCatalog({ AGENTS: { claude: { models: [{ id: 'opus', label: 'x' }], default: { model: 'opus' } }, codex: { models: [], default: { model: '' } } }, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan.json'), resolve: () => live, scan: () => { throw new Error('should use cache'); } });
+const cat2 = new NoCodexCatalog({ AGENTS: { claude: { models: [{ id: 'opus', label: 'x' }], default: { model: 'opus' } }, codex: { models: [], default: { model: '' } } }, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan.json'), resolve: () => live, scan: () => { throw new Error('should use cache'); } });
 cat2.refresh({ force: true }); ok(cat2.AGENTS.claude.models[0].label === 'Opus 5.5', '저장해 둔 읽기 결과를 다시 씀(데몬 재시작)');
 
 // IRIS 업데이트 도구 방식: 새 판을 새 폴더(2.1.321\claude.exe)에 받고 전달 claude.cmd 만 바꾼다(옛 판 폴더는 남김)
 // → 10분을 기다리지 않고 다음 refresh(세션 열 때)에 바로 새 판을 읽어야 한다
 fs.mkdirSync(path.join(tdir, '2.1.321'), { recursive: true }); fs.copyFileSync(newBin, path.join(tdir, '2.1.321', 'claude.exe'));
 const AG2 = { claude: { models: [{ id: 'fable', label: 'x' }], default: { model: 'fable' } }, codex: { models: [], default: { model: '' } } };
-const cat3 = new ModelCatalog({ AGENTS: AG2, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan3.json'), resolve: () => (M.resolveClaudeChain({ where: () => [path.join(shims, 'claude.cmd')] })) });
+const cat3 = new NoCodexCatalog({ AGENTS: AG2, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan3.json'), resolve: () => (M.resolveClaudeChain({ where: () => [path.join(shims, 'claude.cmd')] })) });
 cat3.refresh({ force: true });
 ok(AG2.claude.models.find((m) => m.id === 'fable').label === 'Fable 5.1', '업데이트 전: 전달자가 2.1.272 → Fable 5.1');
 fs.writeFileSync(path.join(tdir, 'claude.cmd'), '@echo off\r\n"%~dp02.1.321\\claude.exe" %*\r\n');
@@ -120,7 +123,7 @@ ok(cat3.refresh() && AG2.claude.models.find((m) => m.id === 'fable').label === '
 
 // 실제 agents.mjs 경로: normalize → buildCommand 가 별칭이 아닌 정확한 이름을 넘김
 const A = await import('../daemon/agents.mjs');
-const realCat = new ModelCatalog({ AGENTS: A.AGENTS, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan2.json'), resolve: () => newBin });
+const realCat = new NoCodexCatalog({ AGENTS: A.AGENTS, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan2.json'), resolve: () => newBin });
 A.setModelRefresher(() => realCat.refresh());
 const s = A.normalize({ agent: 'claude', model: 'fable', effort: 'high' });
 const cmd = A.buildCommand(s, tmp);
@@ -142,7 +145,7 @@ const viaRelay = M.resolveClaudeChain({ where: () => [path.join(shims, 'claude.c
 ok(viaRelay.file && /2\.1\.321[\\/]claude\.exe$/.test(viaRelay.file) && !viaRelay.chain.some((c) => /relay-ensure/.test(c)), `검토1: relay-ensure.cmd 가 있어도 실제 전달 줄을 따라감(${viaRelay.file && path.relative(soul, viaRelay.file)})`);
 // ② 읽기 중 오류 → 손 표의 판 번호를 남기지 않음
 const AG3 = { claude: { models: [{ id: 'opus', label: 'Opus 5.5' }, { id: 'claude-opus-5', label: 'Opus 5 (이전)' }], default: { model: 'opus' } }, codex: { models: [], default: { model: '' } } };
-const cat4 = new ModelCatalog({ AGENTS: AG3, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan4.json'), resolve: () => newBin, scan: () => { const e = new Error('EACCES'); e.code = 'EACCES'; throw e; } });
+const cat4 = new NoCodexCatalog({ AGENTS: AG3, ask: noAsk, codexHome: cx, cacheFile: path.join(tmp, 'scan4.json'), resolve: () => newBin, scan: () => { const e = new Error('EACCES'); e.code = 'EACCES'; throw e; } });
 cat4.refresh({ force: true });
 ok(AG3.claude.models.find((m) => m.id === 'opus').label === 'Opus (이 PC 최신)' && AG3.claude.models.find((m) => m.id === 'opus').actual === null, '검토2: 읽기 오류면 「Opus (이 PC 최신)」(판 번호 없음)');
 // ⑤ 같은 별칭이 겹친 구간에서 두 번 세지지 않고, 서로 다른 값이면 추측하지 않음
@@ -179,7 +182,7 @@ const k0 = (() => { const s = fs.statSync(newBin); return `${newBin}|${s.size}|$
 fs.writeFileSync(cf, JSON.stringify({ key: k0, scan: { alias: { fable: 'claude-fable-9-9' }, names: {} } }));
 let rescans = 0;
 const AG5 = { claude: { models: [{ id: 'fable', label: 'x' }], default: { model: 'fable' } }, codex: { models: [], default: { model: '' } } };
-new ModelCatalog({ AGENTS: AG5, ask: noAsk, codexHome: cx, cacheFile: cf, resolve: () => newBin, scan: (f) => { rescans++; return scanClaudeBinary(f); } }).refresh({ force: true });
+new NoCodexCatalog({ AGENTS: AG5, ask: noAsk, codexHome: cx, cacheFile: cf, resolve: () => newBin, scan: (f) => { rescans++; return scanClaudeBinary(f); } }).refresh({ force: true });
 ok(rescans === 1 && AG5.claude.models.find((m) => m.id === 'fable').label === 'Fable 5.2', '2차5: 옛 형식 저장 결과 무시 → 다시 읽음');
 // 2차 검토 6번: 명시적인 빈 사고깊이 목록은 손 표로 되살리지 않음
 fs.writeFileSync(path.join(cx2, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-6-luna', visibility: 'list', priority: 1, supported_reasoning_levels: [] }] }));
@@ -277,7 +280,7 @@ const mkAG = () => ({ claude: { models: HAND.map((m) => ({ ...m })), default: { 
 let clock = Date.parse('2026-12-08T00:00:00Z'), asks = 0, answer = () => M.scanFromInit(INIT_B);
 const logs = [];
 const AG9 = mkAG(), cf9 = path.join(tmp, 'scan9.json');
-const cat9 = new ModelCatalog({ AGENTS: AG9, codexHome: cx, cacheFile: cf9, resolve: () => bin339, now: () => clock, log: (m) => logs.push(m), ask: () => { asks++; return answer(); } });
+const cat9 = new NoCodexCatalog({ AGENTS: AG9, codexHome: cx, cacheFile: cf9, resolve: () => bin339, now: () => clock, log: (m) => logs.push(m), ask: () => { asks++; return answer(); } });
 cat9.refresh({ force: true });
 ok(asks === 1 && cat9.info().claude.source === 'cli' && show(AG9.claude.models) === show(lNew), `9-4 🔴 새 CLI 에서도 정확한 이름 (${show(AG9.claude.models)})`);
 ok(AG9.claude.models.filter((m) => ['opus', 'sonnet', 'fable', 'haiku'].includes(m.id)).every((m) => m.actual && /\d/.test(m.label) && !/이 PC 최신/.test(m.label)), '9-4 🔴 별칭 네 줄 모두 판 번호가 있는 이름 + 넘길 정확한 모델');
@@ -286,14 +289,14 @@ ok(saved9.source === 'cli' && saved9.scan.alias.fable === 'claude-fable-5-2' && 
 clock += 60_000; cat9.refresh(); ok(asks === 1, '9-4 같은 실행 파일 · 6시간 안 = 다시 묻지 않음');
 // 실제 경로: 이 목록으로 세션 명령이 정확한 이름을 넘김
 const A9 = await import('../daemon/agents.mjs');
-const cat9r = new ModelCatalog({ AGENTS: A9.AGENTS, codexHome: cx, cacheFile: path.join(tmp, 'scan9r.json'), resolve: () => bin339, ask: () => M.scanFromInit(INIT_B) });
+const cat9r = new NoCodexCatalog({ AGENTS: A9.AGENTS, codexHome: cx, cacheFile: path.join(tmp, 'scan9r.json'), resolve: () => bin339, ask: () => M.scanFromInit(INIT_B) });
 A9.setModelRefresher(() => cat9r.refresh());
 const s9 = A9.normalize({ agent: 'claude', model: 'fable', effort: 'high' });
 ok(s9.modelLabel === 'Fable 5.2' && s9.modelActual === 'claude-fable-5-2' && A9.buildCommand(s9, tmp).args.join(' ').includes('--model claude-fable-5-2'), '9-4 🔴 새 CLI: 「Fable 5.2」 → --model claude-fable-5-2');
 A9.setModelRefresher(null);
 // 데몬 재시작: 6시간 안이면 저장한 결과, 지났으면 다시 물음
 let asks2 = 0;
-const mkCat = (AG, extra = {}) => new ModelCatalog({ AGENTS: AG, codexHome: cx, cacheFile: cf9, resolve: () => bin339, now: () => clock, ask: () => { asks2++; return answer(); }, ...extra });
+const mkCat = (AG, extra = {}) => new NoCodexCatalog({ AGENTS: AG, codexHome: cx, cacheFile: cf9, resolve: () => bin339, now: () => clock, ask: () => { asks2++; return answer(); }, ...extra });
 const AGr = mkAG(); mkCat(AGr).refresh({ force: true });
 ok(asks2 === 0 && AGr.claude.models.find((m) => m.id === 'fable').label === 'Fable 5.2', '9-4 재시작(6시간 안): 저장한 결과를 씀');
 clock += M.REASK_MS + 60_000;
@@ -312,7 +315,7 @@ answer = () => M.scanFromInit(INIT_B); clock += M.RETRY_MS;
 ok(cat9.refresh() === true && asks === a0 + 2 && AG9.claude.models.find((m) => m.id === 'fable').label === 'Fable 5.2', '9-4 30분 뒤 다시 물어 따라감');
 // 🔴 둘 다 못 얻음: 판 번호 없는 이름 + 빈 결과를 저장하지 않음 + ⚠ 로그 + 30분 뒤 다시 물어 스스로 회복
 const AGf = mkAG(), cff = path.join(tmp, 'scan-f.json'), flog = []; let fAsks = 0, fAnswer = () => { throw new Error('exit 1'); };
-const catF = new ModelCatalog({ AGENTS: AGf, codexHome: cx, cacheFile: cff, resolve: () => bin339, now: () => clock, log: (m) => flog.push(m), ask: () => { fAsks++; return fAnswer(); } });
+const catF = new NoCodexCatalog({ AGENTS: AGf, codexHome: cx, cacheFile: cff, resolve: () => bin339, now: () => clock, log: (m) => flog.push(m), ask: () => { fAsks++; return fAnswer(); } });
 catF.refresh({ force: true });
 ok(AGf.claude.models.find((m) => m.id === 'fable').label === 'Fable (이 PC 최신)' && AGf.claude.models.find((m) => m.id === 'fable').actual === null && catF.info().claude.source === 'fallback', '9-4 둘 다 못 얻음: 「Fable (이 PC 최신)」(거짓 판을 말하지 않음)');
 ok(!fs.existsSync(cff), '9-4 🔴 빈 결과는 저장하지 않음(12/8: 빈 결과가 저장돼 조용히 굳었다)');
@@ -324,14 +327,42 @@ ok(catF.refresh() === true && fAsks === 2 && AGf.claude.models.find((m) => m.id 
 const kOld = (() => { const s = fs.statSync(bin339); return `${bin339}|${s.size}|${Math.round(s.mtimeMs)}`; })();
 const cfe = path.join(tmp, 'scan-empty.json'); fs.writeFileSync(cfe, JSON.stringify({ ver: 2, key: kOld, scan: { alias: {}, names: {}, ambiguous: [] } }));
 const AGe = mkAG(); let eAsks = 0;
-new ModelCatalog({ AGENTS: AGe, codexHome: cx, cacheFile: cfe, resolve: () => bin339, ask: () => { eAsks++; return M.scanFromInit(INIT_B); } }).refresh({ force: true });
+new NoCodexCatalog({ AGENTS: AGe, codexHome: cx, cacheFile: cfe, resolve: () => bin339, ask: () => { eAsks++; return M.scanFromInit(INIT_B); } }).refresh({ force: true });
 ok(eAsks === 1 && AGe.claude.models.find((m) => m.id === 'fable').label === 'Fable 5.2', '9-4 🔴 옛 판이 저장한 빈 결과는 무시하고 다시 물음(새 판을 켜면 바로 회복)');
 // 9-5. 코덱스: 목록 파일이 있는데 못 읽으면 조용히 넘어가지 않음(이름은 넘기는 이름 그대로)
 const cx3 = path.join(tmp, 'codex3'); fs.mkdirSync(cx3); fs.writeFileSync(path.join(cx3, 'models_cache.json'), '{"catalog":{"entries":[]}}');
 const AGc = { claude: { models: [{ id: 'opus', label: 'x' }], default: { model: 'opus' } }, codex: { models: stCodex.map((m) => ({ ...m })), default: { model: 'gpt-6.1-sol' } } };
 const clog = [];
-new ModelCatalog({ AGENTS: AGc, codexHome: cx3, cacheFile: path.join(tmp, 'scan-c.json'), resolve: () => null, ask: noAsk, log: (m) => clog.push(m) }).refresh({ force: true });
-ok(clog.some((l) => /⚠ codex/.test(l)) && AGc.codex.models.length === stCodex.length && AGc.codex.models.every((m) => m.actual === m.id), '9-5 코덱스 목록 파일 모양이 바뀜: ⚠ 로그 + 손 표(이름 = 넘기는 이름)');
+let cAsks = 0, cAnswer = () => null, cClock = Date.parse('2026-12-08T00:00:00Z');
+const catC = new NoCodexCatalog({ AGENTS: AGc, codexHome: cx3, cacheFile: path.join(tmp, 'scan-c.json'), resolve: () => null, ask: noAsk, now: () => cClock, log: (m) => clog.push(m), askCodex: () => { cAsks++; return cAnswer(); } });
+catC.refresh({ force: true });
+ok(cAsks === 1 && clog.some((l) => /⚠ codex/.test(l)) && AGc.codex.models.length === stCodex.length && AGc.codex.models.every((m) => m.actual === m.id) && catC.info().codex.source === 'static', '9-5 코덱스 목록 파일 모양이 바뀜 + 코덱스도 답 없음: ⚠ 로그 + 손 표(이름 = 넘기는 이름)');
+cClock += 5 * 60_000; catC.refresh(); ok(cAsks === 1 && clog.filter((l) => /⚠ codex/.test(l)).length === 1, '9-5 30분 안에는 다시 묻지 않음 · 같은 ⚠ 를 되풀이해 적지 않음');
+// 예비 길: 코덱스에게 묻기(그 판에 든 목록) — 목록 파일을 못 읽어도 그 PC 코덱스가 아는 모델로 맞춘다
+const BUNDLED = JSON.stringify({ models: [
+  { slug: 'gpt-6.2-sol', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'ultra' }] },
+  { slug: 'gpt-6-astra', visibility: 'list', priority: 5 }, { slug: 'gpt-6-luna', visibility: 'list', priority: 7 }, { slug: 'gpt-internal', visibility: 'hide', priority: 9 },
+] });
+cAnswer = () => M.parseCodexModels(BUNDLED); cClock += M.RETRY_MS;
+const chC = catC.refresh();
+ok(chC === true && cAsks === 2 && catC.info().codex.source === 'bundled' && AGc.codex.models.map((m) => m.id).join() === 'gpt-6-astra,gpt-6-luna,gpt-6.2-sol', `9-5 🔴 30분 뒤 코덱스에게 물어 회복: 모르는 모델(6.1-sol · 6-sol)은 빼고 새 모델(6.2-sol)은 더함 (${AGc.codex.models.map((m) => m.id).join()})`);
+ok(AGc.codex.models.every((m) => m.actual === m.id) && AGc.codex.models.find((m) => m.id === 'gpt-6.2-sol').efforts.join() === 'low,ultra' && !AGc.codex.models.some((m) => m.id === 'gpt-internal') && clog.some((l) => /코덱스에게 물음/.test(l)), '9-5 코덱스에게 물은 목록: 이름 = 넘기는 이름 · 사고깊이 · 숨김 모델 제외 · 로그');
+// 목록 파일이 다시 읽히면 파일이 먼저(계정에 맞게 걸러진 목록)
+fs.writeFileSync(path.join(cx3, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-6-astra', visibility: 'list', priority: 1 }] }));
+const tc = new Date(Date.now() + 7000); fs.utimesSync(path.join(cx3, 'models_cache.json'), tc, tc);
+ok(catC.refresh() === true && cAsks === 2 && catC.info().codex.source === 'cache' && AGc.codex.models.map((m) => m.id).join() === 'gpt-6-astra', '9-5 목록 파일이 다시 읽히면 파일이 먼저(코덱스에게 묻지 않음)');
+cClock += M.RETRY_MS * 3; catC.refresh(); ok(cAsks === 2, '9-5 파일에서 읽고 있으면 주기적으로 묻지 않음');
+// 목록 파일이 아예 없는 PC(코덱스를 아직 안 켬)도 같은 길
+const cx4 = path.join(tmp, 'codex4'); fs.mkdirSync(cx4);
+const AGn = { claude: { models: [{ id: 'opus', label: 'x' }], default: { model: 'opus' } }, codex: { models: stCodex.map((m) => ({ ...m })), default: { model: 'gpt-6.1-sol' } } };
+const catN = new NoCodexCatalog({ AGENTS: AGn, codexHome: cx4, cacheFile: path.join(tmp, 'scan-n.json'), resolve: () => null, ask: noAsk, askCodex: () => M.parseCodexModels(BUNDLED) });
+catN.refresh({ force: true });
+ok(catN.info().codex.source === 'bundled' && AGn.codex.default.model === 'gpt-6-astra' && !AGn.codex.models.some((m) => m.id === 'gpt-6.1-sol'), '9-5 목록 파일 없음: 코덱스에게 물어 맞춤(기본 모델도 있는 모델로)');
+// 묻는 명령: 네트워크 없는 내장 목록(--bundled) · 세션과 같은 길(PATH) · 실패는 조용히 null
+let cSp = null;
+const viaC = M.askCodexModels({ env: { X: '1' }, spawn: (cmd, args, opt) => { cSp = { cmd, args, opt }; return { status: 0, stdout: BUNDLED }; } });
+ok(viaC?.list.length === 3 && cSp.args.join(' ').endsWith('codex debug models --bundled') === (process.platform === 'win32') && cSp.args.includes('--bundled') && cSp.opt.env.X === '1' && cSp.opt.timeout > 0, '9-5 묻는 명령 = codex debug models --bundled(네트워크 0) · 환경 그대로 · 시간 제한');
+ok(M.askCodexModels({ spawn: () => ({ status: 1, stdout: '' }) }) === null && M.askCodexModels({ spawn: () => ({ status: 0, stdout: 'error: unrecognized subcommand' }) }) === null && M.askCodexModels({ spawn: () => { throw new Error('ENOENT'); } }) === null && M.parseCodexModels('{"models":[]}') === null, '9-5 코덱스가 답하지 않음(옛 판 · 없음 · 빈 목록) = null(손 표로)');
 
 // 8. 이 PC 실제 CLI(있으면) — 🔴 새 CLI 판을 넣을 때의 대조 시험: 실제로 한 번 물어(모델 호출 0 · 약 1초) 별칭 네 줄 모두 정확한 이름이 나와야 한다.
 //    (12/8 사고는 이 절이 실행 파일 읽기만 보아, 새 판에서 0건이 되는 것을 CLI 가 올라온 뒤에야 알 수 있었다.) 건너뛰기 = IRIS_VERIFY_NO_CLI=1
@@ -340,7 +371,7 @@ if (!real) console.log('SKIP 이 PC 에 claude 없음');
 else if (process.env.IRIS_VERIFY_NO_CLI === '1') console.log('SKIP 이 PC 실제 CLI(IRIS_VERIFY_NO_CLI=1)');
 else {
   const AGl = mkAG(), rlog = [];
-  const catL = new ModelCatalog({ AGENTS: AGl, codexHome: cx, cacheFile: path.join(tmp, 'scan-real.json'), log: (m) => rlog.push(m) });
+  const catL = new NoCodexCatalog({ AGENTS: AGl, codexHome: cx, cacheFile: path.join(tmp, 'scan-real.json'), log: (m) => rlog.push(m) });
   catL.refresh({ force: true });
   const al = AGl.claude.models.filter((m) => ['opus', 'sonnet', 'fable', 'haiku'].includes(m.id));
   ok(al.length === 4 && al.every((m) => m.actual && /^claude-/.test(m.actual) && /\d/.test(m.label)), `이 PC 실제 CLI(${path.basename(real)} · ${catL.info().claude.source}): 별칭 네 줄 모두 정확한 이름 (${show(AGl.claude.models)})`);

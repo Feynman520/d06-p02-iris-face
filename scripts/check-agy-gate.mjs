@@ -223,6 +223,44 @@ ok(JSON.stringify(tbl) === before, '모델 목록(막힘): 목록을 바꾸지 �
   st._resetReal(); calls = [];
   for (let i = 0; i < 1440; i++) { st._ageReal(60_000); await st.refresh(); }
   ok(calls.length >= 4 && calls.length <= 5, `1분마다 하루(1,440번) 확인해도 agy 를 띄운 것은 ${calls.length}번(전에는 약 240번)`);
+
+  // 7. 모델 목록(agy models): 못 읽으면 간격을 두고 다시 묻는다(2026-12-08 — 실패해도 1분마다 띄워 로그에 같은 줄 2,281개가 쌓였다)
+  {
+    const LIST = 'gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
+    const T = { models: [{ id: 'gemini-4-argon', label: 'Gemini 4 Argon', efforts: ['high'], actuals: { high: 'gemini-4-argon-high' } }], default: { model: 'gemini-4-argon', effort: 'high' } };
+    const T0 = JSON.stringify(T), mlog = [], opt = { log: (m) => mlog.push(m) };
+    let usage = () => ({ code: 1, out: '', err: 'Please sign in to continue', error: null }), models = () => ({ code: 1, out: '', err: 'quota', error: null });
+    answer = (args) => (args[0] === 'models' ? models() : usage());
+    const asked = () => calls.filter((c) => c.args === 'models').length;
+    const tick = async (min = 1) => { for (let i = 0; i < min; i++) { st._ageModels(60_000); await st.refreshModels(T, opt); } };
+    st._resetReal(); st._resetModels(); calls = [];
+    await st.refresh({ force: true });   // 상태 = 로그인 필요(정상이 아님)
+    await st.refreshModels(T, opt);
+    ok(asked() === 1 && JSON.stringify(T) === T0 && mlog.some((l) => /목록 못 읽음\(exit 1\)/.test(l) && /10분 뒤 다시 물음\(1번째 실패\)/.test(l)), '목록 못 읽음: 목록 그대로 · 로그에 다음에 물을 때를 적음');
+    await tick(9); ok(asked() === 1, '실패 뒤 9분 동안은 다시 띄우지 않음(전에는 1분마다)');
+    await tick(1); ok(asked() === 2 && mlog.some((l) => /20분 뒤 다시 물음\(2번째 실패\)/.test(l)), '10분이 지나면 한 번 다시 물음 → 또 실패면 다음은 20분 뒤');
+    await tick(19); ok(asked() === 2, '두 번째 실패 뒤 19분 동안은 다시 띄우지 않음');
+    await tick(1); ok(asked() === 3, '20분이 지나면 다시 물음');
+    st._resetModels(); calls = []; mlog.length = 0;
+    await st.refreshModels(T, opt); await tick(1440);
+    ok(asked() >= 20 && asked() <= 30 && mlog.length === asked(), `계속 실패해도 1분마다 하루(1,440번)에 agy models 를 띄운 것은 ${asked()}번 · 로그도 그만큼(전에는 1,440번)`);
+    // 상태가 '정상'으로 돌아오면(로그인 · 한도 회복) 기다리지 않고 바로 다시 묻는다
+    st._resetModels(); calls = []; mlog.length = 0;
+    await st.refreshModels(T, opt); await tick(3);
+    ok(asked() === 1, '회복 전: 기다리는 중');
+    usage = () => ({ code: 0, out: USAGE(0.7), err: '', error: null }); models = () => ({ code: 0, out: LIST, err: '', error: null });
+    st._resetReal(); await st.refresh({ force: true });
+    const chM = await st.refreshModels(T, opt);
+    ok(st.current().state === 'ok' && asked() === 2 && chM === true && T.models.length === 1 && T.models[0].id === 'gemini-4-hydrogen' && T.models[0].efforts.join() === 'low,high' && mlog.some((l) => /다시 읽힘\(1번 실패 뒤\)/.test(l)), '상태가 정상으로 돌아오면 바로 다시 물어 목록을 따라감(10분을 기다리지 않음)');
+    await tick(30); ok(asked() === 2, '읽은 뒤에는 6시간 안에 다시 묻지 않음(예전 그대로)');
+    // agy 가 업데이트되면(실행 파일이 바뀜) 실패 뒤라도 바로 다시 묻는다
+    models = () => ({ code: 1, out: '', err: 'x', error: null });
+    fs.writeFileSync(exe, 'v4-updated-again'); await tick(1); const n1 = asked();
+    await tick(3); const n2 = asked();
+    fs.writeFileSync(exe, 'v5-updated-once-more-longer'); await tick(1);
+    ok(n1 === 3 && n2 === 3 && asked() === 4, 'agy 가 업데이트되면 기다리던 중이라도 바로 한 번 다시 물음');
+    ok(fs.readFileSync(path.join(ROOT, 'daemon/agents/antigravity.status.mjs'), 'utf8').includes('MODELS_FAIL_WAITS = [10, 20, 40, 60]'), '다시 묻는 간격 = 10 · 20 · 40 · 60분(끝)');
+  }
   st._setRunner(null);
 }
 delete process.env.IRIS_AGY_EXE;

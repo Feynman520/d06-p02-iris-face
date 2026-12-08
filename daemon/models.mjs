@@ -21,6 +21,8 @@
 //   ①-나 실행 파일 읽기(옛 방식)는 예비로 남긴다 — 옛 CLI 는 그 표가 「이전」 줄의 근거이고, CLI 가 답하지 않을 때의 둘째 길이다.
 //   ①-다 둘 다 못 얻으면 「(이 PC 최신)」으로 물러나되 **빈 결과를 저장하지 않고**, 로그에 ⚠ 를 남기고, 30분 뒤 다시 묻는다.
 //   새 CLI 는 별칭 표를 서버에서 받아 바꿀 수 있으므로(실행 파일은 그대로) 잘 읽었어도 6시간마다 다시 묻는다.
+//   ②-나 코덱스도 같은 원칙: 목록 파일을 못 읽으면(없음 · 모양이 바뀜) 조용히 손 표로 가지 않고 **코덱스에게 묻는다**
+//        (askCodexModels — `codex debug models --bundled` = 그 판에 든 목록, 네트워크 0). 그것도 안 되면 손 표 + ⚠ 로그, 30분 뒤 다시 본다.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -252,10 +254,28 @@ export function claudeFallback(staticModels) {
 // ---------- 코덱스 ----------
 /** 코덱스가 받아 둔 모델 목록(visibility=list). 없거나 못 읽으면 null. */
 export function readCodexCache(codexHome, read = (f) => fs.readFileSync(f, 'utf8')) {
+  try { return parseCodexModels(read(path.join(codexHome, 'models_cache.json'))); } catch { return null; }
+}
+/** 코덱스 목록(JSON 글 또는 객체) → { clientVersion, list }(visibility=list, priority 순). 목록이 없으면 null. */
+export function parseCodexModels(src) {
   try {
-    const d = JSON.parse(read(path.join(codexHome, 'models_cache.json')));
-    const list = (d.models || []).filter((m) => m && m.slug && m.visibility === 'list').sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
+    const d = typeof src === 'string' ? JSON.parse(src) : src;
+    const list = (d?.models || []).filter((m) => m && m.slug && m.visibility === 'list').sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
     return list.length ? { clientVersion: d.client_version || null, list } : null;
+  } catch { return null; }
+}
+/**
+ * 예비 길(2026-12-08): 목록 파일을 못 읽을 때 **코덱스에게 묻는다** — `codex debug models --bundled` = 그 코덱스 판에 들어 있는 목록
+ * (네트워크 0 · 약 0.05초 · 목록 파일을 건드리지 않음 — 12/8 0.174.0 실측). 계정별로 걸러진 목록이 아니라 '그 판이 아는 모델'이므로
+ * 목록 파일을 읽을 수 있으면 언제나 파일이 먼저다. codex(심 .cmd 포함)는 세션과 같은 길(PATH)로 찾는다. 못 얻으면 null.
+ */
+export function askCodexModels({ env = process.env, cwd = os.tmpdir(), timeoutMs = 8000, spawn = spawnSync } = {}) {
+  try {
+    const win = process.platform === 'win32';
+    const args = ['debug', 'models', '--bundled'];
+    const r = spawn(win ? 'cmd.exe' : 'codex', win ? ['/d', '/c', 'codex', ...args] : args, { env, cwd, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
+    if (r?.error || r?.status !== 0) return null;
+    return parseCodexModels(r.stdout);
   } catch { return null; }
 }
 const effortsOf = (m) => {
@@ -281,8 +301,9 @@ export function codexModelsFrom(staticModels, cache) {
  * 클로드 실행 파일이 바뀌었는지(경로·크기·수정 시각)는 refresh() 마다 stat 한 번으로 본다 — 세션 만들기 직전에 부른다.
  */
 export class ModelCatalog {
-  constructor({ AGENTS, env = () => process.env, codexHome, cacheFile, log = () => {}, resolve = resolveClaudeChain, scan = scanClaudeBinary, ask = askClaudeModels, now = () => Date.now() } = {}) {
-    Object.assign(this, { AGENTS, env, codexHome, cacheFile, log, resolve, scan, ask, now });
+  constructor({ AGENTS, env = () => process.env, codexHome, cacheFile, log = () => {}, resolve = resolveClaudeChain, scan = scanClaudeBinary, ask = askClaudeModels, askCodex = askCodexModels, now = () => Date.now() } = {}) {
+    Object.assign(this, { AGENTS, env, codexHome, cacheFile, log, resolve, scan, ask, askCodex, now });
+    this.codexSource = 'none'; this.codexAt = 0;
     this.staticClaude = AGENTS.claude.models.map((m) => ({ ...m }));
     this.staticCodex = AGENTS.codex.models.map((m) => ({ ...m }));
     this.claude = { file: null, key: '', source: 'none', askedAt: 0 };
@@ -349,12 +370,22 @@ export class ModelCatalog {
     try {
       const f = path.join(this.codexHome, 'models_cache.json');
       let k = 'none'; try { const st = fs.statSync(f); k = `${st.size}|${Math.round(st.mtimeMs)}`; } catch {}
-      if (k !== this.codexKey) {
-        const cache = readCodexCache(this.codexHome);
-        // 파일은 있는데 못 읽었다 = 코덱스가 파일 모양을 바꿨을 수 있다 — 조용히 넘어가지 않고 남긴다(이름은 넘기는 이름 그대로라 틀리지는 않는다)
-        if (k !== 'none' && !cache) this.log('models: ⚠ codex 모델 목록 파일(models_cache.json)에서 목록을 읽지 못함 — 손 표 그대로 표시');
-        this.replace('codex', codexModelsFrom(this.staticCodex, cache));
-        this.codexKey = k; changed = true;
+      // 목록 파일이 바뀌면 바로, 파일에서 못 읽어 예비 길(코덱스에게 묻기 · 손 표)로 서 있으면 30분마다 다시 본다(코덱스가 업데이트되면 따라가게)
+      const retry = this.codexSource !== 'cache' && this.now() - this.codexAt > RETRY_MS;
+      if (k !== this.codexKey || retry) {
+        let cache = readCodexCache(this.codexHome), source = 'cache';
+        if (!cache) {
+          // 파일이 없거나(코덱스를 아직 한 번도 안 켬) 못 읽었다(코덱스가 파일 모양을 바꿨을 수 있다) — 조용히 손 표로 넘어가지 않는다
+          cache = this.askCodex({ env: this.env() }); source = cache ? 'bundled' : 'static';
+          if (source !== this.codexSource) this.log(cache
+            ? `models: codex 목록 파일${k === 'none' ? '이 없어' : '에서 목록을 읽지 못해'} 코덱스에게 물음(이 판에 든 목록 ${cache.list.length}개)`
+            : `models: ⚠ codex 모델 목록을 알아내지 못함(목록 파일 ${k === 'none' ? '없음' : '읽기 실패'} · 코덱스 답 없음) — 손 표 그대로 표시, 30분 뒤 다시 봄`);
+        }
+        const list = codexModelsFrom(this.staticCodex, cache);
+        const same = JSON.stringify(this.AGENTS.codex.models) === JSON.stringify(list);
+        this.replace('codex', list);
+        if (k !== this.codexKey || !same) changed = true;
+        this.codexKey = k; this.codexSource = source; this.codexAt = this.now();
       }
     } catch (e) { this.log(`models: codex 확인 실패 ${e?.message || e}`); }
     return changed;
@@ -378,7 +409,7 @@ export class ModelCatalog {
   writeCache(key, scan, source, at) {
     try { fs.mkdirSync(path.dirname(this.cacheFile), { recursive: true }); const tmp = this.cacheFile + '.tmp'; fs.writeFileSync(tmp, JSON.stringify({ ver: SCAN_VER, key, source, at: new Date(at).toISOString(), scan }, null, 2)); fs.renameSync(tmp, this.cacheFile); } catch {}
   }
-  info() { return { claude: { file: this.claude.file, source: this.claude.source }, codex: { cache: this.codexKey !== 'none' } }; }
+  info() { return { claude: { file: this.claude.file, source: this.claude.source }, codex: { cache: this.codexKey !== 'none', source: this.codexSource } }; }
 }
 
 /** 고른 모델(정확한 이름) ↔ 세션 기록의 실제 응답 모델이 같은가. 모르면 null. */
