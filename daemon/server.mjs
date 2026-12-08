@@ -170,6 +170,7 @@ const sleepWatcher = new SleepWatcher({
 sleepWatcher.start();
 // 🔴 모델 이름 = 실제 모델(v2.102, 2026-11-10 사용자 지정): 그 PC 의 claude 실행 파일·코덱스 모델 목록에서 선택 칸을 만든다.
 // 시작 때 한 번(실행 파일이 그대로면 저장해 둔 결과, 처음·업데이트 뒤엔 0.3~2초 읽기) + 세션 만들기 직전(normalize) + 10분마다.
+// 2026-12-08: 클로드 이름의 출처 = CLI 에게 직접 묻기(약 1초 · 모델 호출 0) + 실행 파일 읽기(예비). 잘 읽었어도 6시간마다, 못 읽었으면 30분마다 다시 묻는다(models.mjs 머리말).
 const models = new ModelCatalog({ AGENTS, env: () => childEnv(), codexHome: CODEX_HOME, cacheFile: path.join(STATE, 'model-scan.json'), log: (m) => log(m) });
 setModelRefresher(() => { if (models.refresh()) broadcast(agentsMsg()); });
 try { models.refresh({ force: true }); log(`models: claude=${models.info().claude.source} ${AGENTS.claude.models.map((m) => `${m.id}=${m.label}`).join(', ')}`); } catch (e) { log(`models init error: ${e?.message || e}`); }
