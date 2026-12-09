@@ -52,7 +52,8 @@ async function waitFor(fn, timeoutMs = 20000) {
 function spawnDaemon(tempRoot, tempState, port) {
   const proc = spawn(process.execPath, ['daemon/server.mjs'], {
     cwd: ROOT,
-    env: { ...process.env, IRIS_ROOT: tempRoot, IRIS_FACE_STATE: tempState, IRIS_FACE_PORT: String(port), IRIS_FACE_UPDATE_CHECK: '0', IRIS_FACE_AUTO_RESUME: '0' },
+    // 모듈 폴더도 임시로(2026-12-09) — 빠지면 시험 데몬이 이 PC 의 진짜 modules\ 를 읽어 설치된 모듈(로그인이 든 것)을 한 번 더 띄운다.
+    env: { ...process.env, IRIS_ROOT: tempRoot, IRIS_FACE_STATE: tempState, IRIS_FACE_MODULES: path.join(tempState, 'modules'), IRIS_FACE_PORT: String(port), IRIS_FACE_UPDATE_CHECK: '0', IRIS_FACE_AUTO_RESUME: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   proc.errText = '';

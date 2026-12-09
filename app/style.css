@@ -248,7 +248,7 @@ a { color: var(--iris); }
   background: color-mix(in srgb, var(--overlay) 92%, transparent); backdrop-filter: blur(12px);
   box-shadow: 0 18px 44px rgba(0,0,0,.45); }
 .handoff .ap-badge[data-kind="setup-status"] { background: var(--warn); }
-.handoff .ap-badge[data-kind="messenger-prompt"] { background: var(--iris); }
+.handoff .ap-badge[data-kind="cowork-prompt"] { background: var(--iris); }
 .handoff .ap-kind { color: var(--ink-2); }
 .handoff .ap-title { white-space: normal; font-size: 14.5px; }
 .handoff .hf-lines { display: flex; flex-direction: column; gap: 5px; }

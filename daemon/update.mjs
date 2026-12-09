@@ -1,7 +1,7 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
-// 업데이트(설계 2·3·4절, 2026-09-14): 하루 한 번 릴리스 3곳(IRIS 창·메신저·구조판)을 읽어 설치된 판과 비교하고,
+// 업데이트(설계 2·3·4절, 2026-09-14): 하루 한 번 릴리스 3곳(IRIS 창·IRIS Cowork·구조판)을 읽어 설치된 판과 비교하고,
 // 사용자가 설정의 「업데이트」를 누르면 필요한 첨부만 받아 sha256 + 서명을 검증한 뒤
-//   · 메신저  = 이 자리에서 모듈로 설치(세션 무관)
+//   · IRIS Cowork  = 이 자리에서 모듈로 설치(세션 무관)
 //   · IRIS 창·구조판 = 받은 폴더에 풀고 plan.json 을 써서 바깥 적용기(_agent\shared\tools\updater\apply.mjs)에 넘긴다.
 // **데몬은 자기 파일을 절대 바꾸지 않는다** — 폴더 교체는 데몬이 끝난 뒤 적용기가 한다(설계 9절).
 // 바깥 연결은 두 가지뿐: enabled 일 때 하루 1회 확인, 사용자가 누른 내려받기(모듈 계약 v1 5절의 두 번째 예외).
@@ -19,11 +19,11 @@ import { soulRoot } from './paths.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FACE_ROOT = path.resolve(HERE, '..');
 export const USER_AGENT = 'iris-face';
-export const PART_NAMES = ['face', 'messenger', 'package'];   // 화면에 보이는 차례
-export const APPLY_ORDER = ['package', 'face', 'messenger'];  // 적용 차례(설계 1절)
-export const MESSENGER_MODULE = 'messenger';
+export const PART_NAMES = ['face', 'cowork', 'package'];   // 화면에 보이는 차례
+export const APPLY_ORDER = ['package', 'face', 'cowork'];  // 적용 차례(설계 1절)
+export const COWORK_MODULE = 'cowork';
 const GH = (repo) => `https://api.github.com/repos/${repo}/releases/latest`;
-/** 부품별 릴리스 원천(설계 1절). messenger 는 카탈로그(daemon/catalog.json)의 규칙을 그대로 쓴다. */
+/** 부품별 릴리스 원천(설계 1절). cowork 는 카탈로그(daemon/catalog.json)의 규칙을 그대로 쓴다. */
 export const PART_SOURCE = {
   face: { api: GH('Feynman520/d06-p02-iris-face'), asset: '^iris-face-v.*\\.zip$' },
   package: { api: GH('Feynman520/d09-p03-iris-installer'), asset: '^IRIS-Setup_v.*\\.zip$' },
@@ -31,10 +31,10 @@ export const PART_SOURCE = {
 /** 부품별 내려받기 상한 — 구조판은 동봉 런타임까지 들어 있어 수백 MB 다. */
 export const PART_LIMITS = {
   face: { maxBytes: 64 * 1024 * 1024, zip: { maxEntryBytes: 32 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024, maxEntries: 20000 } },
-  messenger: { maxBytes: 50 * 1024 * 1024, zip: {} },
+  cowork: { maxBytes: 50 * 1024 * 1024, zip: {} },
   package: { maxBytes: 600 * 1024 * 1024, zip: { maxEntryBytes: 512 * 1024 * 1024, maxTotalBytes: 2 * 1024 * 1024 * 1024, maxEntries: 60000 } },
 };
-export const PART_LABEL = { face: 'IRIS 창', messenger: '메신저', package: '패키지' };
+export const PART_LABEL = { face: 'IRIS 창', cowork: 'IRIS Cowork', package: '패키지' };
 const REDIRECTS = [301, 302, 303, 307, 308];
 const MAX_HOPS = 5;
 const MAX_NOTES = 4000;
@@ -47,7 +47,7 @@ export const DEV_REASON = '개발 폴더에서 실행 중 — git pull로 갱신
 // ---- 1.x → 2.0 은 자동 적용하지 않는다(P02 Task 21, 구현계획-v2 D2-24) ----
 // 2.0 부터 설치 방식(구조·영수증 schema)이 통째로 바뀌어 부품만 갈아 끼울 수 없다. 그래서 구조판이 2.x 인데
 // 이 영혼의 영수증이 1.x(schema<2 또는 영수증 없음)이면 **구조판 내려받기를 아예 하지 않고** 글과 홈페이지 링크만 보인다.
-// IRIS 창·메신저 부품은 그대로 업데이트된다(그 둘은 판이 바뀌어도 자리가 같다).
+// IRIS 창·IRIS Cowork 부품은 그대로 업데이트된다(그 둘은 판이 바뀌어도 자리가 같다).
 export const REINSTALL_NOTE = '2.0은 설치 방식이 바뀌어 새로 설치합니다. 기존 자료는 그대로 두고 설치기를 실행하면 됩니다.';
 export const REINSTALL_URL = 'https://iris-workspace.com/install.html';
 export const RECEIPT_SCHEMA_V2 = 2;
@@ -90,9 +90,9 @@ export function readInstalled({ root, mode, modulesDir, faceRoot = FACE_ROOT, re
     || readJson(path.join(root, '_agent', 'shared', 'tools', 'face', 'package.json'))?.version
     || (mode === 'dev' ? readJson(path.join(faceRoot, 'package.json'))?.version : null)
     || null;
-  const messenger = readJson(path.join(modulesDir, MESSENGER_MODULE, 'module.json'))?.version || null;
+  const cowork = readJson(path.join(modulesDir, COWORK_MODULE, 'module.json'))?.version || null;
   const pkg = receipt?.package?.version || null;
-  return { face: face || null, messenger: messenger ? String(messenger) : null, package: pkg ? String(pkg) : null };
+  return { face: face || null, cowork: cowork ? String(cowork) : null, package: pkg ? String(pkg) : null };
 }
 
 /** IRIS 창 zip: 모듈 zip 과 같은 규칙(경로 탈출·중복·매니페스트 일치) + 서명 필수. module.json 은 요구하지 않는다. */
@@ -167,7 +167,7 @@ export class Updater {
     this.catalogFile = opts.catalogFile || CATALOG_FILE;
     this.fetchImpl = opts.fetchImpl || ((...a) => globalThis.fetch(...a));
     this.spawnImpl = opts.spawnImpl || spawn;
-    this.installMessenger = opts.installMessenger || null;  // (buf) => { status, body } — 서버의 installFromBuffer
+    this.installCowork = opts.installCowork || null;  // (buf) => { status, body } — 서버의 installFromBuffer
     this.now = opts.now || (() => Date.now());
     this.log = opts.log || (() => {});
     this.broadcast = opts.broadcast || (() => {});
@@ -186,10 +186,10 @@ export class Updater {
   get enabled() { return this.state.enabled !== false; }
   installed() { return readInstalled({ root: this.root, mode: this.mode, modulesDir: this.modulesDir, faceRoot: this.faceRoot, receipt: this.receipt() }); }
 
-  /** 부품별 릴리스 주소·첨부 규칙. messenger 는 카탈로그에서(없으면 null = 확인하지 않음). */
+  /** 부품별 릴리스 주소·첨부 규칙. cowork 는 카탈로그에서(없으면 null = 확인하지 않음). */
   sources() {
-    const cat = loadCatalog(this.catalogFile).find(c => c.name === MESSENGER_MODULE);
-    return { face: PART_SOURCE.face, messenger: cat ? { api: cat.release.api, asset: cat.release.asset } : null, package: PART_SOURCE.package };
+    const cat = loadCatalog(this.catalogFile).find(c => c.name === COWORK_MODULE);
+    return { face: PART_SOURCE.face, cowork: cat ? { api: cat.release.api, asset: cat.release.asset } : null, package: PART_SOURCE.package };
   }
 
   /** 새 판이 있는 부품(화면 표시용). 구조판·IRIS 창 둘 다 새 판이면 표시는 둘 다 한다. */
@@ -209,7 +209,7 @@ export class Updater {
   applyParts(only = null) {
     // only = 사용자가 고른 부품(업데이트 칸, 2026-11-26) — 주지 않으면 지금까지처럼 새 판이 있는 부품 전부
     const nw = new Set(this.newParts().filter(n => !Array.isArray(only) || only.includes(n)));
-    // 새로 설치가 필요한 판 차이면 구조판은 아예 빼고 IRIS 창·메신저만 간다(창을 빼는 규칙도 이때는 쓰지 않는다).
+    // 새로 설치가 필요한 판 차이면 구조판은 아예 빼고 IRIS 창·IRIS Cowork만 간다(창을 빼는 규칙도 이때는 쓰지 않는다).
     if (this.reinstall) nw.delete('package');
     else if (nw.has('package')) nw.delete('face');
     return APPLY_ORDER.filter(n => nw.has(n));
@@ -225,7 +225,7 @@ export class Updater {
   info() {
     return {
       mode: this.mode, enabled: this.enabled, lastCheck: this.state.lastCheck || null, checkError: this.state.checkError || null,
-      installed: this.installed(), latest: this.state.latest || { face: null, messenger: null, package: null },
+      installed: this.installed(), latest: this.state.latest || { face: null, cowork: null, package: null },
       available: this.newParts(), applyParts: this.applyParts(), headline: this.headline(),
       reinstall: this.reinstallInfo(),
       applying: this.applying || false, plan: this.state.plan || null, lastResult: this.state.lastResult || null,
@@ -353,7 +353,7 @@ export class Updater {
   }
 
   // ---- 적용(설계 3절) ----
-  /** 부품 하나를 받아 검증하고 (메신저는 바로 설치 / IRIS 창·구조판은 풀어 둔다).
+  /** 부품 하나를 받아 검증하고 (IRIS Cowork는 바로 설치 / IRIS 창·구조판은 풀어 둔다).
    *  실패는 throw 로 알린다 — 부르는 쪽(apply)이 **그 부품만** 접고 나머지는 계속한다.
    *  이 부품이 만든 자리는 전부 `mine` 에 적어 둔다: 실패했을 때 지울 것이 자기 것뿐이어야 하기 때문이다. */
   async applyPart(name, dir, index, count, mine) {
@@ -389,12 +389,12 @@ export class Updater {
     if (!want) throw new Error('.sha256 첨부를 읽지 못했습니다');
     if (want !== got.sha256) throw new Error('sha256 이 맞지 않습니다');
     this.broadcast({ type: 'update', phase: 'verify', part: name, received: got.bytes, total: got.bytes });
-    const buf = fs.readFileSync(file);   // 메신저·IRIS 창 zip 은 수 MB
-    if (name === 'messenger') {
-      if (!this.installMessenger) throw new Error('메신저 설치 경로가 없습니다');
-      const r = await this.installMessenger(buf);
+    const buf = fs.readFileSync(file);   // IRIS Cowork·IRIS 창 zip 은 수 MB
+    if (name === 'cowork') {
+      if (!this.installCowork) throw new Error('IRIS Cowork 설치 경로가 없습니다');
+      const r = await this.installCowork(buf);
       if (r.status !== 201) throw new Error(String(r.body?.error || r.status));
-      return { installed: { kind: 'messenger', version: info.version }, version: info.version };
+      return { installed: { kind: 'cowork', version: info.version }, version: info.version };
     }
     // ⓒ IRIS 창: zip 안 manifest.json+manifest.sig 가 모든 파일을 덮으므로 그대로 둔다(모듈 zip 과 같은 규칙).
     const v = verifyFaceZip(buf, { keys: this.keys });
@@ -404,10 +404,10 @@ export class Updater {
     return { item: { kind: 'face', dir: out, version: info.version }, version: info.version };
   }
 
-  /** 받기 + 검증 + (메신저는 바로 설치 / IRIS 창·구조판은 풀고 plan.json). 화면은 이 뒤에 확인 카드를 띄운다.
+  /** 받기 + 검증 + (IRIS Cowork는 바로 설치 / IRIS 창·구조판은 풀고 plan.json). 화면은 이 뒤에 확인 카드를 띄운다.
    *
    *  **부품마다 따로 선다(2026-09-14 검토 2회차).** 예전에는 부품 하나가 걸리면 for 문 전체를 throw 로 빠져나와
-   *  받은 폴더를 통째로 지웠다 — 메신저 릴리스에 `.sha256` 첨부 하나가 빠진 것만으로 IRIS 창·구조판 업데이트가
+   *  받은 폴더를 통째로 지웠다 — IRIS Cowork 릴리스에 `.sha256` 첨부 하나가 빠진 것만으로 IRIS 창·구조판 업데이트가
    *  영영 막혔고, 사용자는 고칠 방법이 없었다(남의 저장소라서). 지금은 부품 하나의 실패가 그 부품에서 끝난다:
    *  실패한 부품이 받아 둔 것만 지우고, 사유를 `lastResult.items` 에 부품별로 적고, 다음 부품으로 넘어간다.
    *  받은 폴더를 통째로 지우는 것은 **아무 부품도 성공하지 못했을 때**(따라서 plan.json 도 쓰지 않았을 때)뿐이다.
@@ -451,7 +451,7 @@ export class Updater {
       const plan = { schema: 1, root: this.root, daemonPort: this.daemonPort, daemonPid: process.pid, createdAt: at, items, relaunch: true };
       writeJsonAtomic(file, plan);
       this.state.plan = { file, dir, items, createdAt: plan.createdAt };
-    } else if (!Array.isArray(only)) this.state.plan = null; // 부품을 골라 받은 것(예: 메신저만)이 앞서 받아 둔 계획을 지우지 않게
+    } else if (!Array.isArray(only)) this.state.plan = null; // 부품을 골라 받은 것(예: IRIS Cowork만)이 앞서 받아 둔 계획을 지우지 않게
     // 성공한 것이 하나도 없으면 받은 폴더는 남길 이유가 없다(계획도 쓰지 않았다).
     if (!items.length && !installed.length) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }
     // 부품 이름표는 요약 한 줄에만 붙인다 — 부품 행에는 이미 이름이 있으니 사유만 적는다.

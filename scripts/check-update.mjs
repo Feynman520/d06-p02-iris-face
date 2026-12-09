@@ -29,8 +29,8 @@ const OTHER = generateKeyPair();
   const hex = 'a'.repeat(64);
   ok(parseSha256File(`${hex}  iris-face-v2.58.0.zip\n`) === hex && parseSha256File(`${hex.toUpperCase()}\n`) === hex && parseSha256File('nope') === null, '판: .sha256 첨부에서 64자리 hex 만 뽑음(대문자 → 소문자)');
   ok(/^\d{8}-\d{6}$/.test(stamp(Date.now())), '판: 내려받기 폴더 시각 표기 YYYYMMDD-HHMMSS');
-  ok(PART_NAMES.join(',') === 'face,messenger,package' && APPLY_ORDER.join(',') === 'package,face,messenger', '판: 표시 차례와 적용 차례(구조판 → 창 → 메신저)');
-  ok(/d06-p02-iris-face\/releases\/latest$/.test(PART_SOURCE.face.api) && /d09-p03-iris-installer\/releases\/latest$/.test(PART_SOURCE.package.api), '판: 릴리스 주소는 설계 1절의 저장소 둘(메신저는 카탈로그)');
+  ok(PART_NAMES.join(',') === 'face,cowork,package' && APPLY_ORDER.join(',') === 'package,face,cowork', '판: 표시 차례와 적용 차례(구조판 → 창 → IRIS Cowork)');
+  ok(/d06-p02-iris-face\/releases\/latest$/.test(PART_SOURCE.face.api) && /d09-p03-iris-installer\/releases\/latest$/.test(PART_SOURCE.package.api), '판: 릴리스 주소는 설계 1절의 저장소 둘(IRIS Cowork는 카탈로그)');
 }
 
 // ---- 2) 가짜 영혼 폴더(픽스처) ----
@@ -45,8 +45,8 @@ const receipt = { schema: 1, package: { name: 'IRIS', version: '1.2.0' }, soul: 
 const writeReceipt = (r) => fs.writeFileSync(path.join(setupDir, 'package-receipt.json'), JSON.stringify(r, null, 2), 'utf8');
 writeReceipt(receipt);
 fs.writeFileSync(path.join(faceHome, 'package.json'), JSON.stringify({ name: 'iris-face', version: '2.50.0' }), 'utf8');
-fs.mkdirSync(path.join(modulesDir, 'messenger'), { recursive: true });
-fs.writeFileSync(path.join(modulesDir, 'messenger', 'module.json'), JSON.stringify({ name: 'messenger', version: '0.3.2', contract: 1, grade: 0, entry: 'index.mjs' }), 'utf8');
+fs.mkdirSync(path.join(modulesDir, 'cowork'), { recursive: true });
+fs.writeFileSync(path.join(modulesDir, 'cowork', 'module.json'), JSON.stringify({ name: 'cowork', version: '0.3.2', contract: 1, grade: 0, entry: 'index.mjs' }), 'utf8');
 
 // ---- 3) 모드 판정 · 설치 판 읽기 ----
 {
@@ -54,11 +54,11 @@ fs.writeFileSync(path.join(modulesDir, 'messenger', 'module.json'), JSON.stringi
   ok(detectMode({ root, faceRoot: faceHome, receipt: null }) === 'dev', '모드: 영수증이 없으면 dev');
   ok(detectMode({ root, faceRoot: path.join(tmp, 'dev-face'), receipt }) === 'dev', '모드: 개발 폴더에서 실행하면 dev');
   const ins = readInstalled({ root, mode: 'package', modulesDir, faceRoot: faceHome, receipt });
-  ok(ins.face === '2.57.1' && ins.messenger === '0.3.2' && ins.package === '1.2.0', '설치 판: 영수증 우선 · 메신저 module.json · 패키지 영수증');
+  ok(ins.face === '2.57.1' && ins.cowork === '0.3.2' && ins.package === '1.2.0', '설치 판: 영수증 우선 · IRIS Cowork module.json · 패키지 영수증');
   const noFace = readInstalled({ root, mode: 'package', modulesDir, faceRoot: faceHome, receipt: { package: { version: '1.2.0' } } });
   ok(noFace.face === '2.50.0', '설치 판: 영수증에 face 가 없던 옛 설치 → tools\\face\\package.json 으로 대체');
   const dev = readInstalled({ root: path.join(tmp, 'no-such-root'), mode: 'dev', modulesDir: path.join(tmp, 'no-mods'), faceRoot: path.resolve('.'), receipt: null });
-  ok(dev.face === JSON.parse(fs.readFileSync('package.json', 'utf8')).version && dev.messenger === null && dev.package === null, '설치 판: dev 는 자기 package.json, 미설치 부품은 null');
+  ok(dev.face === JSON.parse(fs.readFileSync('package.json', 'utf8')).version && dev.cowork === null && dev.package === null, '설치 판: dev 는 자기 package.json, 미설치 부품은 null');
 }
 
 // ---- 4) zip 검증(IRIS 창 · 구조판) ----
@@ -127,12 +127,12 @@ const PKG_SHA_SIG = signManifest(PKG_SHA_TEXT, KP.privatePem);
 
 // ---- 5) 가짜 GitHub(바깥 연결 0) ----
 const FACE_SHA = sha256(FACE_ZIP);
-const MSG_ZIP = Buffer.from('PK-fake-messenger-zip'); const MSG_SHA = sha256(MSG_ZIP);
+const MSG_ZIP = Buffer.from('PK-fake-cowork-zip'); const MSG_SHA = sha256(MSG_ZIP);
 const DL = 'https://github.com/x/y/releases/download/t/';
 const OBJ = 'https://objects.githubusercontent.com/blob/';
 let calls = [];
 let shaOverride = null;          // 검사에서 sha256 첨부 값을 일부러 틀리게
-let msgNoSha = false;            // 남의 저장소(메신저) 릴리스에 .sha256 곁첨부가 빠진 상황
+let msgNoSha = false;            // 남의 저장소(IRIS Cowork) 릴리스에 .sha256 곁첨부가 빠진 상황
 const asset = (name, size) => ({ name, size, browser_download_url: DL + name });
 const rel = (tag, names, body) => JSON.stringify({ tag_name: tag, published_at: '2026-09-14T00:00:00Z', body, assets: names });
 const BODY_FACE = '## v2.58.0\n- 설정에 업데이트 절\n- 하루 한 번 확인\n- 내려받기 검증\n- 적용기 인계\n- 여섯째 줄은 잘린다\n- 일곱째 줄';
@@ -140,15 +140,15 @@ const R = (status, body, headers = {}) => new Response(body, { status, headers }
 function fakeFetch(url, opts) {
   calls.push({ url, redirect: opts?.redirect });
   if (/d06-p02-iris-face\/releases\/latest$/.test(url)) return Promise.resolve(R(200, rel('iris-face--v2.58.0', [asset('iris-face-v2.58.0.zip', FACE_ZIP.length), asset('iris-face-v2.58.0.zip.sha256', 80)], BODY_FACE)));
-  if (/d06-p04-iris-messenger\/releases\/latest$/.test(url)) return Promise.resolve(R(200, rel('iris-messenger--v0.4.0', msgNoSha ? [asset('iris-messenger-v0.4.0.zip', MSG_ZIP.length)] : [asset('iris-messenger-v0.4.0.zip', MSG_ZIP.length), asset('iris-messenger-v0.4.0.zip.sha256', 80)], '메신저 새 판')));
+  if (/d06-p04-iris-messenger\/releases\/latest$/.test(url)) return Promise.resolve(R(200, rel('iris-cowork--v0.4.0', msgNoSha ? [asset('iris-cowork-v0.4.0.zip', MSG_ZIP.length)] : [asset('iris-cowork-v0.4.0.zip', MSG_ZIP.length), asset('iris-cowork-v0.4.0.zip.sha256', 80)], 'IRIS Cowork 새 판')));
   if (/d09-p03-iris-installer\/releases\/latest$/.test(url)) return Promise.resolve(R(200, rel('iris-installer--v1.3.0', [asset(PKG_ZIP_NAME, PKG_ZIP.length), asset(`${PKG_ZIP_NAME}.sha256`, 80), asset(`${PKG_ZIP_NAME}.sha256.sig`, 100)], '구조판 새 판')));
   const name = url.startsWith(DL) ? url.slice(DL.length) : url.startsWith(OBJ) ? url.slice(OBJ.length) : null;
   if (url.startsWith(DL)) return Promise.resolve(R(302, null, { location: OBJ + name }));   // 실제 GitHub 처럼 한 번 넘긴다
   if (name === 'iris-face-v2.58.0.zip') return Promise.resolve(R(200, FACE_ZIP, { 'content-length': String(FACE_ZIP.length) }));
-  if (name === 'iris-messenger-v0.4.0.zip') return Promise.resolve(R(200, MSG_ZIP, { 'content-length': String(MSG_ZIP.length) }));
+  if (name === 'iris-cowork-v0.4.0.zip') return Promise.resolve(R(200, MSG_ZIP, { 'content-length': String(MSG_ZIP.length) }));
   if (name === PKG_ZIP_NAME) return Promise.resolve(R(200, PKG_ZIP, { 'content-length': String(PKG_ZIP.length) }));
   if (name === 'iris-face-v2.58.0.zip.sha256') return Promise.resolve(R(200, `${shaOverride || FACE_SHA}  iris-face-v2.58.0.zip\n`));
-  if (name === 'iris-messenger-v0.4.0.zip.sha256') return Promise.resolve(R(200, `${MSG_SHA}  iris-messenger-v0.4.0.zip\n`));
+  if (name === 'iris-cowork-v0.4.0.zip.sha256') return Promise.resolve(R(200, `${MSG_SHA}  iris-cowork-v0.4.0.zip\n`));
   if (name === `${PKG_ZIP_NAME}.sha256`) return Promise.resolve(R(200, PKG_SHA_TEXT));
   if (name === `${PKG_ZIP_NAME}.sha256.sig`) return Promise.resolve(R(200, PKG_SHA_SIG));
   return Promise.resolve(R(404, 'unexpected ' + url));
@@ -161,7 +161,7 @@ const spawns = [];
 const mkUpdater = (extra = {}) => new Updater({
   root, faceRoot: faceHome, stateDir, modulesDir, daemonPort: 3459, keys: KEYS,
   fetchImpl: fakeFetch, now: () => nowMs, log: () => {}, broadcast: (o) => broadcasts.push(o),
-  installMessenger: async (buf) => { msgInstalls.push(buf.length); return { status: 201, body: { name: 'messenger', version: '0.4.0' } }; },
+  installCowork: async (buf) => { msgInstalls.push(buf.length); return { status: 201, body: { name: 'cowork', version: '0.4.0' } }; },
   spawnImpl: (cmd, args, o) => { spawns.push({ cmd, args, o }); return { pid: 4242, unref() {} }; },
   ...extra,
 });
@@ -177,10 +177,10 @@ let up;
   ok(calls.length === 3 && calls.every(c => c.redirect === 'manual' && /^https:\/\/api\.github\.com\//.test(c.url)), '확인: 요청 3개(부품마다 1개) · redirect:manual · api.github.com');
   ok(info.latest.face.version === '2.58.0' && info.latest.face.asset === 'iris-face-v2.58.0.zip' && /\.sha256$/.test(info.latest.face.sha256Url), '확인: 창 = 태그의 판 + 첨부 정규식으로 zip + .sha256 주소');
   ok(info.latest.package.version === '1.3.0' && info.latest.package.sigUrl.endsWith(`${PKG_ZIP_NAME}.sha256.sig`), '확인: 구조판 = `<zip>.sha256.sig` 첨부 주소까지');
-  ok(info.latest.messenger.version === '0.4.0', '확인: 메신저는 카탈로그(daemon/catalog.json)의 주소·정규식 재사용');
-  ok(info.installed.face === '2.57.1' && info.installed.package === '1.2.0' && info.installed.messenger === '0.3.2', '확인: 설치 판 3개를 함께 준다');
-  ok(info.available.join(',') === 'face,messenger,package', '비교: 세 부품 모두 새 판 → available');
-  ok(info.applyParts.join(',') === 'package,messenger', '비교: 구조판이 있으면 창(face)은 건너뛴다 — 구조판 안에 최신 창이 들어 있다');
+  ok(info.latest.cowork.version === '0.4.0', '확인: IRIS Cowork는 카탈로그(daemon/catalog.json)의 주소·정규식 재사용');
+  ok(info.installed.face === '2.57.1' && info.installed.package === '1.2.0' && info.installed.cowork === '0.3.2', '확인: 설치 판 3개를 함께 준다');
+  ok(info.available.join(',') === 'face,cowork,package', '비교: 세 부품 모두 새 판 → available');
+  ok(info.applyParts.join(',') === 'package,cowork', '비교: 구조판이 있으면 창(face)은 건너뛴다 — 구조판 안에 최신 창이 들어 있다');
   ok(info.headline.part === 'face' && info.headline.version === '2.58.0' && info.headline.more === 2, '비교: 단추에 쓸 대표 판 = 창');
   ok(typeof info.lastCheck === 'string' && info.checkError === null, '확인: 마지막 확인 시각 기록 · 오류 없음');
   ok(fs.existsSync(path.join(stateDir, 'update.json')) && JSON.parse(fs.readFileSync(path.join(stateDir, 'update.json'), 'utf8')).latest.face.version === '2.58.0', '확인: state\\update.json 에 남는다');
@@ -244,27 +244,27 @@ let up;
 }
 
 // ---- 10) 부품 하나가 걸려도 그 부품에서 끝난다(검토 2회차) ----
-// 구조판은 이미 최신인 상황(창 + 메신저만 새 판)으로 바꿔 창 zip 을 실제로 받게 한다.
+// 구조판은 이미 최신인 상황(창 + IRIS Cowork만 새 판)으로 바꿔 창 zip 을 실제로 받게 한다.
 writeReceipt({ ...receipt, package: { name: 'IRIS', version: '1.3.0' } });
-// 10ⓐ 창의 sha256 이 어긋남 → 창만 거부되고 메신저는 그대로 설치된다.
+// 10ⓐ 창의 sha256 이 어긋남 → 창만 거부되고 IRIS Cowork는 그대로 설치된다.
 {
   nowMs += 1000; shaOverride = 'b'.repeat(64);
   broadcasts.length = 0;
   const bad = mkUpdater();
   await bad.check();
-  ok(bad.info().applyParts.join(',') === 'face,messenger', '비교: 구조판이 최신이면 창·메신저만 받는다');
+  ok(bad.info().applyParts.join(',') === 'face,cowork', '비교: 구조판이 최신이면 창·IRIS Cowork만 받는다');
   const before = msgInstalls.length;
   const r = await bad.apply();
   shaOverride = null;
   const dir = path.join(root, '_agent', 'shared', 'downloads', `update-${stamp(nowMs)}`);
   ok(!fs.existsSync(path.join(dir, 'face')) && !fs.existsSync(path.join(dir, 'iris-face-v2.58.0.zip')), '따로 서기: 걸린 부품(창)이 받아 둔 것만 지운다');
-  ok(msgInstalls.length === before + 1, '따로 서기: 창이 걸려도 메신저는 끝까지 간다(예전에는 통째로 멈췄다)');
+  ok(msgInstalls.length === before + 1, '따로 서기: 창이 걸려도 IRIS Cowork는 끝까지 간다(예전에는 통째로 멈췄다)');
   const res = bad.info().lastResult;
   ok(res.ok === false && /sha256/.test(res.reason) && /IRIS 창/.test(res.reason), '따로 서기: 요약 한 줄에는 부품 이름표 + 사유');
   const byPart = Object.fromEntries(res.items.map(i => [i.part, i]));
-  ok(res.items.length === 2 && byPart.face.ok === false && /sha256/.test(byPart.face.reason) && byPart.messenger.ok === true, '따로 서기: lastResult.items = 부품별 {part, ok, reason}');
+  ok(res.items.length === 2 && byPart.face.ok === false && /sha256/.test(byPart.face.reason) && byPart.cowork.ok === true, '따로 서기: lastResult.items = 부품별 {part, ok, reason}');
   ok(!/IRIS 창/.test(byPart.face.reason), '따로 서기: 부품 행에 붙일 사유에는 이름표를 겹쳐 적지 않는다');
-  ok(bad.info().plan === null && r.ok === true && /sha256/.test(r.reason), '따로 서기: 창이 빠졌으니 plan 은 없지만 메신저는 적용됐다(ok=true + 사유)');
+  ok(bad.info().plan === null && r.ok === true && /sha256/.test(r.reason), '따로 서기: 창이 빠졌으니 plan 은 없지만 IRIS Cowork는 적용됐다(ok=true + 사유)');
   ok(broadcasts.some(b => b.phase === 'ready'), '따로 서기: 하나라도 성공하면 화면에는 ready(실패 사유를 함께 실어)');
   ok(fs.existsSync(dir), '따로 서기: 성공한 부품이 있으면 받은 폴더는 남긴다');
 }
@@ -273,18 +273,18 @@ writeReceipt({ ...receipt, package: { name: 'IRIS', version: '1.3.0' } });
   nowMs += 1000; shaOverride = 'b'.repeat(64);
   broadcasts.length = 0;
   const before = msgInstalls.length;
-  const bad = mkUpdater({ installMessenger: null });   // 메신저 설치 경로도 없다 → 두 부품 모두 실패
+  const bad = mkUpdater({ installCowork: null });   // IRIS Cowork 설치 경로도 없다 → 두 부품 모두 실패
   await bad.check();
   const r = await bad.apply();
   shaOverride = null;
   const dir = path.join(root, '_agent', 'shared', 'downloads', `update-${stamp(nowMs)}`);
-  ok(r.ok === false && /sha256/.test(r.reason) && /메신저/.test(r.reason), '전부 실패: 사유를 부품마다 모아 한 줄로');
+  ok(r.ok === false && /sha256/.test(r.reason) && /IRIS Cowork/.test(r.reason), '전부 실패: 사유를 부품마다 모아 한 줄로');
   ok(!fs.existsSync(dir), '전부 실패: 받은 폴더를 통째로 지운다');
   ok(msgInstalls.length === before, '전부 실패: 아무것도 설치하지 않는다');
   ok(bad.info().lastResult.ok === false && bad.info().lastResult.items.every(i => i.ok === false) && bad.info().plan === null, '전부 실패: lastResult 는 전부 실패 · plan 없음');
   ok(broadcasts.some(b => b.phase === 'error'), '전부 실패: 화면에 실패 방송');
 }
-// 10ⓒ 남의 저장소(메신저) 릴리스에 `.sha256` 첨부가 빠졌다 → 메신저만 실패하고 창은 그대로 plan.json 까지 간다.
+// 10ⓒ 남의 저장소(IRIS Cowork) 릴리스에 `.sha256` 첨부가 빠졌다 → IRIS Cowork만 실패하고 창은 그대로 plan.json 까지 간다.
 // 이것이 검토 2회차가 지적한 실제 상황이다: 고칠 수 없는 남의 릴리스 하나가 내 창 업데이트를 영영 막으면 안 된다.
 {
   nowMs += 1000; msgNoSha = true;
@@ -292,34 +292,34 @@ writeReceipt({ ...receipt, package: { name: 'IRIS', version: '1.3.0' } });
   const before = msgInstalls.length;
   const part = mkUpdater();
   await part.check();
-  ok(part.info().latest.messenger.sha256Url === null, '곁첨부 없음: 메신저 릴리스에 .sha256 첨부가 없다');
+  ok(part.info().latest.cowork.sha256Url === null, '곁첨부 없음: IRIS Cowork 릴리스에 .sha256 첨부가 없다');
   const r = await part.apply();
   msgNoSha = false;
   const dir = path.join(root, '_agent', 'shared', 'downloads', `update-${stamp(nowMs)}`);
   const byPart = Object.fromEntries(part.info().lastResult.items.map(i => [i.part, i]));
-  ok(byPart.messenger.ok === false && /\.sha256/.test(byPart.messenger.reason), '곁첨부 없음: 메신저는 실패로 기록');
-  ok(msgInstalls.length === before, '곁첨부 없음: 검증하지 못한 메신저 zip 은 설치하지 않는다');
+  ok(byPart.cowork.ok === false && /\.sha256/.test(byPart.cowork.reason), '곁첨부 없음: IRIS Cowork는 실패로 기록');
+  ok(msgInstalls.length === before, '곁첨부 없음: 검증하지 못한 IRIS Cowork zip 은 설치하지 않는다');
   ok(byPart.face.ok === true && fs.existsSync(path.join(dir, 'face', 'package.json')), '곁첨부 없음: 창은 그대로 받아 풀린다');
   const plan = JSON.parse(fs.readFileSync(path.join(dir, 'plan.json'), 'utf8'));
   ok(plan.items.length === 1 && plan.items[0].kind === 'face' && plan.items[0].version === '2.58.0', '곁첨부 없음: 창의 plan.json 은 그대로 만들어진다(예전에는 이 한 건에 전부 막혔다)');
-  ok(r.ok === true && /메신저/.test(r.reason), '곁첨부 없음: 적용은 계속되고 실패 사유는 따로 전해진다');
-  ok(!fs.existsSync(path.join(dir, 'iris-messenger-v0.4.0.zip')), '곁첨부 없음: 걸린 메신저가 받아 둔 zip 만 지운다(창 것은 그대로)');
+  ok(r.ok === true && /IRIS Cowork/.test(r.reason), '곁첨부 없음: 적용은 계속되고 실패 사유는 따로 전해진다');
+  ok(!fs.existsSync(path.join(dir, 'iris-cowork-v0.4.0.zip')), '곁첨부 없음: 걸린 IRIS Cowork가 받아 둔 zip 만 지운다(창 것은 그대로)');
 }
 
-// 10ⓓ 고른 부품만 받기(업데이트 칸, 2026-11-26): only 로 창만 받아 놓으면 메신저는 건드리지 않고, 같은 초에 이어진 다른 받기가 실패해도 앞서 받아 둔 계획 · 폴더는 그대로다.
+// 10ⓓ 고른 부품만 받기(업데이트 칸, 2026-11-26): only 로 창만 받아 놓으면 IRIS Cowork는 건드리지 않고, 같은 초에 이어진 다른 받기가 실패해도 앞서 받아 둔 계획 · 폴더는 그대로다.
 {
   nowMs += 1000; broadcasts.length = 0;
   const before = msgInstalls.length;
   const sel = mkUpdater();
   await sel.check();
-  ok(sel.applyParts(['messenger']).join() === 'messenger' && sel.applyParts(['face']).join() === 'face' && sel.applyParts([]).length === 0 && sel.applyParts().join() === sel.applyParts(null).join(), '고른 부품만: applyParts(only) — 주지 않으면 지금까지와 같음');
+  ok(sel.applyParts(['cowork']).join() === 'cowork' && sel.applyParts(['face']).join() === 'face' && sel.applyParts([]).length === 0 && sel.applyParts().join() === sel.applyParts(null).join(), '고른 부품만: applyParts(only) — 주지 않으면 지금까지와 같음');
   const a = await sel.apply({ only: ['face'] });
   const dirA = sel.info().plan?.dir;
-  ok(a.ok === true && sel.info().plan.items.map(i => i.kind).join() === 'face' && msgInstalls.length === before, '고른 부품만: 창만 받아 놓음(메신저는 설치하지 않음)');
+  ok(a.ok === true && sel.info().plan.items.map(i => i.kind).join() === 'face' && msgInstalls.length === before, '고른 부품만: 창만 받아 놓음(IRIS Cowork는 설치하지 않음)');
   msgNoSha = true; await sel.check();
-  const b = await sel.apply({ only: ['messenger'] });   // 같은 초 · 실패
+  const b = await sel.apply({ only: ['cowork'] });   // 같은 초 · 실패
   msgNoSha = false; await sel.check();
-  ok(b.ok === false && msgInstalls.length === before, '고른 부품만: 메신저만 받기가 실패');
+  ok(b.ok === false && msgInstalls.length === before, '고른 부품만: IRIS Cowork만 받기가 실패');
   ok(sel.info().plan?.dir === dirA && fs.existsSync(path.join(dirA, 'plan.json')) && fs.existsSync(path.join(dirA, 'face', 'package.json')), '고른 부품만: 같은 초의 실패한 받기가 앞서 받아 둔 계획 · 폴더를 지우지 않음');
   const c = await sel.apply({ only: ['nope'] });
   ok(c.ok === false && /고른 부품/.test(c.reason) && sel.info().plan?.dir === dirA, '고른 부품만: 받을 것이 없으면 아무것도 하지 않음(계획 그대로)');
@@ -327,7 +327,7 @@ writeReceipt({ ...receipt, package: { name: 'IRIS', version: '1.3.0' } });
   ok(sel.keepPlanItems([]).length === 0 && sel.info().plan === null, '받아 둔 계획: 고른 것이 없으면 계획을 거둠');
 }
 
-// ---- 11) 정상 적용 ⓐ 창 + 메신저: 받기 → 검증 → 메신저 설치 → face\ 풀기 → plan.json ----
+// ---- 11) 정상 적용 ⓐ 창 + IRIS Cowork: 받기 → 검증 → IRIS Cowork 설치 → face\ 풀기 → plan.json ----
 let planFile = null;
 {
   nowMs += 1000;
@@ -340,18 +340,18 @@ let planFile = null;
   ok(up.info().lastResult.items.every(i => i.ok === true), '적용: lastResult.items 는 부품마다 ok');
   const dir = path.join(root, '_agent', 'shared', 'downloads', `update-${stamp(nowMs)}`);
   ok(fs.existsSync(dir), `적용: 받는 자리 = _agent\\shared\\downloads\\update-<시각> (${path.basename(dir)})`);
-  ok(msgInstalls.length === msgBefore + 1 && msgInstalls[msgBefore] === MSG_ZIP.length, '적용: 메신저는 그 자리에서 기존 설치 함수로(세션 무관)');
+  ok(msgInstalls.length === msgBefore + 1 && msgInstalls[msgBefore] === MSG_ZIP.length, '적용: IRIS Cowork는 그 자리에서 기존 설치 함수로(세션 무관)');
   ok(fs.existsSync(path.join(dir, 'face', 'package.json')) && fs.existsSync(path.join(dir, 'face', 'daemon', 'server.mjs')), '적용: 창 zip 을 face\\ 에 풀었다');
   planFile = path.join(dir, 'plan.json');
   const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
   ok(plan.schema === 1 && plan.root === root && plan.daemonPort === 3459 && plan.daemonPid === process.pid && plan.relaunch === true, 'plan.json: schema·root·daemonPort·daemonPid·relaunch');
   ok(plan.items.length === 1 && plan.items[0].kind === 'face' && plan.items[0].version === '2.58.0' && plan.items[0].dir === path.join(dir, 'face'), 'plan.json: items = { kind, dir, version }');
   ok(plan.items.every(i => fs.existsSync(i.dir)), 'plan.json: items[].dir 은 실제로 푼 폴더');
-  ok(!plan.items.some(i => i.kind === 'messenger'), 'plan.json: 메신저는 적용기에 넘기지 않는다(이미 설치됨)');
+  ok(!plan.items.some(i => i.kind === 'cowork'), 'plan.json: IRIS Cowork는 적용기에 넘기지 않는다(이미 설치됨)');
   const dl = broadcasts.filter(b => b.phase === 'download');
   ok(dl.length >= 2 && dl.every(b => b.type === 'update' && typeof b.received === 'number' && typeof b.total === 'number' && b.index >= 1 && b.count === 2), '적용: 내려받기 진행 방송 {type:update, phase:download, part, received, total}');
   ok(up.info().applying === false && up.info().plan.file === planFile, '적용: 끝나면 applying 을 내리고 plan 을 남긴다(「나중에」 대비)');
-  ok(up.info().lastResult.ok === true && up.info().lastResult.installed[0].kind === 'messenger', '적용: lastResult 에 설치·예정 목록');
+  ok(up.info().lastResult.ok === true && up.info().lastResult.installed[0].kind === 'cowork', '적용: lastResult 에 설치·예정 목록');
 }
 
 // ---- 11ⓑ) 구조판이 있으면 창 대신 구조판만 풀고 적용기에 넘긴다 ----
@@ -418,7 +418,7 @@ let planFile = null;
   ok(info.plan && fs.existsSync(info.plan.file), '나중에: plan 을 남겨 두면 다음 클릭은 내려받기 없이 적용만');
   // 영수증을 최신으로 바꾸면 새 판이 없다
   writeReceipt({ ...receipt, package: { name: 'IRIS', version: '1.3.0' }, installed: { face: { version: '2.58.0' } } });
-  fs.writeFileSync(path.join(modulesDir, 'messenger', 'module.json'), JSON.stringify({ name: 'messenger', version: '0.4.0', contract: 1, grade: 0, entry: 'index.mjs' }), 'utf8');
+  fs.writeFileSync(path.join(modulesDir, 'cowork', 'module.json'), JSON.stringify({ name: 'cowork', version: '0.4.0', contract: 1, grade: 0, entry: 'index.mjs' }), 'utf8');
   const same = mkUpdater(); await same.check();
   ok(same.info().available.length === 0 && same.info().headline === null, '비교: 설치 판이 최신이면 available 0 · 단추는 「지금 확인」');
   ok((await same.apply()).reason === '새 판이 없습니다.', '적용: 새 판이 없으면 아무것도 받지 않는다');
@@ -460,7 +460,7 @@ let planFile = null;
 
 // ---- 16) 1.x → 2.0 은 자동 적용하지 않는다(P02 Task 21) ----
 // 구조판 최신 판이 2.x 인데 이 영혼의 영수증이 1.x(schema<2 또는 영수증 없음)면 구조판은 받지 않고 안내 글 + 홈페이지 링크만.
-// IRIS 창·메신저는 그대로 업데이트된다.
+// IRIS 창·IRIS Cowork는 그대로 업데이트된다.
 {
   const stDir = fs.mkdtempSync(path.join(tmp, 'st-re-'));
   const re = new Updater({
@@ -471,7 +471,7 @@ let planFile = null;
   writeReceipt({ ...receipt, schema: 1, package: { name: 'IRIS', version: '1.4.5' } });
   re.state.latest = {
     face: { version: '2.60.0', url: 'x', asset: 'iris-face-v2.60.0.zip' },
-    messenger: { version: '0.5.0', url: 'x', asset: 'iris-messenger-v0.5.0.zip' },
+    cowork: { version: '0.5.0', url: 'x', asset: 'iris-cowork-v0.5.0.zip' },
     package: { version: '2.0.0', url: 'x', asset: 'IRIS-Setup_v2.0.0_2026-09-20.zip' },
   };
   re.state.lastCheck = new Date(nowMs).toISOString();
@@ -479,12 +479,12 @@ let planFile = null;
   const info = re.info();
   ok(info.available.includes('package'), 'reinstall: 새 판이 있다는 사실은 그대로 보인다');
   ok(!info.applyParts.includes('package'), 'reinstall: 구조판은 받지 않는다');
-  ok(info.applyParts.includes('face') && info.applyParts.includes('messenger'), 'reinstall: IRIS 창·메신저는 그대로 업데이트');
+  ok(info.applyParts.includes('face') && info.applyParts.includes('cowork'), 'reinstall: IRIS 창·IRIS Cowork는 그대로 업데이트');
   ok(info.headline?.part === 'face', 'reinstall: 단추의 대표 판은 창(구조판을 올리지 않는다)');
   ok(info.reinstall?.note === REINSTALL_NOTE && info.reinstall.url === REINSTALL_URL && info.reinstall.version === '2.0.0', 'reinstall: 화면에 줄 안내 문구·홈페이지 링크·새 판');
   // 구조판만 새 판인 경우 → apply 는 받지 않고 안내를 돌려준다
   const only = new Updater({ root, faceRoot: faceHome, stateDir: fs.mkdtempSync(path.join(tmp, 'st-re2-')), modulesDir, keys: KEYS, now: () => nowMs, log: () => {}, broadcast: () => {}, fetchImpl: fakeFetch });
-  only.state.latest = { face: null, messenger: null, package: { version: '2.0.0', url: 'x', asset: 'IRIS-Setup_v2.0.0_2026-09-20.zip' } };
+  only.state.latest = { face: null, cowork: null, package: { version: '2.0.0', url: 'x', asset: 'IRIS-Setup_v2.0.0_2026-09-20.zip' } };
   only.state.lastCheck = new Date(nowMs).toISOString();
   const r = await only.apply();
   ok(r.ok === false && r.reason === REINSTALL_NOTE && r.reinstall?.url === REINSTALL_URL, 'reinstall: apply 는 받지 않고 "새로 설치" 안내를 돌려준다');

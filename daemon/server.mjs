@@ -30,7 +30,7 @@ import { Voice } from './voice.mjs';
 import { activeAgentsMap, sleepingAgents, agentStatus, wake, SleepWatcher, KNOWN_AGENTS } from './wake.mjs';
 import { ModuleHost, NAME_RE } from './modules.mjs';
 import { inspectZip, installZip, removeModule } from './modinstall.mjs';
-import { loadCatalog, mergeCatalog, fetchReleaseZip } from './catalog.mjs';
+import { loadCatalog, mergeCatalog, fetchReleaseZip, renamedMap } from './catalog.mjs';
 import { Updater } from './update.mjs';
 import { appInfo as feedbackInfo, sendFeedback, FALLBACK_URL as FEEDBACK_FALLBACK } from './feedback.mjs';
 import { Checkin, checkinDir } from './checkin.mjs'; // 하루 한 번 새 판 · 공지 확인(보내는 것 = 무작위 설치 번호 + 판 번호뿐)
@@ -180,6 +180,7 @@ setInterval(() => { try { if (models.refresh()) broadcast(agentsMsg()); } catch 
 const MODULES_DIR = process.env.IRIS_FACE_MODULES || path.join(ROOT, 'modules');
 const mods = new ModuleHost({
   dir: MODULES_DIR, faceVersion: VERSION, log,
+  renamed: renamedMap(), // 이름이 바뀐 모듈의 옛 폴더(카탈로그 `formerly`) — 새 폴더가 있으면 상태를 한 번 옮겨 오고 옛 폴더는 목록에서 뺀다
   onChange: () => broadcast({ type: 'modules', list: uiModules() }),
   onNotify: (n) => { log(`module notify ${n.module}: ${n.title}`); broadcast({ type: 'module-notify', ...n }); },
   theme: () => ({ id: settings.get()?.theme || 'indigo', mode: 'dark' }),
@@ -211,12 +212,12 @@ const auth = new AuthWatch({ log: (m) => log(m), broadcast: (o) => broadcast(o),
 const doctor = new DoctorGate({ log: (m) => log(m), keys: auth.available ? { issue: (o) => auth.issue(o), cancel: () => auth.cancelIssue() } : null });
 const features = () => ({ doctor: doctor.public(), auth: auth.available, memory: memory.features(), dashboard: DASH_AVAILABLE, dashPort: dashPort(), voice: voice.status().available, python: !!voice.py, modules: uiModules(), update: { mode: updater.mode, enabled: updater.enabled } });
 
-// ---- 업데이트(설계 2·3·4절, v2.58): 하루 1회 릴리스 확인 → 사용자가 누르면 받기·검증 → 메신저는 이 자리, IRIS 창·구조판은 적용기에 넘김. ----
+// ---- 업데이트(설계 2·3·4절, v2.58): 하루 1회 릴리스 확인 → 사용자가 누르면 받기·검증 → IRIS Cowork는 이 자리, IRIS 창·구조판은 적용기에 넘김. ----
 // 데몬은 자기 파일을 바꾸지 않는다. 화면에 줄 진행은 웹소켓 {type:'update', …} 방송.
 const updater = new Updater({
   stateDir: STATE, modulesDir: MODULES_DIR, faceRoot: ROOT, daemonPort: PORT,
   log: (m) => log(m), broadcast: (o) => broadcast(o),
-  installMessenger: (buf) => installFromBuffer(buf, { allow: false, via: 'update' }),
+  installCowork: (buf) => installFromBuffer(buf, { allow: false, via: 'update' }),
 });
 // ---- 하루 한 번 새 판 · 공지 확인(checkin.mjs): 켜지고 5분 뒤 한 번 + 24시간마다, 같은 서울 날짜에는 한 번만. 보내는 것 = 무작위 설치 번호 · 창의 판 · 설치 패키지의 판뿐. ----
 // 스위치는 위 「하루 한 번 새 판 · 공지 확인」 하나다(IRIS_FACE_UPDATE_CHECK=0 도 꺼짐으로 본다). 보내지 않는 데몬: 개발 폴더에서 도는 창 · 허브 주소(IRIS_FACE_HUB_URL)를

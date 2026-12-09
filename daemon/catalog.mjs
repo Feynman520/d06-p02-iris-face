@@ -33,11 +33,18 @@ export function loadCatalog(file = CATALOG_FILE) {
       recommended: c.recommended === true,
       release: { api: String(c.release.api), asset },
       fallback: cleanFallback(c.fallback, asset),
+      formerly: (Array.isArray(c.formerly) ? c.formerly : []).map(String).filter(n => NAME_RE.test(n) && n !== String(c.name)),
     };
   });
 }
 
-// v2.106(2026-11-13): 메신저가 설치 패키지에서 빠져 "설정에서 설치"가 유일한 입구가 됐다. GitHub 에 최신 판을 묻는 길(api.github.com)이
+/** 카탈로그 → { 옛 이름: 새 이름 }. 이름이 바뀐 모듈의 옛 폴더를 ModuleHost 가 알아보게 한다(2026-12-09, 항목의 `formerly`). */
+export function renamedMap(catalog = loadCatalog()) {
+  const out = {}; for (const c of catalog) for (const old of c.formerly || []) if (!(old in out)) out[old] = c.name;
+  return out;
+}
+
+// v2.106(2026-11-13): IRIS Cowork가 설치 패키지에서 빠져 "설정에서 설치"가 유일한 입구가 됐다. GitHub 에 최신 판을 묻는 길(api.github.com)이
 // 막힌 망에서도 설치되도록, 그 물음이 실패했을 때만 쓰는 마지막 확인 판을 카탈로그에 적어 둔다 — 미러(<MIRROR_BASE>/<asset>)에서 받고,
 // 서명 검사는 어느 길로 받았든 같은 설치 길(modinstall.installZip)이 한다. 모양이 조금이라도 어긋나면 없는 것으로 본다(null).
 const FALLBACK_ASSET_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.zip$/;

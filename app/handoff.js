@@ -2,7 +2,7 @@
 /* 인수 안내 카드(설치 패키지 v2, P02 Task 21) — 데몬 daemon/handoff.mjs 가 정한 카드를 그대로 그린다.
    - 카드는 두 가지뿐이다:
        setup-status     세팅이 덜 끝났거나 로그인이 남음 → 「설치 이어하기」 + 「나중에」
-       messenger-prompt 메신저 로그인 안내(딱 한 번, 데몬이 handoff.json 의 messenger.prompted 로 기억) → 「나중에」
+       cowork-prompt IRIS Cowork 로그인 안내(딱 한 번, 데몬이 handoff.json 의 cowork.prompted 로 기억) → 「나중에」
    - 글은 데몬이 만든 한 문장씩을 그대로 쓴다(화면이 문장을 지어내지 않는다).
    - 모양은 확인 카드(app/approval.js)의 `.ap-*` 부품을 그대로 재사용하고, 자리만 무대 위 떠 있는 카드(#handoff)로 둔다.
    사용: Handoff.init({ onOpenModule }) · Handoff.apply(info) · Handoff.isOpen() · Handoff.close() */
@@ -11,7 +11,7 @@ window.Handoff = (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const KIND = {
     'setup-status': { icon: '!', name: '설치' },
-    'messenger-prompt': { icon: '✉', name: '메신저' },
+    'cowork-prompt': { icon: '✉', name: 'IRIS Cowork' },
   }; // v2.90: 'relay-wait'(첫 인사 전 중계기 기다리기) 삭제 — 자동 첫 인사 자체를 없애고 튜토리얼로 바꿈
   let opts = { onOpenModule: () => {} };
   let shown = null;   // 지금 그려진 카드(같은 카드면 다시 그리지 않는다)
@@ -43,7 +43,7 @@ window.Handoff = (() => {
       <div class="ap-actions">${acts}</div>`;
     for (const b of box.querySelectorAll('.ap-act')) b.onclick = () => act(b.dataset.act, c);
     box.hidden = false;
-    // 첫 화면은 홈 그대로(2026-09-19 사용자 결정: 메신저 서랍이 먼저 뜨지 않게). 서랍은 카드의 「메신저 열기」를 눌렀을 때만 연다.
+    // 첫 화면은 홈 그대로(2026-09-19 사용자 결정: IRIS Cowork 서랍이 먼저 뜨지 않게). 서랍은 카드의 「IRIS Cowork 열기」를 눌렀을 때만 연다.
   }
 
   async function act(what, card) {

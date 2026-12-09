@@ -118,6 +118,36 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-face-modules-'));
   const h5 = new ModuleHost({ dir: path.join(tmp, 'mods5'), faceVersion: FACE, log: (m) => skipLogs.push(m) }); h5.scan(); h5.scan();
   ok(h5.list().map(m => m.name).join(',') === 'messenger', 'scan: 이름 규칙 밖 폴더(messenger.prev·.prev-2)는 목록에 없다 — 모듈은 하나');
   ok(skipLogs.filter(l => /module skip "messenger\.prev"/.test(l)).length === 1 && skipLogs.filter(l => /module skip "messenger\.prev-2"/.test(l)).length === 1, 'scan: 건너뛴 폴더는 폴더마다 로그 1회(두 번 scan 해도)');
+  // 2026-12-09 이름 바꿈(옛 모듈 `messenger` → `cowork`): 새 폴더가 있으면 옛 폴더는 목록에서 빼고, 옛 상태(로그인 · 열쇠)를 한 번만 옮겨 온다. 옛 폴더는 지우지 않는다.
+  const mk = (base, name, modName) => { fs.mkdirSync(path.join(base, name), { recursive: true }); fs.writeFileSync(path.join(base, name, 'module.json'), JSON.stringify({ name: modName, contract: 1, grade: 0, version: '0.4.3', entry: 'index.mjs' })); fs.writeFileSync(path.join(base, name, 'index.mjs'), ''); };
+  const REN = { messenger: 'cowork' };
+  const m6 = path.join(tmp, 'mods6'); mk(m6, 'messenger', 'messenger'); mk(m6, 'cowork', 'cowork');
+  fs.mkdirSync(path.join(m6, 'messenger', 'state', 'accounts'), { recursive: true });
+  fs.writeFileSync(path.join(m6, 'messenger', 'state', 'auth.bin'), 'old-login'); fs.writeFileSync(path.join(m6, 'messenger', 'state', 'accounts', 'a.json'), '{"k":1}');
+  const logs6 = []; const h6 = new ModuleHost({ dir: m6, faceVersion: FACE, renamed: REN, log: (m) => logs6.push(m) }); h6.scan();
+  ok(h6.list().map(m => m.name).join(',') === 'cowork', '옛 이름: cowork 폴더가 있으면 옛 messenger 폴더는 목록에 없다');
+  ok(fs.readFileSync(path.join(m6, 'cowork', 'state', 'auth.bin'), 'utf8') === 'old-login' && fs.existsSync(path.join(m6, 'cowork', 'state', 'accounts', 'a.json')), '옛 이름: 옛 상태(로그인 · 열쇠)를 새 폴더로 옮겨 온다');
+  ok(fs.readFileSync(path.join(m6, 'messenger', 'state', 'auth.bin'), 'utf8') === 'old-login' && fs.existsSync(path.join(m6, 'messenger', 'module.json')), '옛 이름: 옛 폴더는 지우지 않고 그대로 둔다');
+  fs.writeFileSync(path.join(m6, 'cowork', 'state', 'auth.bin'), 'new-login'); fs.writeFileSync(path.join(m6, 'messenger', 'state', 'auth.bin'), 'old-again'); h6.scan();
+  ok(fs.readFileSync(path.join(m6, 'cowork', 'state', 'auth.bin'), 'utf8') === 'new-login', '옛 이름: 한 번 옮긴 뒤에는 다시 덮지 않는다');
+  ok(logs6.filter(l => /adopted state from "messenger"/.test(l)).length === 1 && logs6.filter(l => /module skip "messenger"/.test(l)).length === 1, '옛 이름: 옮김 · 건너뜀 로그는 한 번씩');
+  const m7 = path.join(tmp, 'mods7'); mk(m7, 'messenger', 'messenger'); mk(m7, 'cowork', 'cowork');
+  fs.mkdirSync(path.join(m7, 'cowork', 'state', 'accounts'), { recursive: true }); fs.writeFileSync(path.join(m7, 'cowork', 'state', 'accounts', 'mine.json'), '{}');
+  fs.mkdirSync(path.join(m7, 'messenger', 'state', 'accounts'), { recursive: true }); fs.writeFileSync(path.join(m7, 'messenger', 'state', 'auth.bin'), 'old-login');
+  const h7 = new ModuleHost({ dir: m7, faceVersion: FACE, renamed: REN, log: () => {} }); h7.scan();
+  ok(!fs.existsSync(path.join(m7, 'cowork', 'state', 'auth.bin')), '옛 이름: 새 폴더에 이미 계정이 있으면 옛 상태를 가져오지 않는다');
+  const m8 = path.join(tmp, 'mods8'); mk(m8, 'messenger', 'messenger');
+  const h8 = new ModuleHost({ dir: m8, faceVersion: FACE, renamed: REN, log: () => {} }); h8.scan();
+  ok(h8.list().map(m => m.name).join(',') === 'messenger', '옛 이름: cowork 폴더가 없으면 옛 모듈은 예전처럼 그대로 뜬다(무회귀)');
+  const m9 = path.join(tmp, 'mods9'); mk(m9, 'messenger', 'messenger'); mk(m9, 'cowork', 'cowork');
+  fs.mkdirSync(path.join(m9, 'messenger', 'state'), { recursive: true }); fs.writeFileSync(path.join(m9, 'messenger', 'state', 'auth.bin'), 'old-login');
+  const h9 = new ModuleHost({ dir: m9, faceVersion: FACE, log: () => {} }); h9.scan();
+  ok(h9.list().map(m => m.name).join(',') === 'cowork,messenger' && !fs.existsSync(path.join(m9, 'cowork', 'state')), '옛 이름: 표(renamed)를 주지 않으면 본체는 아무것도 옮기거나 숨기지 않는다(본체는 모듈 이름을 모른다)');
+  const { renamedMap, loadCatalog: lc9 } = await import('../daemon/catalog.mjs');
+  ok(renamedMap().messenger === 'cowork', '옛 이름: 카탈로그 formerly → { messenger: cowork }');
+  const c9 = path.join(tmp, 'ren-catalog.json');
+  fs.writeFileSync(c9, JSON.stringify({ modules: [{ name: 'newmod', formerly: ['oldmod', 'Bad Name', 'newmod', 7], release: { api: 'https://api.github.com/repos/a/b/releases/latest' } }, { name: 'plain', release: { api: 'https://api.github.com/repos/a/c/releases/latest' } }] }));
+  ok(JSON.stringify(renamedMap(lc9(c9))) === '{"oldmod":"newmod"}', '옛 이름: formerly 는 이름 규칙에 맞는 것만 · 자기 이름 제외 · 없으면 빈 표');
 }
 
 // ---- 4) 프로세스·계약 v1 ----
@@ -314,12 +344,12 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   ok(await rejects({ release: { api: 'https://api.github.com/repos/a/gone/releases/latest', asset: '\\.zip$' } }, /HTTP 404/), 'catalog fetch: 릴리스 조회 실패 → HTTP 상태 포함 오류');
   ok(await rejects({ release: { api: 'http://api.github.com/repos/a/b/releases/latest', asset: '\\.zip$' } }, /address not allowed/), 'catalog fetch: http 주소 → 거부');
 
-  // v2.106(2026-11-13): 메신저가 설치 패키지에서 빠져 "설정에서 설치"가 유일한 입구 — 추천 표시 + 최신 판을 못 물을 때의 미러 길.
+  // v2.106(2026-11-13): IRIS Cowork가 설치 패키지에서 빠져 "설정에서 설치"가 유일한 입구 — 추천 표시 + 최신 판을 못 물을 때의 미러 길.
   const { mirrorUrl } = await import('../daemon/catalog.mjs');
-  const msg = real.find(c => c.name === 'messenger');
-  ok(msg?.recommended === true, 'catalog 추천: 메신저 항목은 recommended');
-  ok(!!msg?.fallback && new RegExp(msg.release.asset).test(msg.fallback.asset) && msg.fallback.asset === `iris-messenger-v${msg.fallback.version}.zip`, 'catalog fallback: 메신저의 마지막 확인 판 = 릴리스 첨부 이름 규칙 그대로');
-  ok(mergeCatalog(real, []).find(r => r.name === 'messenger')?.recommended === true && mergeCatalog(filtered, [])[0].recommended === false, 'catalog 추천: 화면용 목록에 recommended 가 실린다(표시 없는 항목은 false)');
+  const msg = real.find(c => c.name === 'cowork');
+  ok(msg?.recommended === true, 'catalog 추천: IRIS Cowork 항목은 recommended');
+  ok(!!msg?.fallback && new RegExp(msg.release.asset).test(msg.fallback.asset) && msg.fallback.asset === `iris-cowork-v${msg.fallback.version}.zip`, 'catalog fallback: IRIS Cowork의 마지막 확인 판 = 릴리스 첨부 이름 규칙 그대로');
+  ok(mergeCatalog(real, []).find(r => r.name === 'cowork')?.recommended === true && mergeCatalog(filtered, [])[0].recommended === false, 'catalog 추천: 화면용 목록에 recommended 가 실린다(표시 없는 항목은 false)');
   const fbFile = path.join(tmp, 'fb-catalog.json');
   const fbBase = { release: { api: 'https://api.github.com/repos/a/b/releases/latest', asset: '^okmod-v.*\\.zip$' } };
   fs.writeFileSync(fbFile, JSON.stringify({ version: 1, modules: [

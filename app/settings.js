@@ -311,7 +311,7 @@ window.Settings = (() => {
   // 부품 행은 스위치 없는 .st-opt(제목 + 한 줄 설명 | 오른쪽 값), 새 판이 있는 행의 오른쪽 값만 청보라.
   const UPD_PART = {
     face: ['IRIS 창', '세션을 지휘하는 창과 데몬'],
-    messenger: ['메신저', '확장 모듈 — 설치돼 있을 때만'],
+    cowork: ['IRIS Cowork', '확장 모듈 — 설치돼 있을 때만'],
     package: ['패키지', '동봉 런타임·도구를 담은 구조판'],
   };
   let upd = null, updBusy = false;

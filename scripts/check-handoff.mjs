@@ -1,7 +1,7 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 // 인수 문서(설치 패키지 v2, daemon/handoff.mjs) 무접촉 검사 — 임시 폴더에 가짜 영혼(handoff.json + 영수증)을 만들어
 //   ① resolveState 4상태 + 영수증 어긋남 → setup-incomplete
-//   ② markMessengerPrompted 가 그 한 필드만 바꾸는지
+//   ② markCoworkPrompted 가 그 한 필드만 바꾸는지
 //   ③ resumeTarget 의 경로 규칙(영혼 밖·절대경로·이상한 인자 거부)
 //   ④ HandoffFlow 첫 실행(가짜 SessionManager — 진짜 CLI·pty 접촉 0)
 //   ⑤ 옛 보조 코드 가드: 1.x 영혼(handoff 없음)에서는 열려 있고 v2 영혼에서는 닫혀 있는지
@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   HANDOFF_SCHEMA, SETUP_STAGES, handoffFile, receiptFile, handoffExists, readHandoff,
-  receiptSetupOk, receiptLoginOk, handoffLoginOk, resolveState, markMessengerPrompted, resumeTarget, HandoffFlow,
+  receiptSetupOk, receiptLoginOk, handoffLoginOk, resolveState, markCoworkPrompted, resumeTarget, HandoffFlow,
   CONTRACT_INSTALLER_PATH, relayReady,
 } from '../daemon/handoff.mjs';
 import http from 'node:http';
@@ -35,7 +35,7 @@ const handoffDoc = (over = {}) => ({
   pendingCapabilities: [{ capability: '문서 자동화(한글)', reason: '한컴오피스가 설치되어 있지 않습니다', howToEnable: '한컴오피스를 설치하면 자동으로 켜집니다' }],
   checks: { pass: 8, pending: 1, fail: 0 }, reportPath: '_agent/setup/설치보고-2026-09-15.md', diagnosticsPath: '_agent/setup/diagnostics.json',
   firstMessage: '세팅이 끝났다. handoff.json을 읽고 세 줄로 인사해 줘.',
-  messenger: { installed: true, prompted: false },
+  cowork: { installed: true, prompted: false },
   resume: { installerPath: '_agent/setup/installer/IRIS-설치.cmd', args: ['--resume'] },
   ...over,
 });
@@ -115,18 +115,18 @@ ok(receiptSetupOk(receiptDoc()) === true && receiptSetupOk(null) === false, 'rec
 ok(receiptLoginOk(receiptDoc()) === true && receiptLoginOk({ online: {} }) === false, 'receiptLoginOk: logins 없으면 false');
 ok(handoffLoginOk({ login: { claude: 'failed' } }) === false && handoffLoginOk({}) === true, 'handoffLoginOk: failed=false · 표 없음=true');
 
-// ---------- 3) markMessengerPrompted — 그 한 필드만 ----------
+// ---------- 3) markCoworkPrompted — 그 한 필드만 ----------
 {
   const r = makeSoul('PROMPT');
   const before = JSON.parse(fs.readFileSync(handoffFile(r), 'utf8'));
-  const w = markMessengerPrompted(r);
+  const w = markCoworkPrompted(r);
   const after = JSON.parse(fs.readFileSync(handoffFile(r), 'utf8'));
-  ok(w.ok && w.changed && after.messenger.prompted === true, 'markMessengerPrompted: prompted=true 로 갱신');
-  ok(after.messenger.installed === true, 'markMessengerPrompted: 형제 필드(installed) 그대로');
-  const strip = (o) => { const c = JSON.parse(JSON.stringify(o)); delete c.messenger; return JSON.stringify(c); };
-  ok(strip(before) === strip(after), 'markMessengerPrompted: messenger 밖의 어떤 필드도 바뀌지 않음');
+  ok(w.ok && w.changed && after.cowork.prompted === true, 'markCoworkPrompted: prompted=true 로 갱신');
+  ok(after.cowork.installed === true, 'markCoworkPrompted: 형제 필드(installed) 그대로');
+  const strip = (o) => { const c = JSON.parse(JSON.stringify(o)); delete c.cowork; return JSON.stringify(c); };
+  ok(strip(before) === strip(after), 'markCoworkPrompted: cowork 밖의 어떤 필드도 바뀌지 않음');
   ok(JSON.stringify(Object.keys(before)) === JSON.stringify(Object.keys(after)), '키 차례도 그대로(필드가 사라지거나 늘지 않음)');
-  const again = markMessengerPrompted(r);
+  const again = markCoworkPrompted(r);
   ok(again.ok && again.changed === false, '이미 true 면 다시 쓰지 않는다');
   ok(!fs.existsSync(`${handoffFile(r)}.tmp`), '원자 쓰기 임시 파일이 남지 않는다');
 }
@@ -198,22 +198,22 @@ function fakeSm(list = []) {
 }
 const flowOf = (root, sm, over = {}) => new HandoffFlow({ root, stateDir: path.join(root, '_state'), sm, log: () => {}, broadcast: () => {}, spawnImpl: () => ({ pid: 4242, unref() {} }), ...over });
 {
-  // v2.90(2026-10-19 사용자 결정): ready 여도 세션을 자동으로 열지 않는다 — 화면이 튜토리얼을 띄우고, 끝나면 메신저 안내
+  // v2.90(2026-10-19 사용자 결정): ready 여도 세션을 자동으로 열지 않는다 — 화면이 튜토리얼을 띄우고, 끝나면 IRIS Cowork 안내
   const r = makeSoul('FLOW-READY');
   const sm = fakeSm();
   const f = flowOf(r, sm);
   const out = f.runOnce();
   ok(out.state === 'ready' && out.action === 'tutorial' && sm.calls.length === 0, 'ready: 세션을 만들지도 보내지도 않고 튜토리얼');
-  ok(f.card === null && f.info().tutorial.due === true, 'ready: 튜토리얼 동안 메신저 안내는 미룬다');
+  ok(f.card === null && f.info().tutorial.due === true, 'ready: 튜토리얼 동안 IRIS Cowork 안내는 미룬다');
   f.finishTutorial({ skipped: false });
-  ok(f.card?.kind === 'messenger-prompt' && f.card.openModule === 'messenger', '튜토리얼이 끝나면 메신저 안내 카드 1회');
-  ok(JSON.parse(fs.readFileSync(handoffFile(r), 'utf8')).messenger.prompted === true, '표시하자마자 prompted=true 기록');
-  ok(f.card.later === true && f.card.resume === false, '메신저 카드에는 「나중에」만');
-  ok(!/TeamClaude/i.test([f.card.title, ...f.card.lines].join(' ')), '메신저 안내 카드 글에도 "TeamClaude" 0회');
-  // 두 번째 데몬 시작 — 튜토리얼·메신저 안내를 되풀이하지 않는다
+  ok(f.card?.kind === 'cowork-prompt' && f.card.openModule === 'cowork', '튜토리얼이 끝나면 IRIS Cowork 안내 카드 1회');
+  ok(JSON.parse(fs.readFileSync(handoffFile(r), 'utf8')).cowork.prompted === true, '표시하자마자 prompted=true 기록');
+  ok(f.card.later === true && f.card.resume === false, 'IRIS Cowork 카드에는 「나중에」만');
+  ok(!/TeamClaude/i.test([f.card.title, ...f.card.lines].join(' ')), 'IRIS Cowork 안내 카드 글에도 "TeamClaude" 0회');
+  // 두 번째 데몬 시작 — 튜토리얼·IRIS Cowork 안내를 되풀이하지 않는다
   const sm2 = fakeSm(); const f2 = flowOf(r, sm2);
   const out2 = f2.runOnce();
-  ok(out2.action !== 'tutorial' && f2.card === null && sm2.calls.length === 0, '다시 시작해도 튜토리얼·메신저 안내를 되풀이하지 않는다');
+  ok(out2.action !== 'tutorial' && f2.card === null && sm2.calls.length === 0, '다시 시작해도 튜토리얼·IRIS Cowork 안내를 되풀이하지 않는다');
 }
 {
   // 살아 있는 세션이 있어도(같은 폴더) 창은 아무것도 보내지 않는다 — firstMessage 는 이제 쓰지 않음

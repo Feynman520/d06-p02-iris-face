@@ -3,7 +3,7 @@
 //   설정의 「대화로 업데이트」가 연 대화의 에이전트가 `iris-update` 명령으로 창에 말한다.
 //   · 책임 경계(조각 ⓪): 에이전트 = 상태를 읽고 설명하고 준비한다 / 검증 · 설치 = 정해진 프로그램(update.mjs · 적용기) / 「지금 적용」 = 사람이 화면에서 누른다.
 //     그래서 명령에 "적용"이 없다 — 대화가 자기 숙주(이 데몬)를 끄지 않는다. 할 수 있는 것: status · check · download · offer(확인 카드를 띄움).
-//     download = 화면의 머리 단추가 하는 내려받기와 **같은 일**(updater.apply): 받고 서명을 검증한다. 메신저처럼 창을 끄지 않고 바뀌는 부품은 이때 바로 바뀌고(대화는 끊기지 않는다),
+//     download = 화면의 머리 단추가 하는 내려받기와 **같은 일**(updater.apply): 받고 서명을 검증한다. IRIS Cowork처럼 창을 끄지 않고 바뀌는 부품은 이때 바로 바뀌고(대화는 끊기지 않는다),
 //     IRIS 창 · 설치 패키지는 받아 두기만 한다 — 그것의 적용이 사람이 누르는 일이다. 그래서 download 는 사용자가 "업데이트하자"고 한 뒤에만 부르게 요청문이 정한다.
 //   · IRIS 가 띄운 세션에만 환경 변수(주소 · 세션 번호 · 그 세션만의 열쇠)를 준다. 열쇠의 비밀은 이 데몬의 메모리에만 있다(데몬이 다시 켜지면 옛 세션의 열쇠는 듣지 않는다).
 //   · 업데이트 기록장(state\update-history.jsonl, 덧붙이기만): 확인 · 내려받기 · 인계 · 결과 · 대화가 부른 명령. 열쇠 · 경로 원문 · 릴리스 노트 전문은 싣지 않는다.
@@ -21,7 +21,7 @@ export const CALL_LIMIT = 40, CALL_WINDOW_MS = 10 * 60_000; // 한 세션이 10�
 export const BAD_KEY_LIMIT = 30;
 export const HISTORY_KEEP = 400;                            // 기록장이 이 줄 수의 두 배를 넘으면 앞쪽을 덜어 낸다(가장 새 것 400줄은 늘 남는다)
 const KINDS = ['checked', 'download', 'handoff', 'result', 'offer', 'cli'];
-const PART_KO = { face: 'IRIS 창', messenger: '메신저', package: '설치 패키지' };
+const PART_KO = { face: 'IRIS 창', cowork: 'IRIS Cowork', package: '설치 패키지' };
 const WORD = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,59}$/;
 const cut = (s, n) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').slice(0, n);
 export const BIG_FILE = 16 * 1024 * 1024;   // 이보다 큰 파일은 지문을 내지 않는다("확인하지 않음")
@@ -144,7 +144,7 @@ export class UpdateChat {
   // ---- 상태 한 장(대화가 읽는 글) ----
   brief() {
     const u = this.updater.info(); const L = [];
-    const ver = (o) => ['face', 'messenger', 'package'].filter((p) => o?.[p]).map((p) => `${PART_KO[p]} ${typeof o[p] === 'object' ? o[p].version : o[p]}`).join(' · ') || '알 수 없음';
+    const ver = (o) => ['face', 'cowork', 'package'].filter((p) => o?.[p]).map((p) => `${PART_KO[p]} ${typeof o[p] === 'object' ? o[p].version : o[p]}`).join(' · ') || '알 수 없음';
     L.push('IRIS 업데이트 상태');
     L.push(`- 방식: ${u.mode === 'package' ? '설치본(적용할 수 있음)' : '개발 폴더(이 PC 에서는 확인만 됨 — 내려받기 · 적용은 하지 않고 git pull 로 갱신)'}`);
     L.push(`- 지금 판: ${ver(u.installed)}`);
@@ -207,12 +207,12 @@ export class UpdateChat {
   }
   #features(list) { return (Array.isArray(list) ? list : []).filter((f) => f && typeof f.key === 'string' && /^[a-z][A-Za-z0-9]{1,39}$/.test(f.key)).slice(0, 20).map((f) => ({ key: f.key, title: cut(f.title, 30) || f.key, sub: cut(f.sub, 60), on: f.default !== false })); }
 
-  /** 새 판을 받아 놓는다(서명 검증까지 · 설치 아님). 메신저는 받지 않는다 — 메신저는 받는 즉시 바뀌는 부품이라 사용자가 고른 뒤에만 받는다. */
+  /** 새 판을 받아 놓는다(서명 검증까지 · 설치 아님). IRIS Cowork는 받지 않는다 — IRIS Cowork는 받는 즉시 바뀌는 부품이라 사용자가 고른 뒤에만 받는다. */
   async stage() {
     const u = this.updater;
     if (u.mode !== 'package') return { ok: false, why: 'dev' };
     if (this.downloading || u.info().applying || this.choosing) return { ok: false, why: 'busy' }; // 고른 것을 받는 중(보관 중)에는 받아 둔 계획을 바꾸지 않는다
-    const want =(u.info().applyParts || []).filter((p) => p !== 'messenger');
+    const want =(u.info().applyParts || []).filter((p) => p !== 'cowork');
     const have = new Set((u.info().plan?.items || []).map((i) => `${i.kind}@${i.version}`));
     if (want.length && want.every((p) => have.has(`${p}@${u.info().latest?.[p]?.version}`))) return { ok: true, already: true };
     if (!want.length) return { ok: true, nothing: true };
@@ -264,7 +264,7 @@ export class UpdateChat {
 
   /**
    * 사용자가 체크한 것을 받는다. body = { parts: ['face', …], features: { key: bool }, files: { 'app/x.js': 'keep' | 'replace' } }
-   * 하는 일: (메신저를 골랐으면) 메신저를 바꾼다 → 고른 부품의 새 판이 받아져 있는지 보고(종류와 판 번호 둘 다) 아니면 지금 받는다
+   * 하는 일: (IRIS Cowork를 골랐으면) IRIS Cowork를 바꾼다 → 고른 부품의 새 판이 받아져 있는지 보고(종류와 판 번호 둘 다) 아니면 지금 받는다
    *          → 새 기능의 선택과 파일 선택을 그 계획에 묶어 적어 둔다 → 고친 파일을 보관한다.
    * 설치(창이 닫히는 일)는 여기서 하지 않는다 — 화면이 확인 카드를 띄우고 사용자가 「지금 적용」을 누른다.
    * → { ok, needsApply, kept, swapped, backup, features } | { ok:false, why, reason? }
@@ -287,14 +287,14 @@ export class UpdateChat {
         this.noteDownload({ ...r, info: u.info() }, 'panel');
         return r;
       };
-      // 1) 메신저: 받는 즉시 바뀌는 부품 — 고른 지금 받는다
-      if (parts.includes('messenger')) {
-        const r = await download(['messenger']);
-        if (r?.ok) out.swapped.push('messenger'); else out.failed = [{ part: 'messenger', reason: scrub(r?.reason || '', 160) }];
+      // 1) IRIS Cowork: 받는 즉시 바뀌는 부품 — 고른 지금 받는다
+      if (parts.includes('cowork')) {
+        const r = await download(['cowork']);
+        if (r?.ok) out.swapped.push('cowork'); else out.failed = [{ part: 'cowork', reason: scrub(r?.reason || '', 160) }];
       }
       // 2) 창이 닫히는 부품: 받아 둔 것이 "고른 부품의 지금 새 판"인지 본다(종류만이 아니라 판 번호까지).
       //    아니면(설치 패키지를 빼고 IRIS 창만 골랐거나, 받아 둔 뒤 더 새 판이 나왔으면) 고른 것을 지금 받는다 — 받고 서명을 검증할 뿐 설치는 아니다.
-      const heavy = parts.filter((p) => p !== 'messenger');
+      const heavy = parts.filter((p) => p !== 'cowork');
       if (heavy.length) {
         const staged = () => { const i = u.info(); return heavy.every((p) => (i.plan?.items || []).some((x) => x.kind === p && String(x.version) === String(i.latest?.[p]?.version))); };
         if (!staged()) {
@@ -305,7 +305,7 @@ export class UpdateChat {
         out.kept = u.keepPlanItems(heavy);   // 고르지 않은 부품은 이번 계획에서 뺀다
         out.needsApply = out.kept.length > 0;
       }
-      if (!out.needsApply) { this.note('cli', { what: 'choose', via: 'panel', ok: true, parts: out.swapped.map((p) => ({ part: p })) }); return out; } // 메신저만: 받아 둔 다른 계획 · 앞서 고른 것은 건드리지 않는다
+      if (!out.needsApply) { this.note('cli', { what: 'choose', via: 'panel', ok: true, parts: out.swapped.map((p) => ({ part: p })) }); return out; } // IRIS Cowork만: 받아 둔 다른 계획 · 앞서 고른 것은 건드리지 않는다
       // 3) 새 기능의 선택: 새 판이 알려 준 스위치만 · 참/거짓만. 적용 직전에 설정에 적는다(featurePatch)
       const allowed = new Set(rv.features.items.map((f) => f.key));
       for (const [k, v] of Object.entries(body.features && typeof body.features === 'object' ? body.features : {})) if (allowed.has(k) && typeof v === 'boolean') out.features[k] = v;

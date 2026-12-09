@@ -2,7 +2,7 @@
 // handoff.mjs — 설치 패키지 v2 의 인수 문서(`<root>\_agent\setup\handoff.json`)를 읽고 첫 실행을 가른다(P02 Task 21, 설계-v2 8절).
 //
 // 계약(정본 = P02 `docs\인수문서-handoff-v2.md`): 설치기가 쓰고 창이 읽는다. **창은 세팅을 절대 하지 않는다** —
-//   이 파일과 영수증(`package-receipt.json`)만 읽고, `messenger.prompted` 한 필드만 되돌려 쓴다.
+//   이 파일과 영수증(`package-receipt.json`)만 읽고, `cowork.prompted` 한 필드만 되돌려 쓴다.
 //
 // 상태 4가지(resolveState):
 //   ready            인수 문서가 ready 이고 영수증 9단계·로그인이 전부 끝남 → 주도 에이전트에 firstMessage 를 그대로 보낸다
@@ -92,15 +92,15 @@ export function resolveState(root) {
 }
 
 /**
- * `messenger.prompted = true` 만 원자적으로 갱신한다(임시 파일 → 이름 바꾸기).
+ * `cowork.prompted = true` 만 원자적으로 갱신한다(임시 파일 → 이름 바꾸기).
  * **다른 필드는 하나도 건드리지 않는다** — 창이 인수 문서에 쓰는 것은 이 한 자리뿐이라는 계약이다.
  */
-export function markMessengerPrompted(root) {
+export function markCoworkPrompted(root) {
   const file = handoffFile(root);
   const raw = readJson(file);
   if (!raw || typeof raw !== 'object') return { ok: false, changed: false, reason: 'handoff.json 을 읽지 못했습니다' };
-  if (raw.messenger?.prompted === true) return { ok: true, changed: false };
-  const next = { ...raw, messenger: { ...(raw.messenger && typeof raw.messenger === 'object' ? raw.messenger : {}), prompted: true } };
+  if (raw.cowork?.prompted === true) return { ok: true, changed: false };
+  const next = { ...raw, cowork: { ...(raw.cowork && typeof raw.cowork === 'object' ? raw.cowork : {}), prompted: true } };
   const tmp = `${file}.tmp`;
   try {
     fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
@@ -242,17 +242,17 @@ export class HandoffFlow {
       resume: true, later: true,
     };
   }
-  messengerCard() {
+  coworkCard() {
     return {
-      kind: 'messenger-prompt', state: 'ready',
-      title: '메신저에 로그인해 보세요',
+      kind: 'cowork-prompt', state: 'ready',
+      title: 'IRIS Cowork에 로그인해 보세요',
       lines: [
-        '메신저가 함께 설치되어 있습니다.',
-        '「메신저 열기」를 누르면 오른쪽 서랍이 열립니다. 이메일을 적고 받은 번호를 넣으면 로그인이 끝납니다.',
-        '지금 하지 않아도 됩니다. 나중에 위쪽 메신저 단추로 언제든 다시 열 수 있습니다.',
+        'IRIS Cowork가 함께 설치되어 있습니다.',
+        '「IRIS Cowork 열기」를 누르면 오른쪽 서랍이 열립니다. 이메일을 적고 받은 번호를 넣으면 로그인이 끝납니다.',
+        '지금 하지 않아도 됩니다. 나중에 위쪽 IRIS Cowork 단추로 언제든 다시 열 수 있습니다.',
       ],
       // 첫 화면은 홈이다(2026-09-19 사용자 결정) — 서랍은 카드의 단추를 눌렀을 때만 연다(openModule 은 단추 행동).
-      resume: false, later: true, openModule: 'messenger', openLabel: '메신저 열기',
+      resume: false, later: true, openModule: 'cowork', openLabel: 'IRIS Cowork 열기',
     };
   }
 
@@ -264,7 +264,7 @@ export class HandoffFlow {
   }
 
   /**
-   * 첫 실행 한 번. 데몬 시작마다 불러도 안전하다 — 첫 인사는 인수 문서 한 벌에 한 번, 메신저 안내는 `messenger.prompted` 로 한 번.
+   * 첫 실행 한 번. 데몬 시작마다 불러도 안전하다 — 첫 인사는 인수 문서 한 벌에 한 번, IRIS Cowork 안내는 `cowork.prompted` 로 한 번.
    * @returns {{state:string, action:string, reason?:string}}
    */
   runOnce() {
@@ -282,9 +282,9 @@ export class HandoffFlow {
     }
 
     // ---- ready(v2.90, 2026-10-19 사용자 결정): 첫 세션을 자동으로 열지 않는다(firstMessage 는 무시 — 옛 설치기가 써도 그대로 둔다).
-    // 대신 화면이 튜토리얼(미리 써 둔 글·그림, AI 호출 0)을 띄운다. 메신저 안내는 튜토리얼이 끝난 뒤(finishTutorial).
+    // 대신 화면이 튜토리얼(미리 써 둔 글·그림, AI 호출 0)을 띄운다. IRIS Cowork 안내는 튜토리얼이 끝난 뒤(finishTutorial).
     if (this.tutorialDue(r)) { out = { state: 'ready', action: 'tutorial' }; this.card = null; this.log('handoff: 튜토리얼 표시 — 첫 세션 자동 시작 없음'); }
-    else { out = { state: 'ready', action: 'none' }; this.messengerStep(r, out); }
+    else { out = { state: 'ready', action: 'none' }; this.coworkStep(r, out); }
     this.last = out; this.publish(); return out;
   }
 
@@ -293,7 +293,7 @@ export class HandoffFlow {
   tutorialState() { return readJson(this.tutorialFile()) || {}; }
   /** 자동 표시 = 설치·로그인 끝(ready) + 아직 안 함 + 루트에 역할(R) 폴더가 없음(업데이트한 PC·개발 PC 는 자동으로 띄우지 않는다). */
   tutorialDue(r = resolveState(this.root)) { return r.state === 'ready' && !this.tutorialState().doneAt && !rootHasRoles(this.root); }
-  /** 끝까지 했거나 「나중에 하기」 — 기록하고, 미뤄 둔 메신저 안내를 이제 띄운다. */
+  /** 끝까지 했거나 「나중에 하기」 — 기록하고, 미뤄 둔 IRIS Cowork 안내를 이제 띄운다. */
   finishTutorial({ skipped = false } = {}) {
     const prev = this.tutorialState();
     const rec = { doneAt: new Date(this.now()).toISOString(), skipped: !!skipped, count: (Number(prev.count) || 0) + 1, ...(prev.gender ? { gender: prev.gender } : {}), ...(prev.step ? { step: prev.step } : {}) };
@@ -301,7 +301,7 @@ export class HandoffFlow {
     catch (e) { this.log(`handoff: 튜토리얼 기록 실패 ${e?.message || e}`); return { ok: false, reason: String(e?.message || e) }; }
     this.log(`handoff: 튜토리얼 ${skipped ? '나중에 하기' : '완료'} (${rec.count}번째)`);
     const r = resolveState(this.root);
-    if (r.state === 'ready' && r.handoff) { const out = this.last || { state: 'ready' }; this.messengerStep(r, out); }
+    if (r.state === 'ready' && r.handoff) { const out = this.last || { state: 'ready' }; this.coworkStep(r, out); }
     this.publish();
     return { ok: true, ...rec };
   }
@@ -316,14 +316,14 @@ export class HandoffFlow {
     return { ok: true, gender: next.gender || null, step: next.step || null };
   }
 
-  /** 메신저 로그인 안내: 설치돼 있고 아직 한 번도 보인 적 없을 때만, 보이는 즉시 표시했다고 적는다. */
-  messengerStep(r, out) {
-    const m = r.handoff.messenger || {};
+  /** IRIS Cowork 로그인 안내: 설치돼 있고 아직 한 번도 보인 적 없을 때만, 보이는 즉시 표시했다고 적는다. */
+  coworkStep(r, out) {
+    const m = r.handoff.cowork || {};
     if (m.installed === true && m.prompted !== true) {
-      this.card = this.messengerCard();
-      const w = markMessengerPrompted(this.root);
-      this.log(`handoff: 메신저 안내 1회 표시 (prompted 기록 ${w.ok ? 'ok' : `실패: ${w.reason}`})`);
-      out.messenger = 'prompted';
+      this.card = this.coworkCard();
+      const w = markCoworkPrompted(this.root);
+      this.log(`handoff: IRIS Cowork 안내 1회 표시 (prompted 기록 ${w.ok ? 'ok' : `실패: ${w.reason}`})`);
+      out.cowork = 'prompted';
     } else this.card = null;
   }
 

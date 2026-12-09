@@ -1,7 +1,7 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 // 첫 실행 튜토리얼·폴더 만들기·온톨로지/도구 API(v2.90) 검사 — 실 C:\IRIS·실 데몬(3458)은 건드리지 않는다. 사용: node scripts/check-tutorial.mjs
 //   1절 이름 검사·번호 매기기(planStructure) · 2절 폴더·규칙 메모 만들기(createStructure, 임시 폴더) · 3절 도구 목록(값이 새지 않음)·SKILL 머리말·코덱스 MCP
-//   4절 온톨로지 그래프 요약 · 5절 HandoffFlow: ready 면 세션 자동 생성 없이 튜토리얼, R 폴더가 있으면 자동 표시 안 함, 끝나면 메신저 안내
+//   4절 온톨로지 그래프 요약 · 5절 HandoffFlow: ready 면 세션 자동 생성 없이 튜토리얼, R 폴더가 있으면 자동 표시 안 함, 끝나면 IRIS Cowork 안내
 //   6절(playwright 있을 때) 가짜 영혼(IRIS_ROOT 임시) + 시험 데몬 3459 + 헤드리스: 자동 표시 → 덱 11쪽(그림자 DOM, 2026-11-29 새 튜토리얼) + IRIS 장면 3개 → 성별·역할 그림 → 폴더 생성 → 「첫 대화 해 보기」
 //   7절 끝: 다시 보기 = 이어서 · 「처음부터」 · 이미 있는 구조 잠김 · 한글 이름 매칭 · × 닫기 확인 (v2.95)
 // IRIS_CAPTURE_DIR 를 주면 장면별 캡처 PNG 를 남긴다.
@@ -20,7 +20,7 @@ const ok = (c, n) => { if (c) { pass++; console.log(`PASS ${n}`); } else { fail+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-face-tutorial-'));
 const writeJson = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o, null, 2), 'utf8'); };
-const handoffDoc = (over = {}) => ({ schema: HANDOFF_SCHEMA, packageVersion: '2.0.46', writtenAt: '2026-10-19T12:00:00+09:00', state: 'ready', subscriptions: ['chatgpt'], leadAgent: 'codex', login: { claude: 'not-needed', chatgpt: 'done' }, relay: { state: 'done', accounts: 1 }, setup: { allDone: true, failed: null }, folders: [], firstMessage: '옛 설치기의 첫 요청문 — 창은 이제 이것을 보내지 않는다', messenger: { installed: true, prompted: false }, resume: { installerPath: '_agent/setup/installer/IRIS-설치.cmd', args: ['--resume'] }, ...over });
+const handoffDoc = (over = {}) => ({ schema: HANDOFF_SCHEMA, packageVersion: '2.0.46', writtenAt: '2026-10-19T12:00:00+09:00', state: 'ready', subscriptions: ['chatgpt'], leadAgent: 'codex', login: { claude: 'not-needed', chatgpt: 'done' }, relay: { state: 'done', accounts: 1 }, setup: { allDone: true, failed: null }, folders: [], firstMessage: '옛 설치기의 첫 요청문 — 창은 이제 이것을 보내지 않는다', cowork: { installed: true, prompted: false }, resume: { installerPath: '_agent/setup/installer/IRIS-설치.cmd', args: ['--resume'] }, ...over });
 const receiptDoc = () => ({ schema: 2, package: { version: '2.0.46' }, setup: Object.fromEntries(SETUP_STAGES.map((id) => [id, { status: 'done', finishedAt: 't' }])), online: { stage: 'done', net: { ok: true, blocked: [] }, logins: { claude: { state: 'not-needed' }, chatgpt: { state: 'done' } }, relay: { state: 'done', accounts: 1 } } });
 function makeSoul(name) {
   const r = path.join(tmp, name); fs.mkdirSync(path.join(r, '_agent', 'setup'), { recursive: true });
@@ -173,13 +173,13 @@ ok(folderName('R01', '교사', 'Teacher') === 'R01-교사(Teacher)' && folderNam
   const pubs = []; const f = new HandoffFlow({ root: r, stateDir: path.join(r, '_state'), sm, log: () => {}, broadcast: (m) => pubs.push(m) });
   const out = f.runOnce();
   ok(out.state === 'ready' && out.action === 'tutorial' && calls.length === 0, '5 ready = 세션 자동 생성 없음 · 튜토리얼');
-  ok(f.info().tutorial.due === true && f.card === null, '5 info.tutorial.due · 메신저 안내는 아직(튜토리얼과 겹치지 않게)');
+  ok(f.info().tutorial.due === true && f.card === null, '5 info.tutorial.due · IRIS Cowork 안내는 아직(튜토리얼과 겹치지 않게)');
   const pr = f.setTutorialPrefs({ gender: 'f', step: 'd12' }), bad = f.setTutorialPrefs({ gender: 'x', step: '../../a' });
   ok(pr.ok && f.info().tutorial.gender === 'f' && f.info().tutorial.step === 'd12' && bad.gender === 'f' && bad.step === 'd12' && f.info().tutorial.due === true, '5 v2.95 취향(성별·보던 쪽) 저장 · 이상한 값은 무시 · 완료로 치지 않음');
   const d = f.finishTutorial({ skipped: false });
   ok(d.ok && fs.existsSync(f.tutorialFile()) && f.info().tutorial.due === false, '5 끝내면 기록 · 다시 안 뜸');
   ok(f.info().tutorial.gender === 'f' && f.info().tutorial.step === 'd12', '5 끝내도 성별·보던 쪽은 그대로(온톨로지 그림·다시 보기)');
-  ok(f.card?.kind === 'messenger-prompt' && pubs.at(-1)?.card?.kind === 'messenger-prompt', '5 튜토리얼이 끝난 뒤 메신저 안내');
+  ok(f.card?.kind === 'cowork-prompt' && pubs.at(-1)?.card?.kind === 'cowork-prompt', '5 튜토리얼이 끝난 뒤 IRIS Cowork 안내');
   const r2 = makeSoul('flow-roles'); fs.mkdirSync(path.join(r2, 'R01-교사(Teacher)'));
   const f2 = new HandoffFlow({ root: r2, stateDir: path.join(r2, '_state'), sm, log: () => {} });
   ok(rootHasRoles(r2) && f2.runOnce().action === 'none' && f2.info().tutorial.due === false, '5 이미 R 폴더가 있는 PC = 자동 표시 안 함');

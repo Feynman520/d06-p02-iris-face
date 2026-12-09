@@ -36,16 +36,38 @@ export function readModuleJson(dir) {
 }
 
 export class ModuleHost {
-  constructor({ dir, faceVersion, log = () => {}, onChange = () => {}, onNotify = () => {}, theme = () => ({ id: 'indigo', mode: 'dark' }), lang = 'ko', restartMax = 3, restartDelayMs = 1000, healthyMs = 60000, denyPorts = [] }) {
-    Object.assign(this, { dir, faceVersion, log, onChange, onNotify, theme, lang, restartMax, restartDelayMs, healthyMs, denyPorts: new Set(denyPorts.map(Number)) });
+  constructor({ dir, faceVersion, log = () => {}, onChange = () => {}, onNotify = () => {}, theme = () => ({ id: 'indigo', mode: 'dark' }), lang = 'ko', restartMax = 3, restartDelayMs = 1000, healthyMs = 60000, denyPorts = [], renamed = {} }) {
+    Object.assign(this, { renamed, dir, faceVersion, log, onChange, onNotify, theme, lang, restartMax, restartDelayMs, healthyMs, denyPorts: new Set(denyPorts.map(Number)) });
     this.mods = new Map(); // name → { name, dir, info, status, reason, panel, badge, official, proc, pid, restarts, stopping, restartTimer, startedAt }
     this.skipped = new Set(); // 이름 규칙 밖이라 건너뛴 폴더(로그 1회용)
+    this.adopted = new Set(); // 옛 이름 폴더에서 상태를 옮겨 온 새 이름(로그 1회용)
+  }
+  // 이름이 바뀐 모듈(2026-12-09): `renamed` = { 옛 이름: 새 이름 } — 본체는 모듈 이름을 모르고, 표는 카탈로그(`formerly`)에서 온다.
+  // 새 이름 폴더가 있고 옛 이름 모듈이 돌고 있지 않을 때만: ① 새 폴더의 state 가 비어 있으면 옛 state 를 한 번 복사해 온다(로그인 · 열쇠를 잇는다)
+  // ② 옛 폴더는 목록에서 뺀다(같은 계정으로 두 모듈이 함께 뜨지 않게). 옛 폴더는 지우지도 고치지도 않는다 — 되돌리려면 새 폴더만 지우면 된다.
+  retired() {
+    const out = new Map(); const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+    for (const [old, neu] of Object.entries(this.renamed || {})) {
+      if (!NAME_RE.test(old) || !NAME_RE.test(String(neu)) || old === neu) continue;
+      const od = path.join(this.dir, old), nd = path.join(this.dir, neu);
+      if (!isDir(od) || !isDir(nd) || this.mods.get(old)?.proc) continue;
+      out.set(old, neu);
+      try {
+        const os = path.join(od, 'state'), ns = path.join(nd, 'state');
+        if (isDir(os) && fs.readdirSync(os).length && !(isDir(ns) && fs.readdirSync(ns).length) && !this.mods.get(neu)?.proc) {
+          fs.cpSync(os, ns, { recursive: true });
+          if (!this.adopted.has(neu)) { this.adopted.add(neu); this.log(`module "${neu}": adopted state from "${old}" (old folder kept)`); }
+        }
+      } catch (e) { this.log(`module "${neu}": state adopt from "${old}" failed: ${String(e.message).slice(0, 120)}`); }
+    }
+    return out;
   }
   scan() {
-    const seen = new Set();
+    const seen = new Set(); const retired = fs.existsSync(this.dir) ? this.retired() : new Map();
     if (fs.existsSync(this.dir)) for (const f of fs.readdirSync(this.dir).sort()) {
       try {
         const d = path.join(this.dir, f); if (!fs.statSync(d).isDirectory() || /\.(installing|old)$/.test(f)) continue;
+        if (retired.has(f)) { if (!this.skipped.has(f)) { this.skipped.add(f); this.log(`module skip "${f}": renamed to "${retired.get(f)}" (old folder kept, not listed)`); } continue; }
         // v2.73.1(2026-09-21 사용자 실측): 이름 규칙(NAME_RE) 밖 폴더 — 설치기 ≤2.0.33 이 남긴 `messenger.prev(-N)` 같은 것 — 는 모듈로 읽지 않는다.
         // 읽으면 "맞지 않음" 두 번째 모듈로 보이는데, 제거 창구는 규칙 안 이름만 받아 지울 수도 없었다. 한 번만 로그에 남기고 건너뛴다.
         if (!NAME_RE.test(f)) { if (!this.skipped.has(f)) { this.skipped.add(f); this.log(`module skip "${f}": folder name outside the module name rule (not listed)`); } continue; }

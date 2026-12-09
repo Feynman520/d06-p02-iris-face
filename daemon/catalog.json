@@ -2,19 +2,20 @@
   "version": 1,
   "modules": [
     {
-      "name": "messenger",
-      "label": "IRIS Messenger",
+      "name": "cowork",
+      "label": "IRIS Cowork",
       "icon": "chat",
-      "desc": "Face 사용자끼리 초대 코드로 연결해 글과 파일을 종단 간 암호화로 주고받는 1:1 메신저",
+      "desc": "Face 사용자끼리 초대 코드로 연결해 글과 파일을 종단 간 암호화로 주고받습니다(Human Cowork)",
       "repo": "https://github.com/Feynman520/d06-p04-iris-messenger",
       "recommended": true,
+      "formerly": ["messenger"],
       "release": {
         "api": "https://api.github.com/repos/Feynman520/d06-p04-iris-messenger/releases/latest",
-        "asset": "^iris-messenger-v.*\\.zip$"
+        "asset": "^iris-cowork-v.*\\.zip$"
       },
       "fallback": {
-        "version": "0.4.3",
-        "asset": "iris-messenger-v0.4.3.zip"
+        "version": "0.5.0",
+        "asset": "iris-cowork-v0.5.0.zip"
       }
     }
   ]

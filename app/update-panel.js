@@ -44,7 +44,7 @@ window.UpdatePanel = (() => {
   // 부품의 쉬운 이름 · 한 줄 설명 · "고르면 어떻게 되나"(아이콘 + 글)
   const PART = {
     face: { icon: 'window', name: 'IRIS 창', what: '지금 보고 있는 이 화면입니다.', how: ['clock', '잠깐 닫혔다 다시 켜집니다'] },
-    messenger: { icon: 'chat', name: '메신저', what: '선택 모듈입니다.', how: ['check', '바로 바뀝니다 · 대화는 그대로'] },
+    cowork: { icon: 'chat', name: 'IRIS Cowork', what: '선택 모듈입니다.', how: ['check', '바로 바뀝니다 · 대화는 그대로'] },
     package: { icon: 'box', name: '전체 묶음', what: 'IRIS 창에 Claude · Codex 프로그램과 도구까지 한꺼번에 새 판으로.', how: ['clock', '잠깐 닫혔다 다시 켜집니다'] },
   };
   const partName = (p) => PART[p.part]?.name || p.name;
@@ -162,7 +162,7 @@ window.UpdatePanel = (() => {
     $('#up-go').textContent = busy ? '준비하는 중' : `선택한 ${n}개 업데이트`;
     $('#up-go').disabled = busy || !can || !n;
     $('#up-all').hidden = !can; $('#up-all').disabled = busy;
-    const heavy = rv ? rv.parts.some((p) => sel.parts.has(p.part) && p.part !== 'messenger') : false;
+    const heavy = rv ? rv.parts.some((p) => sel.parts.has(p.part) && p.part !== 'cowork') : false;
     const sum = $('#up-sum'); sum.textContent = ''; sum.hidden = !can || !n;
     if (!sum.hidden) { const ul = el('ul'); for (const t of summary(heavy)) ul.append(el('li', '', t)); sum.append(el('b', '', '이렇게 됩니다'), ul); }
     $('#up-note').textContent = backupNote || chatNote;
@@ -175,8 +175,8 @@ window.UpdatePanel = (() => {
     try { const r = await fetch('/api/update/review'); const j = r.ok ? await r.json() : null; if (mine !== token) return; if (!j || !Array.isArray(j.parts) || !j.features || !j.mine) throw new Error('shape'); rv = j; loadErr = false; seed(); }
     catch { if (mine !== token) return; loadErr = true; }
     render();
-    // 견주려면 새 판이 있어야 한다 — 설치본이고 아직 받아 두지 않았으면 받아 놓는다(서명 검증까지 · 설치 아님 · 메신저는 받지 않는다)
-    if (autoStage && rv && !loadErr && rv.mode === 'package' && !rv.staged && !rv.applying && rv.parts.some((p) => p.part !== 'messenger')) stage();
+    // 견주려면 새 판이 있어야 한다 — 설치본이고 아직 받아 두지 않았으면 받아 놓는다(서명 검증까지 · 설치 아님 · IRIS Cowork는 받지 않는다)
+    if (autoStage && rv && !loadErr && rv.mode === 'package' && !rv.staged && !rv.applying && rv.parts.some((p) => p.part !== 'cowork')) stage();
   }
   async function stage() {
     if (staging) return; staging = true; stageErr = ''; render();
@@ -208,8 +208,8 @@ window.UpdatePanel = (() => {
       return Dialog.error({ title: '업데이트를 준비하지 못했습니다', message: why, detail: r?.reason || '' });
     }
     if (r.info) window.Settings?.setUpdate?.(r.info);
-    if (r.swapped?.length && !r.needsApply) { Dialog.notice('메신저를 새 판으로 바꿨습니다', { sub: '대화는 그대로입니다.', tone: 'info' }); return load({ autoStage: false }); }
-    if (r.failed?.length) Dialog.notice('메신저는 바꾸지 못했습니다', { sub: r.failed[0].reason || '', tone: 'warn' });
+    if (r.swapped?.length && !r.needsApply) { Dialog.notice('IRIS Cowork를 새 판으로 바꿨습니다', { sub: '대화는 그대로입니다.', tone: 'info' }); return load({ autoStage: false }); }
+    if (r.failed?.length) Dialog.notice('IRIS Cowork는 바꾸지 못했습니다', { sub: r.failed[0].reason || '', tone: 'warn' });
     if (!r.needsApply) return;
     // 고친 파일의 보관: 어디에 몇 개를 보관했는지 바닥 글로 남기고, 보관하지 못한 것이 있으면 확인 카드 앞에서 먼저 묻는다(모르고 잃지 않게)
     const b = r.backup;
