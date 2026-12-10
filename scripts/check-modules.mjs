@@ -429,6 +429,14 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   boom = true; host.grantsChanged('two'); await sleep(700);
   ok(notes.includes('two|cal c3 no failed') && notes.includes('two|ai a3 no busy'), '계약 2: 창구가 실패하면 정해진 낱말로만 답한다(모르는 오류 = failed)');
   ok(!notes.includes('plain2|grants 3 --'), '계약 2: grantsChanged(이름) 은 그 모듈에만 알린다');
+  // 꺼진 보기: 단추는 남고 꺼진 것으로 표시된다(숨기는 것과 다르다)
+  const two = host.mods.get('two');
+  host._line(two, JSON.stringify({ t: 'views', show: ['human', 'agent'], off: ['agent', 'nope'] }));
+  ok(JSON.stringify(by().two.views.map((v) => [v.key, v.off])) === '[["human",false],["agent",true]]', '계약 2: views 의 off = 단추는 남기고 꺼진 것으로 알린다(모르는 열쇠는 뺀다)');
+  host._line(two, JSON.stringify({ t: 'views', off: ['human', 'agent'] }));
+  ok(by().two.views.some((v) => !v.off), '계약 2: 보기를 전부 끌 수는 없다(들어갈 길이 하나는 남는다)');
+  host._line(two, JSON.stringify({ t: 'views', show: ['human', 'agent'] }));
+  ok(by().two.views.length === 2 && by().two.views.every((v) => v.off === false), '계약 2: off 를 적지 않으면 꺼진 보기가 없다');
   await host.stopAll();
 }
 

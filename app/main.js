@@ -552,14 +552,22 @@
   const VIEW_KEY_RE = /^[a-z][a-z0-9-]{0,15}$/;
   const modViews = (m) => (Array.isArray(m?.views) ? m.views.filter((v) => v && VIEW_KEY_RE.test(String(v.key || '')) && typeof v.label === 'string' && v.label) : []);
   // 보기가 있는 모듈은 panel 주소에 view=<열쇠>를 붙여 연다. 같은 보기를 다시 누르면 닫고, 같은 모듈의 다른 보기를 누르면 서랍 안에서 바꾼다.
-  function openModule(name, viewKey = null) {
+  // 꺼진 보기(모듈이 off 로 알린 것)는 열지 않는다: 켜진 첫 보기로 물러난다. settings = 그 보기를 설정을 연 채로 연다(open=settings).
+  function openModule(name, viewKey = null, { settings = false } = {}) {
     const m = modules.find(x => x.name === name); if (!m || !m.panel || !PANEL_RE.test(m.panel)) return false;
-    const views = modViews(m); const v = views.find((x) => x.key === viewKey) || views[0] || null;
+    const views = modViews(m); const live = views.filter((x) => !x.off);
+    const v = live.find((x) => x.key === viewKey) || live[0] || views[0] || null;
     const key = `mod:${name}`;
-    if (drawerOpenFor(key) && (drawerView || null) === (v ? v.key : null)) { closeDrawer(); return true; }
-    const url = v ? `${m.panel}${m.panel.includes('?') ? '&' : '?'}view=${v.key}` : m.panel;
+    if (!settings && drawerOpenFor(key) && (drawerView || null) === (v ? v.key : null)) { closeDrawer(); return true; }
+    const url = v ? `${m.panel}${m.panel.includes('?') ? '&' : '?'}view=${v.key}${settings ? '&open=settings' : ''}` : m.panel;
     openDrawer(key, { title: v ? v.label : m.label, url, ext: false, view: v ? v.key : null });
     return true;
+  }
+  // 꺼진 보기의 단추를 눌렀을 때: 그 화면을 열지 않고, 켜는 곳(같은 모듈의 켜진 보기의 설정)을 알려 준다. 글은 본체가 짓고 모듈이 준 이름은 글자로만 넣는다.
+  async function viewOffNotice(m, v) {
+    const on = modViews(m).find((x) => !x.off);
+    const where = on ? `「${on.label}」 화면의 설정에서 켤 수 있습니다.` : `「${m.label}」의 설정에서 켤 수 있습니다.`;
+    if (await Dialog.confirm(where, { title: `「${v.label}」 기능은 꺼져 있습니다`, icon: 'info', okLabel: '설정 열기', cancelLabel: '닫기' })) openModule(m.name, on ? on.key : null, { settings: true });
   }
   // ---- 헤더 모듈 버튼(v2.56, 2026-09-13 사용자 결정): 데몬이 주는 목록 = 공식 카탈로그 + 설치 여부 + 콘센트 상태 → 미설치 모듈도 항상 버튼이 있다. 세 상태:
   //   absent(installed:false) = 흐림 + 오른쪽 아래 ↓ 점, 누르면 확인 → 설치(POST /api/catalog/:name/install) → 설치 중 고리 → 실행되면 서랍 자동 열림(pendingOpen, 60초 한도)
@@ -587,6 +595,7 @@
     renderModules();
     for (const [name, t] of pendingOpen) { const m = modules.find(x => x.name === name); if (m && modState(m) === 'ready') { clearTimeout(t); pendingOpen.delete(name); if (!drawerOpenFor(`mod:${name}`)) openModule(name); } }
     if (drawerKey?.startsWith('mod:') && !modules.some(m => `mod:${m.name}` === drawerKey && m.panel && PANEL_RE.test(m.panel))) closeDrawer(); // 보던 모듈이 죽거나 panel 이 거부되면 서랍도 닫힘
+    if (drawerKey?.startsWith('mod:') && drawerView) { const m = modules.find((x) => `mod:${x.name}` === drawerKey); if (m && modViews(m).some((v) => v.key === drawerView && v.off)) closeDrawer(); } // 보던 보기를 모듈이 껐으면 서랍도 닫힘
     try { window.Settings?.refreshModules?.(); } catch {}
   }
   function renderModules() {
@@ -598,8 +607,9 @@
       const views = state === 'ready' ? modViews(m) : [];
       // 실행 중이고 보기가 있으면 보기마다 단추(계약 v2). 설치 전 · 멈춤 · 보기 없는 모듈은 지금까지처럼 단추 하나.
       if (views.length) return views.map((v) => {
-        const on = drawerOpenFor(`mod:${m.name}`) && drawerView === v.key;
-        return `<button class="${[...base, on ? 'active' : ''].filter(Boolean).join(' ')}" data-mod="${esc(m.name)}" data-view="${esc(v.key)}" title="${esc(`${v.label} · ${modTitle(m, state)}`)}">${Icons.svg(v.icon)}${badge(Number(v.badge) || 0)}</button>`;
+        const on = !v.off && drawerOpenFor(`mod:${m.name}`) && drawerView === v.key;
+        const tip = v.off ? `${v.label} · 꺼져 있음 — 누르면 켜는 곳 안내` : `${v.label} · ${modTitle(m, state)}`;
+        return `<button class="${[...base, v.off ? 'viewoff' : '', on ? 'active' : ''].filter(Boolean).join(' ')}" data-mod="${esc(m.name)}" data-view="${esc(v.key)}" title="${esc(tip)}">${Icons.svg(v.icon)}${v.off ? '' : badge(Number(v.badge) || 0)}</button>`;
       }).join('');
       const n = state === 'ready' ? (Number(m.badge) || 0) : 0;
       const cls = [...base, drawerOpenFor(`mod:${m.name}`) ? 'active' : ''].filter(Boolean).join(' ');
@@ -610,7 +620,9 @@
   function modClick(name, viewKey = null) {
     const m = modules.find(x => x.name === name); if (!m || isInstalling(name)) return;
     const state = modState(m);
-    if (state === 'ready') openModule(name, viewKey);
+    const offView = state === 'ready' && viewKey ? modViews(m).find((v) => v.key === viewKey && v.off) : null;
+    if (offView) viewOffNotice(m, offView);
+    else if (state === 'ready') openModule(name, viewKey);
     else if (state === 'absent') installModule(name);
     else openSettingsModules();
   }

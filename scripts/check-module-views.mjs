@@ -92,6 +92,24 @@ else {
     ok(b.filter((x) => x.mod === 'duo').length === 1 && b.find((x) => x.mod === 'duo').view === 'human', '보기 고르기: 모듈이 하나만 보이라고 하면 그 단추만 남는다');
     await cmd({ t: 'views', show: ['human', 'agent'] }); await sleep(600);
     ok((await btns()).filter((x) => x.mod === 'duo').length === 2, '보기 고르기: 다시 둘을 보이라고 하면 둘');
+    // 꺼진 보기: 단추는 흐리게 남고, 누르면 그 화면이 열리지 않고 켜는 곳을 알려 준다
+    await cmd({ t: 'views', show: ['human', 'agent'], off: ['agent'] }); await sleep(700);
+    b = await btns();
+    const offB = b.find((x) => x.view === 'agent');
+    ok(b.filter((x) => x.mod === 'duo').length === 2 && /\bviewoff\b/.test(offB.cls) && !/\bviewoff\b/.test(b.find((x) => x.view === 'human').cls) && /꺼져 있음/.test(offB.title) && offB.badge === '', '꺼진 보기: 단추는 남고 흐리게 보인다(배지 없음)', JSON.stringify([offB.cls, offB.title]));
+    await p.click('#mod-btns .mod-btn[data-mod="duo"][data-view="agent"]'); await sleep(500);
+    const dlg = await p.evaluate(() => ({ shown: !document.querySelector('.dlg')?.hidden, title: document.querySelector('#dlg-title')?.textContent || '', msg: document.querySelector('#dlg-msg')?.textContent || '', ok: document.querySelector('#dlg-ok')?.textContent || '', html: document.querySelector('#dlg-title')?.innerHTML || '' }));
+    ok((await drawer()).open === false && dlg.shown && dlg.title.includes('Agent <i>View</i>') && /꺼져 있습니다/.test(dlg.title) && !/<i>/.test(dlg.html) && dlg.msg.includes('Human View') && /설정에서 켤 수 있습니다/.test(dlg.msg) && dlg.ok === '설정 열기', '꺼진 보기: 누르면 화면이 열리지 않고 켜는 곳을 알려 준다(모듈이 준 글자는 글자로만)', JSON.stringify(dlg));
+    await p.click('#dlg-ok'); await sleep(700);
+    d = await drawer();
+    ok(d.open && d.title === 'Human View' && /[?&]view=human&open=settings$/.test(d.src), '꺼진 보기: 「설정 열기」 → 켜진 보기를 설정을 연 채로 연다', d.src);
+    await p.click('#mod-btns .mod-btn[data-mod="duo"][data-view="human"]'); await sleep(500);
+    ok((await drawer()).open === false, '꺼진 보기: 설정을 연 채로 열린 서랍도 그 단추로 닫힌다');
+    await p.click('#mod-btns .mod-btn[data-mod="duo"][data-view="agent"]'); await sleep(400);
+    await p.click('#dlg-cancel'); await sleep(400);
+    ok((await drawer()).open === false, '꺼진 보기: 「닫기」를 누르면 아무것도 열리지 않는다');
+    await cmd({ t: 'views', show: ['human', 'agent'] }); await sleep(600);
+    ok(!/\bviewoff\b/.test((await btns()).find((x) => x.view === 'agent').cls), '꺼진 보기: 모듈이 다시 켜면 단추가 돌아온다');
     // 설정 → 확장 모듈: 동의 스위치
     await p.evaluate(() => window.Settings.show('mods')); await p.waitForSelector('#st-mods .mod-row[data-mod="duo"]', { timeout: 8000 }); await sleep(400);
     const grants = () => p.evaluate(() => [...document.querySelectorAll('#st-mods .mod-grant')].map((l) => ({ mod: l.dataset.mod, key: l.querySelector('input').dataset.grant, on: l.querySelector('input').checked, text: l.querySelector('.st-opt-text').textContent })));

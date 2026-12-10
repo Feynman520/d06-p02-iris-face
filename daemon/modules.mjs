@@ -119,7 +119,7 @@ export class ModuleHost {
   list() {
     return [...this.mods.values()].map(m => ({ name: m.name, label: String(m.info?.label || m.name), icon: String(m.info?.icon || 'plug'), version: String(m.info?.version || '?'), contract: Number(m.info?.contract) || null, grade: Number(m.info?.grade ?? 0), status: m.status, reason: m.reason || '', panel: m.panel, badge: m.badge || 0, official: !!m.official, pid: m.pid,
       uses: [...(m.uses || [])], grants: this.grantsOf(m),
-      views: (m.views || []).filter((v) => !m.show || m.show.includes(v.key)).map((v) => ({ key: v.key, label: v.label, icon: v.icon, badge: m.badges?.[v.key] || 0 })) }));
+      views: (m.views || []).filter((v) => !m.show || m.show.includes(v.key)).map((v) => ({ key: v.key, label: v.label, icon: v.icon, badge: m.badges?.[v.key] || 0, off: (m.off || []).includes(v.key) })) }));
   }
   // ---- 프로세스: node <entry> 를 자식으로. stdin/stdout = 계약 전선, stderr = 로그. PID 는 메모리 + 로그. ----
   start(name) {
@@ -129,14 +129,14 @@ export class ModuleHost {
     const entry = path.join(m.dir, String(m.info.entry || 'index.mjs'));
     const proc = spawn(process.execPath, [entry], { cwd: m.dir, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, IRIS_MODULE_NAME: name, IRIS_MODULE_STATE: stateDir } });
     m.proc = proc; m.pid = proc.pid; m.status = 'running'; m.reason = ''; m.stopping = false; m.panel = null; m.badge = 0; m.startedAt = Date.now();
-    m.badges = {}; m.show = null; m.calls = 0;
+    m.badges = {}; m.show = null; m.off = []; m.calls = 0;
     this.log(`module start ${name} pid=${proc.pid}`);
     readline.createInterface({ input: proc.stdout }).on('line', (line) => this._line(m, line));
     readline.createInterface({ input: proc.stderr }).on('line', (line) => this.log(`module ${name} stderr: ${line.slice(0, 300)}`));
     proc.on('error', (e) => { this.log(`module ${name} spawn error: ${e.message}`); if (!proc.pid) { m.proc = null; m.pid = null; m.status = 'failed'; m.reason = `spawn error: ${e.message}`; this.onChange(); } });
     proc.stdin.on('error', (e) => this.log(`module ${name} stdin error: ${e.code || e.message}`));
     proc.on('exit', (code, sig) => {
-      const wasStopping = m.stopping; m.proc = null; m.pid = null; m.panel = null; m.badge = 0; m.badges = {}; m.show = null;
+      const wasStopping = m.stopping; m.proc = null; m.pid = null; m.panel = null; m.badge = 0; m.badges = {}; m.show = null; m.off = [];
       if (!wasStopping && Date.now() - m.startedAt >= this.healthyMs) m.restarts = 0;
       if (wasStopping) { m.status = 'stopped'; m.reason = ''; this.log(`module exit ${name} (requested)`); }
       else if (m.restarts < this.restartMax) { m.restarts++; m.status = 'stopped'; this.log(`module exit ${name} code=${code} sig=${sig} → restart ${m.restarts}/${this.restartMax}`); m.restartTimer = setTimeout(() => { m.restartTimer = null; if (!m.proc && m.status === 'stopped') this.start(name); }, this.restartDelayMs); }
@@ -183,8 +183,13 @@ export class ModuleHost {
     else if (t === 'queue') this.log(`module ${m.name} queue ignored (contract v1)`);
     else if (t === 'views' && (m.views || []).length) {
       // 지금 보일 보기(계약 2): 모르는 열쇠는 뺀다. 하나도 남지 않으면 전부 보인다(단추가 사라져 들어갈 길이 없어지지 않게).
-      const show = Array.isArray(msg.show) ? m.views.map((v) => v.key).filter((k) => msg.show.includes(k)) : [];
-      m.show = show.length ? show : null; this.onChange();
+      const keys = m.views.map((v) => v.key);
+      const show = Array.isArray(msg.show) ? keys.filter((k) => msg.show.includes(k)) : [];
+      m.show = show.length ? show : null;
+      // off = 단추는 남기되 꺼진 것으로 보일 보기(누르면 화면이 열리지 않고 켜는 곳을 알려 준다). 보이는 보기를 전부 끌 수는 없다.
+      const off = Array.isArray(msg.off) ? keys.filter((k) => msg.off.includes(k)) : [];
+      m.off = (m.show || keys).every((k) => off.includes(k)) ? [] : off;
+      this.onChange();
     }
     else if ((t === 'cal' && (m.uses || []).includes('calendar')) || (t === 'ai' && (m.uses || []).includes('reader'))) this._call(m, t, msg);
     else this.log(`module ${m.name} dropped: ${String(t).slice(0, 60)}`);

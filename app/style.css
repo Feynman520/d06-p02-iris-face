@@ -404,6 +404,8 @@ a { color: var(--iris); }
 /* 세 상태(v2.56): absent = 미설치(흐림 + 오른쪽 아래 ↓ 점) · off = 설치됐지만 안 뜸(흐림, 실행 중이 아니면 ! 표) · installing = 설치 중 고리. 표는 전부 CSS — 모듈 문자열 없음. */
 .mod-btn.absent, .mod-btn.off { opacity: .55; }
 .mod-btn.absent:hover, .mod-btn.off:hover { opacity: .95; }
+.mod-btn.viewoff { opacity: .38; }           /* 모듈이 꺼 둔 보기(계약 v2) — 단추는 남고, 누르면 켜는 곳을 알려 준다 */
+.mod-btn.viewoff:hover { opacity: .7; }
 .mod-btn.absent::after, .mod-btn.off.warn::after { content: '↓'; position: absolute; right: 1px; bottom: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--iris); color: #fff; font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; box-shadow: 0 0 0 2px var(--base); }
 .mod-btn.off.warn::after { content: '!'; background: var(--warn); color: #1a1408; }
 .mod-btn.installing, .mod-btn.installing[disabled] { opacity: .85; cursor: progress; }
