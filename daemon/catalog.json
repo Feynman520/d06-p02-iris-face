@@ -4,8 +4,8 @@
     {
       "name": "cowork",
       "label": "IRIS Cowork",
-      "icon": "chat",
-      "desc": "Face 사용자끼리 초대 코드로 연결해 글과 파일을 종단 간 암호화로 주고받습니다(Human Cowork)",
+      "icon": "person-robot",
+      "desc": "초대 코드로 연결한 사람끼리 글과 파일을 종단 간 암호화로 주고받고(Human Cowork), 각자의 아이리스끼리 시간을 맞추고 자료를 나눕니다(Agent Cowork)",
       "repo": "https://github.com/Feynman520/d06-p04-iris-messenger",
       "recommended": true,
       "formerly": ["messenger"],

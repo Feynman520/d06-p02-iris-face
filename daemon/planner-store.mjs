@@ -23,7 +23,7 @@ export const BACKUP_KEEP = 30;
 const TITLE_MAX = 200, TEXT_MAX = 2000, STEPS_MAX = 50, OPS_MAX = 200;
 const STATES = new Set(['active', 'proposed', 'trash']);
 /** 어디서 온 변경인지 — 정해진 낱말만 받는다(자유 글이 로그로 새지 않게) */
-export const VIA = new Set(['panel', 'talk', 'cli', 'proposal', 'check', 'rules', 'undo', 'sweep', 'intro', 'test']);
+export const VIA = new Set(['panel', 'talk', 'cli', 'proposal', 'check', 'rules', 'undo', 'sweep', 'intro', 'test', 'module']); // module = 확장 모듈이 달력 창구로 넣음(계약 v2)
 
 /** 사용자에게 그대로 보여 줄 수 있는 거절 사유 */
 export class PlannerError extends Error { constructor(code, message) { super(message); this.code = code; this.name = 'PlannerError'; } }

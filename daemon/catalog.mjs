@@ -60,7 +60,9 @@ function cleanFallback(fb, assetPattern) {
  *  v2.56: 헤더 버튼도 이 목록을 쓰므로 설치된 행에는 콘센트 상태(panel·badge·pid)까지 싣는다. 미설치 행은 installed:false 에 panel·badge·status 가 없다. */
 export function mergeCatalog(catalog, installed) {
   const byName = new Map((installed || []).map(m => [m.name, m]));
-  const live = (m) => ({ version: m.version, status: m.status, reason: m.reason, official: m.official, panel: m.panel ?? null, badge: m.badge || 0, pid: m.pid ?? null });
+  // uses · grants · views = 계약 v2(쓰는 창구 · 사용자 동의 · 헤더에 따로 보일 화면) — 계약 1 모듈은 빈 값.
+  const live = (m) => ({ version: m.version, status: m.status, reason: m.reason, official: m.official, panel: m.panel ?? null, badge: m.badge || 0, pid: m.pid ?? null,
+    uses: Array.isArray(m.uses) ? m.uses : [], grants: m.grants || { calendar: false, reader: false }, views: Array.isArray(m.views) ? m.views : [] });
   const rows = catalog.map(c => {
     const m = byName.get(c.name);
     const row = { name: c.name, label: m ? m.label : c.label, icon: m ? m.icon : c.icon, desc: c.desc, repo: c.repo, catalog: true, recommended: c.recommended === true, installed: !!m };

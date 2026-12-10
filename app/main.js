@@ -490,6 +490,7 @@
   let dashEnabled = true;
   let modules = [];                 // ModuleInfo[] — 데몬이 준 그대로
   let drawerKey = null;             // 지금 서랍이 보여 주는 것
+  let drawerView = null;            // 모듈 서랍이 보여 주는 보기(계약 v2 — 한 모듈이 헤더에 단추를 둘 이상 낼 때의 열쇠). 보기가 없는 모듈은 null
   let railAutoHidden = false;       // 모듈 서랍이 작업목록을 대신 접었는가(v2.57, 2026-09-13 사용자 결정: 모듈 화면과 작업목록이 이중으로 보이지 않게)
   const PANEL_RE = /^http:\/\/127\.0\.0\.1:\d+\//;  // 모듈이 준 panel 주소는 로컬 127.0.0.1 뿐이어야 신뢰(콘센트가 신뢰 못 할 값을 줄 수 있음)
   const fr = $('#dash-frame');
@@ -507,15 +508,16 @@
   const dashUrl = (port) => port ? `http://127.0.0.1:${port}/` : DASH_URL;
   async function loadDash(force) { const d = await ensureDash(); if (force || d.started || !fr.src || fr.src === 'about:blank') fr.src = dashUrl(d.port); }
   let drawerCloseTimer = 0;
-  function openDrawer(key, { title, url, ext = true }) {
+  const modBtnActive = (b) => drawerKey === `mod:${b.dataset.mod}` && (!b.dataset.view || b.dataset.view === drawerView);
+  function openDrawer(key, { title, url, ext = true, view = null }) {
     // 서랍은 한 번에 하나(v2.96.2, 2026-10-27 사용자 신고): 설정 서랍(z 21)이 열려 있으면 대시보드·모듈 서랍(z 20)이 그 밑에 깔려 안 바뀐 것처럼 보였다
     if (Settings.isOpen()) Settings.hide();
     const d = $('#dash'); clearTimeout(drawerCloseTimer);
     const switched = drawerKey !== key;
     if (switched) { fr.src = 'about:blank'; }
-    drawerKey = key; $('#dash-title').textContent = title; $('#dash-ext').hidden = !ext;
+    drawerKey = key; drawerView = view; $('#dash-title').textContent = title; $('#dash-ext').hidden = !ext;
     $('#limits').classList.toggle('active', key === 'dash');
-    for (const b of $('#mod-btns').querySelectorAll('.mod-btn')) b.classList.toggle('active', key === `mod:${b.dataset.mod}`);
+    for (const b of $('#mod-btns').querySelectorAll('.mod-btn')) b.classList.toggle('active', modBtnActive(b));
     d.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('open')));
     // 모듈 서랍(mod:*)은 작업목록을 접고 연다. 사용자가 이미 접어 둔 것이면 손대지 않고(닫을 때도 그대로), 우리가 접은 것만 닫을 때 되돌린다.
     if (key.startsWith('mod:') && !$('#app').classList.contains('rail-hidden')) { $('#app').classList.add('rail-hidden'); railAutoHidden = true; }
@@ -537,7 +539,7 @@
     d.classList.remove('open'); $('#limits').classList.remove('active');
     for (const b of $('#mod-btns').querySelectorAll('.mod-btn')) b.classList.remove('active');
     drawerCloseTimer = setTimeout(() => { if (!d.classList.contains('open')) d.hidden = true; }, 360);
-    drawerKey = null; ta.focus();   // 서랍을 닫으면 초점은 반드시 입력창으로(iframe 초점 잔류 → "입력 불가" 재발 방지)
+    drawerKey = null; drawerView = null; ta.focus();   // 서랍을 닫으면 초점은 반드시 입력창으로(iframe 초점 잔류 → "입력 불가" 재발 방지)
     if (railAutoHidden) { railAutoHidden = false; $('#app').classList.remove('rail-hidden'); }   // 우리가 접은 작업목록만 다시 편다
   }
   const drawerOpenFor = (key) => !$('#dash').hidden && drawerKey === key;
@@ -546,9 +548,17 @@
     if (open && !dashEnabled) return;   // 도구 없는 PC: Ctrl+D 도 조용히 무시
     open ? openDrawer('dash', { title: '사용량 대시보드', url: DASH_URL }) : closeDrawer();
   }
-  function openModule(name) {
+  // 모듈의 보기(계약 v2): 데몬이 준 views(열쇠 · 이름 · 아이콘 · 배지)에서 모양이 맞는 것만. 보기가 없으면 빈 목록 = 지금까지처럼 단추 하나.
+  const VIEW_KEY_RE = /^[a-z][a-z0-9-]{0,15}$/;
+  const modViews = (m) => (Array.isArray(m?.views) ? m.views.filter((v) => v && VIEW_KEY_RE.test(String(v.key || '')) && typeof v.label === 'string' && v.label) : []);
+  // 보기가 있는 모듈은 panel 주소에 view=<열쇠>를 붙여 연다. 같은 보기를 다시 누르면 닫고, 같은 모듈의 다른 보기를 누르면 서랍 안에서 바꾼다.
+  function openModule(name, viewKey = null) {
     const m = modules.find(x => x.name === name); if (!m || !m.panel || !PANEL_RE.test(m.panel)) return false;
-    drawerOpenFor(`mod:${name}`) ? closeDrawer() : openDrawer(`mod:${name}`, { title: m.label, url: m.panel, ext: false });
+    const views = modViews(m); const v = views.find((x) => x.key === viewKey) || views[0] || null;
+    const key = `mod:${name}`;
+    if (drawerOpenFor(key) && (drawerView || null) === (v ? v.key : null)) { closeDrawer(); return true; }
+    const url = v ? `${m.panel}${m.panel.includes('?') ? '&' : '?'}view=${v.key}` : m.panel;
+    openDrawer(key, { title: v ? v.label : m.label, url, ext: false, view: v ? v.key : null });
     return true;
   }
   // ---- 헤더 모듈 버튼(v2.56, 2026-09-13 사용자 결정): 데몬이 주는 목록 = 공식 카탈로그 + 설치 여부 + 콘센트 상태 → 미설치 모듈도 항상 버튼이 있다. 세 상태:
@@ -581,18 +591,26 @@
   }
   function renderModules() {
     const host = $('#mod-btns');
+    const badge = (n) => (n > 0 ? `<span class="mod-badge">${n > 99 ? '99+' : n}</span>` : '');
     host.innerHTML = modules.map(m => {
       const state = modState(m), busy = isInstalling(m.name);
+      const base = ['mod-btn', 'icon-btn', state, busy ? 'installing' : '', state === 'off' && m.status !== 'running' ? 'warn' : ''];
+      const views = state === 'ready' ? modViews(m) : [];
+      // 실행 중이고 보기가 있으면 보기마다 단추(계약 v2). 설치 전 · 멈춤 · 보기 없는 모듈은 지금까지처럼 단추 하나.
+      if (views.length) return views.map((v) => {
+        const on = drawerOpenFor(`mod:${m.name}`) && drawerView === v.key;
+        return `<button class="${[...base, on ? 'active' : ''].filter(Boolean).join(' ')}" data-mod="${esc(m.name)}" data-view="${esc(v.key)}" title="${esc(`${v.label} · ${modTitle(m, state)}`)}">${Icons.svg(v.icon)}${badge(Number(v.badge) || 0)}</button>`;
+      }).join('');
       const n = state === 'ready' ? (Number(m.badge) || 0) : 0;
-      const cls = ['mod-btn', 'icon-btn', state, busy ? 'installing' : '', state === 'off' && m.status !== 'running' ? 'warn' : '', drawerOpenFor(`mod:${m.name}`) ? 'active' : ''].filter(Boolean).join(' ');
-      return `<button class="${cls}" data-mod="${esc(m.name)}" ${busy ? 'disabled' : ''} title="${esc(modTitle(m, state))}">${Icons.svg(m.icon)}${n > 0 ? `<span class="mod-badge">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
+      const cls = [...base, drawerOpenFor(`mod:${m.name}`) ? 'active' : ''].filter(Boolean).join(' ');
+      return `<button class="${cls}" data-mod="${esc(m.name)}" ${busy ? 'disabled' : ''} title="${esc(modTitle(m, state))}">${Icons.svg(m.icon)}${badge(n)}</button>`;
     }).join('');
-    for (const b of host.querySelectorAll('.mod-btn')) b.onclick = () => modClick(b.dataset.mod);
+    for (const b of host.querySelectorAll('.mod-btn')) b.onclick = () => modClick(b.dataset.mod, b.dataset.view || null);
   }
-  function modClick(name) {
+  function modClick(name, viewKey = null) {
     const m = modules.find(x => x.name === name); if (!m || isInstalling(name)) return;
     const state = modState(m);
-    if (state === 'ready') openModule(name);
+    if (state === 'ready') openModule(name, viewKey);
     else if (state === 'absent') installModule(name);
     else openSettingsModules();
   }
@@ -915,7 +933,7 @@
   });
   Planner.applySettings(Settings.get());
   MemGauge.init({ notify: (n) => Notify.push(n), pick: (id) => { if (sessions.some(s => s.id === id)) select(id); } }); // 메모리 계기판(v2.78)
-  Notify.init({ onPick: (id) => { if (String(id).startsWith('mod:')) { openModule(String(id).split(':')[1]); return; } if (sessions.some(s => s.id === id)) select(id); }, current: () => current, enabled: () => Settings.get().notifyDone !== false, osEnabled: () => Settings.get().notifyOs !== false });
+  Notify.init({ onPick: (id) => { if (String(id).startsWith('mod:')) { const [, name, view] = String(id).split(':'); if (!(drawerOpenFor(`mod:${name}`) && (!view || view === drawerView))) openModule(name, view || null); return; } if (sessions.some(s => s.id === id)) select(id); }, current: () => current, enabled: () => Settings.get().notifyDone !== false, osEnabled: () => Settings.get().notifyOs !== false });
   // ---------- 보조 작업(서브에이전트) 칩·서랍(app/subagents.js, 2026-09-11): 목록이 바뀌면 작업목록의 ⁺N을 다시 그린다 ----------
   // v2.40: 실행 중인 보조 수가 바뀌면 겉보기 상태(보조 작업 중)도 바뀌고, 보류해 둔 완료 알림의 해소 여부를 Notify가 판단한다.
   Approval.init({ send, current: () => current, onTerm: () => setMode('term') }); // 확인 카드(v2.43)

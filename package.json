@@ -27,6 +27,8 @@
     "verify:wake": "node scripts/check-wake.mjs",
     "verify:modules": "node scripts/check-modules.mjs",
     "verify:nomodule": "node scripts/check-nomodule.mjs",
+    "verify:module-bridge": "node scripts/check-module-bridge.mjs",
+    "verify:module-views": "node scripts/check-module-views.mjs",
     "verify:launcher": "node scripts/check-launcher.mjs",
     "verify:stage": "node scripts/check-stage.mjs",
     "verify:update": "node scripts/check-update.mjs",

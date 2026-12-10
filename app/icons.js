@@ -18,6 +18,10 @@
     folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2a1.5 1.5 0 0 1 1.06.44L11 6.7h8.5A1.5 1.5 0 0 1 21 8.2v9.3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>',
     bolt: '<path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12z"/>',
     people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 13.7a5.5 5.5 0 0 1 3.5 5.3"/>',
+    // 모듈 계약 v2(2026-12-11): 한 모듈이 헤더에 보기 둘을 따로 낼 때 쓰는 사람 · 로봇, 설치 전의 합친 아이콘
+    person: '<circle cx="12" cy="8.5" r="3.4"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/>',
+    robot: '<rect x="5" y="7.5" width="14" height="11" rx="3"/><path d="M12 4.6v2.9M3 12.2v2.6M21 12.2v2.6M9.6 15.6h4.8"/><circle cx="12" cy="3.6" r="1"/><circle cx="9.4" cy="11.8" r="1" fill="currentColor" stroke="none"/><circle cx="14.6" cy="11.8" r="1" fill="currentColor" stroke="none"/>',
+    'person-robot': '<circle cx="6.5" cy="8" r="2.6"/><path d="M3 18.5a3.5 3.5 0 0 1 7 0M17 6v2.5"/><rect x="13" y="8.5" width="8" height="9" rx="2"/><path d="M15.5 12h.01M18.5 12h.01"/>',
     stop: '<circle cx="12" cy="12" r="8.5"/><rect x="9" y="9" width="6" height="6" rx="1"/>', // 대화의 "중단됨" 줄(v2.80)
     shield: '<path d="M12 3.5 5 6.2v5.3c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6.2z"/><path d="M9.2 12.2l2 2 3.8-4"/>', // 정지 훅 줄(v2.82)
     redo: '<path d="M19 8.5h-9a5 5 0 0 0 0 10h3M19 8.5l-3.5-3.5M19 8.5 15.5 12"/>', // 끊긴 답 이어쓰기 줄(v2.82)

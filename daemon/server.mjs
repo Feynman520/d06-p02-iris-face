@@ -29,6 +29,7 @@ import { toPdf, isConvertible } from './doc2pdf.mjs';
 import { Voice } from './voice.mjs';
 import { activeAgentsMap, sleepingAgents, agentStatus, wake, SleepWatcher, KNOWN_AGENTS } from './wake.mjs';
 import { ModuleHost, NAME_RE } from './modules.mjs';
+import { ModuleCalendar, ModuleReader, USES } from './module-bridge.mjs';
 import { inspectZip, installZip, removeModule } from './modinstall.mjs';
 import { loadCatalog, mergeCatalog, fetchReleaseZip, renamedMap } from './catalog.mjs';
 import { Updater } from './update.mjs';
@@ -178,8 +179,14 @@ try { models.refresh({ force: true }); log(`models: claude=${models.info().claud
 setInterval(() => { try { if (models.refresh()) broadcast(agentsMsg()); } catch {} }, 10 * 60_000).unref();
 // ---- 모듈 콘센트(계약 v1, 2026-09-11): modules\<이름>\ 을 별 프로세스로. 모듈이 없으면 아무것도 하지 않는다(바깥 연결 0 = verify:nomodule). ----
 const MODULES_DIR = process.env.IRIS_FACE_MODULES || path.join(ROOT, 'modules');
+// 계약 v2 의 두 창구(2026-12-11): 달력 = 플래너 장부(읽기 + 일정 하나 넣기) · 읽는 아이리스 = 도구 없는 숨은 호출 한 번.
+// 모듈이 module.json 에 쓴다고 적었고 사용자가 설정 → 확장 모듈에서 켠 것만 답한다(동의 = settings.moduleGrants — 아래 grants 주소로만 바뀐다).
+// 시험 데몬(IRIS_FACE_STATE 가 정해짐)은 읽는 아이리스를 부르지 않는다 — 검사가 진짜 모델에 닿지 않게.
+const moduleReader = new ModuleReader({ log, agents: () => { if (process.env.IRIS_FACE_STATE) return []; const on = activeAgentsMap(AGENTS); return ['claude', 'codex'].filter((a) => on[a]); } });
+const moduleGrants = () => { const g = settings.get()?.moduleGrants; return g && typeof g === 'object' && !Array.isArray(g) ? g : {}; };
 const mods = new ModuleHost({
   dir: MODULES_DIR, faceVersion: VERSION, log,
+  bridge: { calendar: new ModuleCalendar({ planner, log }), reader: moduleReader }, grants: moduleGrants,
   renamed: renamedMap(), // 이름이 바뀐 모듈의 옛 폴더(카탈로그 `formerly`) — 새 폴더가 있으면 상태를 한 번 옮겨 오고 옛 폴더는 목록에서 뺀다
   onChange: () => broadcast({ type: 'modules', list: uiModules() }),
   onNotify: (n) => { log(`module notify ${n.module}: ${n.title}`); broadcast({ type: 'module-notify', ...n }); },
@@ -364,6 +371,7 @@ const sameOrigin = (req) => {
 /** 화면에서 누른 호출인가(업데이트 칸의 받아 놓기 · 고르기 — apply-now 의 문턱과 같은 기준). 출처 표시가 없는 로컬 호출은 아니다. */
 const pageCall = (req) => { const o = req.headers.origin; return o === `http://127.0.0.1:${PORT}` || o === `http://localhost:${PORT}` || (!o && req.headers['sec-fetch-site'] === 'same-origin'); };
 const MODULE_ACTION_RE =new RegExp(`^/api/modules/(${NAME_RE.source.slice(1, -1)})/(remove|restart)$`);
+const MODULE_GRANTS_RE = new RegExp(`^/api/modules/(${NAME_RE.source.slice(1, -1)})/grants$`);
 const CATALOG_INSTALL_RE = new RegExp(`^/api/catalog/(${NAME_RE.source.slice(1, -1)})/install$`);
 
 /** zip 버퍼 → 설치(zip 업로드·카탈로그 공용). 거부될 zip 이면 실행 중인 모듈을 건드리지 않고(F6), 실패하면 돌던 모듈을 되살린다. { status, body }. */
@@ -402,7 +410,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && p === '/api/settings') return json(res, 200, settings.get());
     if (req.method === 'PUT' && p === '/api/settings') {
-      const b = await readBody(req); const saved = settings.set(b);
+      const b = await readBody(req);
+      // 모듈 창구의 동의(moduleGrants)는 이 길로 바꾸지 못한다 — 화면에서 누른 호출만 받는 /api/modules/<이름>/grants 로만(대화의 에이전트가 스스로 켜지 못하게).
+      if (b && typeof b === 'object' && !Array.isArray(b)) delete b.moduleGrants;
+      const saved = settings.set(b);
       // 붙어 있는 화면 모두에 알린다 — 다른 창(브라우저 탭)이 옛 사본을 들고 있다가 나중에 통째로 저장해 이 변경을 되돌리지 않게
       try { if (b && typeof b === 'object' && !Array.isArray(b)) { const { updatedAt: _drop, ...patch } = b; broadcast({ type: 'settings', patch, updatedAt: saved.updatedAt, from: String(req.headers['x-iris-client'] || '').slice(0, 40) }); } } catch {}
       return json(res, 200, saved);
@@ -651,6 +662,22 @@ const server = http.createServer(async (req, res) => {
         json(res, 200, r); log('update apply-now: shutting down for the updater'); setTimeout(shutdown, 300); return;   // ⏻ 와 같은 경로 — 적용기가 폴더를 바꾸고 다시 띄운다
       }
     }
+    // 모듈 창구의 동의(계약 v2): 화면에서 누른 호출만 받는다. 그 모듈이 쓴다고 적은 창구만 켤 수 있다. 로그에는 이름과 켬 · 끔만.
+    const mg = p.match(MODULE_GRANTS_RE);
+    if (mg && req.method === 'POST') {
+      if (!sameOrigin(req) || !pageCall(req)) { log(`403 module grants: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { ok: false, error: 'forbidden origin' }); }
+      const name = mg[1]; const row = mods.list().find((m) => m.name === name);
+      if (!row) return json(res, 404, { ok: false, error: 'no such module' });
+      const b = await readBody(req).catch(() => null);
+      const keys = b && typeof b === 'object' && !Array.isArray(b) ? USES.filter((k) => k in b) : [];
+      if (!keys.length || keys.some((k) => typeof b[k] !== 'boolean' || (b[k] && !row.uses.includes(k)))) return json(res, 400, { ok: false, error: 'bad grants' });
+      const all = moduleGrants(); const next = { calendar: all[name]?.calendar === true, reader: all[name]?.reader === true };
+      for (const k of keys) next[k] = b[k];
+      settings.set({ moduleGrants: { ...all, [name]: next } });
+      log(`module grants ${name}: ${USES.map((k) => `${k}=${next[k] ? 'on' : 'off'}`).join(' ')}`);
+      mods.grantsChanged(name);
+      return json(res, 200, { ok: true, grants: mods.list().find((m) => m.name === name)?.grants || { calendar: false, reader: false } });
+    }
     const mm = p.match(MODULE_ACTION_RE);
     if (mm && req.method === 'POST') {
       if (!sameOrigin(req)) { log(`403 module ${mm[2]}: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
@@ -843,6 +870,7 @@ function shutdown() {
   try { broadcast({ type: 'shutdown', phase: 'start' }); } catch {}
   let plannerHidden = null; // 플래너의 숨은 호출을 끝내려 했으면 { pid, gone } — 끝내지 못했으면 보고에 남긴다
   try { plannerHidden = planner.stop(); clearInterval(plannerDrainTimer); } catch {} // 플래너: 규칙 점검 · 받아 둔 말 정리를 멈추고, 돌던 숨은 호출은 그 가계도만 끝낸다
+  try { moduleReader.stop(); } catch {} // 모듈이 청한 읽기(숨은 호출)가 돌고 있으면 그 프로세스만 끝낸다
   shuttingDown = (async () => {
     await Promise.race([mods.stopAll(), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
     let report = null;

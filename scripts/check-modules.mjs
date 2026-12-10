@@ -86,10 +86,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-face-modules-'));
   ok(semverGte('2.43.0', '2.43.0') && semverGte('2.43.1', '2.43.0') && semverGte('3.0.0', '2.99.9') && !semverGte('2.42.9', '2.43.0'), 'semverGte');
   ok(validateInfo({ name: 'good', contract: 1, grade: 0, minFace: '2.43.0', version: '1.0.0' }, FACE).ok, 'validateInfo: 정상');
   ok(validateInfo({ name: 'Bad Name', contract: 1, grade: 0, version: '1' }, FACE).status === 'incompatible', 'validateInfo: 이름 규칙 위반 → incompatible');
-  ok(validateInfo({ name: 'c2', contract: 2, grade: 0, version: '1' }, FACE).status === 'incompatible', 'validateInfo: 계약 v2 → incompatible');
+  ok(validateInfo({ name: 'c2', contract: 2, grade: 0, version: '1' }, FACE).ok && CONTRACT === 2, 'validateInfo: 계약 v2 = 받는다(본체가 아는 가장 새 계약 = 2)');
+  ok(validateInfo({ name: 'c3', contract: 3, grade: 0, version: '1' }, FACE).status === 'incompatible' && validateInfo({ name: 'c0', contract: 0, grade: 0, version: '1' }, FACE).status === 'incompatible', 'validateInfo: 모르는 계약(3 · 0) → incompatible');
   ok(validateInfo({ name: 'newer', contract: 1, grade: 0, minFace: '9.0.0', version: '1' }, FACE).status === 'incompatible', 'validateInfo: minFace 초과 → incompatible');
   ok(validateInfo({ name: 'g1', contract: 1, grade: 1, version: '1' }, FACE).status === 'grade-unsupported', 'validateInfo: 등급 1 → grade-unsupported');
-  mkmod('good'); mkmod('c2', { contract: 2 }); mkmod('g1', { grade: 1 });
+  mkmod('good'); mkmod('c2', { contract: 3 }); mkmod('g1', { grade: 1 });
   fs.mkdirSync(path.join(tmp, 'mods', 'noentry')); fs.writeFileSync(path.join(tmp, 'mods', 'noentry', 'module.json'), JSON.stringify({ name: 'noentry', contract: 1, grade: 0, version: '1' }));
   fs.mkdirSync(path.join(tmp, 'mods', 'notjson')); fs.writeFileSync(path.join(tmp, 'mods', 'notjson', 'module.json'), '{oops');
   fs.writeFileSync(path.join(tmp, 'mods', 'stray.txt'), 'x');
@@ -97,7 +98,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-face-modules-'));
   host.scan();
   const by = Object.fromEntries(host.list().map(m => [m.name, m]));
   ok(Object.keys(by).sort().join(',') === 'c2,g1,good,noentry,notjson', 'scan: 폴더 5개 모두 목록에(파일은 무시)');
-  ok(by.good.status === 'stopped' && by.good.contract === CONTRACT && by.good.official === false, 'scan: 정상 모듈 = stopped·비공식(.official 없음)');
+  ok(by.good.status === 'stopped' && by.good.contract === 1 && by.good.official === false, 'scan: 정상 모듈 = stopped·비공식(.official 없음)');
+  ok(Array.isArray(by.good.uses) && by.good.uses.length === 0 && Array.isArray(by.good.views) && by.good.views.length === 0, 'scan: 계약 1 모듈은 쓰는 창구 · 보기가 없다');
   ok(by.c2.status === 'incompatible' && by.g1.status === 'grade-unsupported', 'scan: 계약·등급 상태');
   ok(by.noentry.status === 'incompatible' && /entry/.test(by.noentry.reason), 'scan: entry 파일 없음 → incompatible(reason 에 entry)');
   ok(by.notjson.status === 'incompatible' && /json/i.test(by.notjson.reason), 'scan: module.json 깨짐 → incompatible');
@@ -262,7 +264,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   ok(inspectZip(pack([...base, { name: '../../daemon/server.mjs', data: Buffer.from('x') }], true), { faceVersion: FACE, keys: KEYS }).errors.some(e => /unsafe path/.test(e)), 'install: zip slip(../) 거부');
   ok(inspectZip(pack([...base, { name: 'C:\\\\evil.txt', data: Buffer.from('x') }], true), { faceVersion: FACE, keys: KEYS }).errors.some(e => /unsafe path/.test(e)), 'install: 절대경로 항목 거부');
   ok(inspectZip(pack(base.filter(f => f.name !== 'index.mjs'), true), { faceVersion: FACE, keys: KEYS }).errors.some(e => /entry/.test(e)), 'install: entry 없음 거부');
-  ok(inspectZip(pack([{ ...base[0], data: Buffer.from(JSON.stringify({ name: 'inst', contract: 2, grade: 0, version: '1' })) }, base[1]], true), { faceVersion: FACE, keys: KEYS }).errors.some(e => /contract/.test(e)), 'install: 계약 v2 거부');
+  ok(inspectZip(pack([{ ...base[0], data: Buffer.from(JSON.stringify({ name: 'inst', contract: 3, grade: 0, version: '1' })) }, base[1]], true), { faceVersion: FACE, keys: KEYS }).errors.some(e => /contract/.test(e)), 'install: 계약 v2 거부');
   ok(inspectZip(zipWrite(base), { faceVersion: FACE, keys: KEYS }).errors.some(e => /manifest\.json missing/.test(e)), 'install: manifest 없음 거부');
   ok(inspectZip(pack([...base, { name: '.official', data: Buffer.from('{}') }], false), { faceVersion: FACE, keys: KEYS }).errors.some(e => /reserved path/.test(e)), 'install: zip 안 .official 항목은 예약 이름으로 거부');
   ok(inspectZip(pack([...base, { name: 'state/x.txt', data: Buffer.from('x') }], false), { faceVersion: FACE, keys: KEYS }).errors.some(e => /reserved path/.test(e)), 'install: zip 안 state/ 항목 거부');
@@ -382,6 +384,52 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const settingsSrc = fs.readFileSync(new URL('../app/settings.js', import.meta.url), 'utf8');
   const styleSrc = fs.readFileSync(new URL('../app/style.css', import.meta.url), 'utf8');
   ok(/m\.recommended \? '<span class="mod-tag rec">추천<\/span>'/.test(settingsSrc) && /\.mod-tag\.rec\s*\{/.test(styleSrc), '설정 → 확장 모듈: 미설치 줄에 추천 꼬리표(스타일 포함)');
+}
+
+// ---- 8) 계약 v2(2026-12-11): 쓰는 창구(달력 · 읽는 아이리스) · 사용자 동의 · 보기 · 보기별 배지 ----
+{
+  const FACE = '2.111.0';
+  const FIX2 = path.resolve('scripts/fixtures/contract2-module/index.mjs');
+  const base = path.join(tmp, 'mods8');
+  const put = (name, info) => { const d = path.join(base, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'module.json'), JSON.stringify({ name, label: name, icon: 'plug', version: '1.0.0', grade: 0, entry: 'index.mjs', ...info })); fs.copyFileSync(FIX2, path.join(d, 'index.mjs')); };
+  const VIEWS = [{ key: 'human', label: 'Human', icon: 'person' }, { key: 'agent', label: 'Agent', icon: 'robot' }];
+  put('two', { contract: 2, uses: ['calendar', 'reader', 'sessions'], views: VIEWS });
+  put('plain2', { contract: 2 });
+  put('one', { contract: 1, uses: ['calendar', 'reader'], views: VIEWS });
+  put('badviews', { contract: 2, views: [{ key: 'Human', label: 'x', icon: 'plug' }, { key: 'b', label: 'y', icon: 'plug' }] });
+  const logs = []; const notes = []; const calls = []; let G = {}; let boom = false;
+  const coded = (code) => Object.assign(new Error(code), { code });
+  const bridge = {
+    calendar: { call: (mod, what, args) => { calls.push(['cal', mod, what, JSON.stringify(args)]); if (boom) throw new Error('disk'); return { rev: '7', items: [] }; } },
+    reader: { call: async (mod, args) => { calls.push(['ai', mod, args.system, args.prompt]); if (boom) throw coded('busy'); return { text: 'READ:' + args.prompt }; } },
+  };
+  const host = new ModuleHost({ dir: base, faceVersion: FACE, log: (m) => logs.push(m), onNotify: (n) => notes.push(`${n.module}|${n.title}`), bridge, grants: () => G, restartDelayMs: 50 });
+  host.scan();
+  const by = () => Object.fromEntries(host.list().map((m) => [m.name, m]));
+  ok(by().two.status === 'stopped' && by().two.uses.join(',') === 'calendar,reader', '계약 2: 쓰는 창구는 아는 낱말만(모르는 낱말은 뺀다)');
+  ok(JSON.stringify(by().two.views.map((v) => [v.key, v.label, v.icon, v.badge])) === '[["human","Human","person",0],["agent","Agent","robot",0]]', '계약 2: 보기 목록(열쇠 · 이름 · 아이콘 · 배지)');
+  ok(by().one.uses.length === 0 && by().one.views.length === 0, '계약 2: 계약 1 모듈이 적은 uses · views 는 읽지 않는다');
+  ok(by().badviews.status === 'stopped' && by().badviews.views.length === 0, '계약 2: 보기 모양이 어긋나면 보기 없음(단추 하나) — 모듈은 그대로 뜬다');
+  ok(by().two.grants.calendar === false && by().two.grants.reader === false, '계약 2: 동의 전에는 두 창구 모두 꺼짐');
+  host.startAll(); await sleep(1500);
+  ok(notes.includes('two|hello 2') && notes.includes('plain2|hello 2') && notes.includes('one|hello 1'), '계약 2: hello 에는 그 모듈이 적은 계약 번호를 싣는다(계약 1 모듈은 지금까지처럼 1)');
+  ok(notes.includes('two|grants 1 --') && !notes.some((n) => /^one\|grants/.test(n)), '계약 2: 시작 직후 grants 를 한 번 알린다 · 계약 1 모듈에는 보내지 않는다');
+  ok(notes.includes('two|cal c1 no unavailable') && notes.includes('two|ai a1 no unavailable') && calls.length === 0, '계약 2: 동의가 없으면 unavailable 로 답하고 창구를 부르지 않는다');
+  ok(logs.some((l) => /plain2 dropped: cal/.test(l)) && logs.some((l) => /plain2 dropped: ai/.test(l)) && !notes.some((n) => /^plain2\|(cal|ai) /.test(n)), '계약 2: 쓴다고 적지 않은 모듈의 cal · ai 는 버린다(dropped)');
+  ok(logs.some((l) => /one dropped: cal/.test(l)) || !notes.some((n) => /^one\|cal/.test(n)), '계약 2: 계약 1 모듈의 cal 은 버린다');
+  ok(logs.some((l) => /two dropped: cal \(bad id\)/.test(l)), '계약 2: 번호 모양이 어긋난 청은 버린다');
+  ok(by().two.badge === 3 && host.mods.get('two').badges.agent === 2 && host.mods.get('two').badges.nope === undefined, '계약 2: 보기별 배지 — 아는 보기만 받는다 · 전체 배지는 따로');
+  ok(by().two.views.map((v) => v.key).join(',') === 'human', '계약 2: views 로 지금 보일 보기를 고른다(모르는 열쇠는 뺀다)');
+  G = { two: { calendar: true, reader: true }, plain2: { calendar: true, reader: true }, one: { calendar: true, reader: true } };
+  host.grantsChanged(); await sleep(700);
+  ok(notes.includes('two|grants 2 CR') && notes.includes('plain2|grants 2 --') && by().plain2.grants.calendar === false, '계약 2: 동의가 바뀌면 다시 알린다 · 쓴다고 적지 않은 창구는 동의가 있어도 꺼짐');
+  ok(notes.includes('two|cal c2 ok {"rev":"7","items":[]}') && notes.includes('two|ai a2 ok READ:p2'), '계약 2: 동의가 있으면 창구의 답을 돌려준다');
+  ok(calls.length === 2 && calls.every((c) => c[1] === 'two') && calls[0].join('|') === 'cal|two|busy|{"fromMs":1,"toMs":2}' && calls[1].join('|') === 'ai|two|s|p2', '계약 2: 창구에는 모듈 이름 · 청한 일 · 인자만 넘긴다');
+  ok(!logs.some((l) => /READ:|p2/.test(l)), '계약 2: 로그에 모듈이 준 글 · 답을 싣지 않는다');
+  boom = true; host.grantsChanged('two'); await sleep(700);
+  ok(notes.includes('two|cal c3 no failed') && notes.includes('two|ai a3 no busy'), '계약 2: 창구가 실패하면 정해진 낱말로만 답한다(모르는 오류 = failed)');
+  ok(!notes.includes('plain2|grants 3 --'), '계약 2: grantsChanged(이름) 은 그 모듈에만 알린다');
+  await host.stopAll();
 }
 
 // ---- 끝 ----

@@ -285,8 +285,29 @@ window.Settings = (() => {
         meta = `<span class="mod-tag">미설치</span>${m.recommended ? '<span class="mod-tag rec">추천</span>' : ''}${esc(m.desc)}`;
         actions = `<button class="text-btn accent" data-act="install" ${busy ? 'disabled' : ''} title="최신 릴리스를 내려받아 서명을 확인한 뒤 설치합니다">${busy ? '설치 중…' : '설치'}</button>`;
       }
-      return `<div class="mod-row" data-mod="${esc(m.name)}"><span class="mod-ic">${Icons.svg(m.icon, 18)}</span><span class="mod-text"><b>${esc(m.label)}</b><small>${meta}</small></span><span class="dash-actions">${actions}</span></div>`;
+      return `<div class="mod-row" data-mod="${esc(m.name)}"><span class="mod-ic">${Icons.svg(m.icon, 18)}</span><span class="mod-text"><b>${esc(m.label)}</b><small>${meta}</small></span><span class="dash-actions">${actions}</span></div>${m.installed ? grantRows(m) : ''}`;
     }).join('');
+  }
+  // 모듈이 쓰겠다고 밝힌 창구(계약 v2)의 동의 스위치 — 사용자가 켠 것만 모듈에 열린다. 글은 본체가 정한 것만 쓴다(모듈이 준 글자를 넣지 않는다).
+  const GRANTS = {
+    calendar: ['달력 쓰기', '이 모듈이 내 달력에서 바쁜 시간을 읽고 일정을 더할 수 있습니다. 메모와 대화는 볼 수 없습니다.'],
+    reader: ['받은 글을 AI 로 읽기', '상대가 보낸 글을 내 Claude(없으면 Codex)가 읽습니다. 읽는 쪽은 파일도 달력도 볼 수 없고, 요금제 사용량이 조금 듭니다.'],
+  };
+  function grantRows(m) {
+    const uses = Array.isArray(m.uses) ? m.uses.filter((u) => GRANTS[u]) : [];
+    return uses.map((u) => `<label class="st-opt child mod-grant" data-mod="${esc(m.name)}"><span class="st-opt-text">${GRANTS[u][0]}<small>${GRANTS[u][1]}</small></span><input class="sw" type="checkbox" data-grant="${u}" ${m.grants && m.grants[u] === true ? 'checked' : ''}></label>`).join('');
+  }
+  async function setGrant(box) {
+    const name = box.closest('[data-mod]')?.dataset.mod; const key = box.dataset.grant; const want = box.checked;
+    if (!name || !GRANTS[key]) return;
+    box.disabled = true;
+    try {
+      const r = await fetch(`/api/modules/${encodeURIComponent(name)}/grants`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [key]: want }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(String(d.error || r.status));
+      box.checked = d.grants?.[key] === true;
+    } catch (e) { box.checked = !want; Dialog.error({ title: '설정을 바꾸지 못했습니다', message: 'IRIS 를 다시 켠 뒤 한 번 더 해 주세요.', detail: e.message }); }
+    box.disabled = false;
   }
   const ACT_WORD = { remove: '제거', restart: '재시작', install: '설치' };
   // 설치 중 상태는 여기 한 곳(installing)이 원천 — 헤더 버튼(main.js)은 isInstalling() 으로 읽고, 바뀔 때마다 'iris:mod-installing' 사건으로 다시 그린다(v2.56).
@@ -651,6 +672,7 @@ window.Settings = (() => {
     // 안티그래비티 판정을 켤 때 한 번 미리 읽어 둔다(2026-11-27) — 화면 잠금인 PC 에서 설정을 처음 열 때부터 「곧 열립니다」로 보이게(늦게 읽어 잠깐 고를 수 있어 보이지 않게)
     loadAgy().then(() => { authBadge(); if (open) { renderAuth(); syncAgyPerm(); renderNav(); } }).catch(() => {});
     $('#st-mods').addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (!b) return; modAct(b.closest('[data-mod]').dataset.mod, b.dataset.act); });
+    $('#st-mods').addEventListener('change', (e) => { const box = e.target.closest('input[data-grant]'); if (box) setGrant(box); });
     // 업데이트(v2.58): 절 머리 단추 하나 + 하루 1회 스위치. 상태는 데몬이 준다(웹소켓 방송은 main.js 가 onUpdate 로 넘긴다).
     window.UpdateChatView?.init(); // 「대화로 업데이트」 단추(app/update-chat.js)
     // 「적용 (받아 둠)」도 업데이트 칸을 연다(단추는 하나의 흐름으로 — 칸에서 고른 것만 적용한다). 받아 둔 것이니 설명 대화는 또 열지 않는다. 칸이 없으면 지금까지처럼 확인 카드로.
