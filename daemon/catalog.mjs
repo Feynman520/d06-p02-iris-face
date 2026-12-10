@@ -114,7 +114,14 @@ export async function fetchReleaseZip(entry, { fetchImpl = globalThis.fetch, max
   }
   let re; try { re = new RegExp(entry.release.asset); } catch { re = /\.zip$/; }
   const asset = (Array.isArray(rel?.assets) ? rel.assets : []).find(a => re.test(String(a?.name || '')) && typeof a?.browser_download_url === 'string');
-  if (!asset) throw new Error('release has no matching zip');
+  if (!asset) {
+    // 릴리스는 읽었는데 이 모듈의 묶음이 거기 없다(묶음 이름이 바뀌었거나, 묶음을 미러로만 내는 모듈). 마지막 확인 판이 있으면 미러에서 받는다.
+    const noZip = new Error('release has no matching zip');
+    const fb = entry.fallback;
+    if (!fb?.asset) throw noZip;
+    const fbBuf = await download(mirrorUrl(fb.asset), { fetchImpl, maxBytes, headers: { 'user-agent': 'IRIS-Face' } }).catch(() => { throw noZip; }); // 미러도 안 되면 원래 오류
+    return { version: String(fb.version), asset: String(fb.asset), url: mirrorUrl(fb.asset), buf: fbBuf, viaFallback: true };
+  }
   if (Number(asset.size) > maxBytes) throw new Error(`too large (${asset.size}B > ${maxBytes}B)`);
   let buf;
   try { buf = await download(asset.browser_download_url, { fetchImpl, maxBytes, headers: { 'user-agent': 'IRIS-Face' } }); }

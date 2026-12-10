@@ -381,6 +381,11 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   ok(await failsWith(fbEntry, blocked(403, false), /release lookup failed: HTTP 403/), 'catalog fallback: 미러도 안 되면 원래 오류(릴리스 조회 실패)를 그대로 알린다');
   ok(await failsWith({ ...fbBase }, blocked(403, true), /release lookup failed: HTTP 403/), 'catalog fallback: 마지막 확인 판이 없는 항목은 전과 같이 실패');
   ok(got.viaFallback === undefined, 'catalog fetch: 릴리스 조회가 되면 미러 길을 쓰지 않는다');
+  // 릴리스 조회는 됐는데 그 릴리스에 이 모듈의 묶음이 없을 때(묶음 이름이 바뀌었거나, 묶음을 미러로만 내는 모듈)도 마지막 확인 판을 미러에서 받는다.
+  const viaMirror3 = await fetchReleaseZip(fbEntry, { fetchImpl: blocked(200, true) });
+  ok(viaMirror3.viaFallback === true && viaMirror3.version === '1.3.0' && viaMirror3.buf.equals(fbZip), 'catalog fallback: 릴리스에 맞는 zip 이 없으면 미러에서 마지막 확인 판');
+  ok(await failsWith(fbEntry, blocked(200, false), /no matching zip/), 'catalog fallback: 맞는 zip 도 없고 미러도 안 되면 원래 오류(맞는 zip 없음)');
+  ok(await failsWith({ ...fbBase }, blocked(200, true), /no matching zip/), 'catalog fallback: 마지막 확인 판이 없는 항목은 맞는 zip 이 없으면 전과 같이 거부');
   const settingsSrc = fs.readFileSync(new URL('../app/settings.js', import.meta.url), 'utf8');
   const styleSrc = fs.readFileSync(new URL('../app/style.css', import.meta.url), 'utf8');
   ok(/m\.recommended \? '<span class="mod-tag rec">추천<\/span>'/.test(settingsSrc) && /\.mod-tag\.rec\s*\{/.test(styleSrc), '설정 → 확장 모듈: 미설치 줄에 추천 꼬리표(스타일 포함)');

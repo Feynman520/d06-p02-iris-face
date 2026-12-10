@@ -218,6 +218,27 @@ let up;
   ok(seen.some(u => /latest\.json$/.test(u)), '두 갈래: 사전 공개를 거른 뒤 미러 latest.json 을 읽는다');
 }
 
+// ---- 7c) 릴리스에 이 모듈의 묶음이 없을 때(묶음 이름이 바뀜 · 묶음을 미러로만 냄): 카탈로그의 마지막 확인 판을 새 판으로 본다 ----
+{
+  const { loadCatalog, mirrorUrl } = await import('../daemon/catalog.mjs');
+  const fb = loadCatalog().find(c => c.name === 'cowork')?.fallback;
+  // 실제 모습: 그 저장소의 최신 릴리스에는 옛 이름의 묶음만 있다.
+  const oldOnly = (url, opts) => /d06-p04-iris-messenger\/releases\/latest$/.test(url)
+    ? Promise.resolve(R(200, rel('iris-messenger--v0.4.3', [asset('iris-messenger-v0.4.3.zip', 10), asset('iris-messenger-v0.4.3.zip.sha256', 80)], '옛 이름')))
+    : fakeFetch(url, opts);
+  const u1 = new Updater({ root, faceRoot: faceHome, stateDir: fs.mkdtempSync(path.join(tmp, 'st-fb-')), modulesDir, keys: KEYS, now: () => nowMs, log: () => {}, broadcast: () => {}, fetchImpl: oldOnly });
+  const i1 = await u1.check();
+  ok(!!fb && i1.latest.cowork?.version === fb.version && i1.latest.cowork.asset === fb.asset && i1.latest.cowork.viaMirror === true, '마지막 확인 판: 릴리스에 맞는 zip 이 없으면 카탈로그의 마지막 확인 판을 새 판으로 본다', JSON.stringify(i1.latest.cowork || null));
+  ok(i1.latest.cowork?.url === mirrorUrl(fb?.asset) && i1.latest.cowork?.sha256Url === mirrorUrl(`${fb?.asset}.sha256`), '마지막 확인 판: 묶음과 .sha256 은 미러 주소');
+  ok(!String(i1.checkError || '').includes('IRIS Cowork'), '마지막 확인 판: 확인 오류로 적지 않는다', String(i1.checkError));
+  // 마지막 확인 판이 없는 카탈로그는 전과 같이 오류로 알린다.
+  const bare = path.join(tmp, 'catalog-nofb.json');
+  fs.writeFileSync(bare, JSON.stringify({ modules: [{ name: 'cowork', label: 'x', release: { api: 'https://api.github.com/repos/Feynman520/d06-p04-iris-messenger/releases/latest', asset: '^iris-cowork-v.*\\.zip$' } }] }), 'utf8');
+  const u2 = new Updater({ root, faceRoot: faceHome, stateDir: fs.mkdtempSync(path.join(tmp, 'st-fb2-')), modulesDir, keys: KEYS, catalogFile: bare, now: () => nowMs, log: () => {}, broadcast: () => {}, fetchImpl: oldOnly });
+  const i2 = await u2.check();
+  ok(String(i2.checkError || '').includes('release has no matching zip'), '마지막 확인 판: 없는 카탈로그는 전과 같이 「맞는 zip 없음」', String(i2.checkError));
+}
+
 // ---- 8) 설정 토글 · 타이머 끔 플래그 ----
 {
   const t = new Updater({ root, faceRoot: faceHome, stateDir, modulesDir, keys: KEYS, fetchImpl: fakeFetch, now: () => nowMs });

@@ -189,7 +189,7 @@ export class Updater {
   /** 부품별 릴리스 주소·첨부 규칙. cowork 는 카탈로그에서(없으면 null = 확인하지 않음). */
   sources() {
     const cat = loadCatalog(this.catalogFile).find(c => c.name === COWORK_MODULE);
-    return { face: PART_SOURCE.face, cowork: cat ? { api: cat.release.api, asset: cat.release.asset } : null, package: PART_SOURCE.package };
+    return { face: PART_SOURCE.face, cowork: cat ? { api: cat.release.api, asset: cat.release.asset, fallback: cat.fallback || null } : null, package: PART_SOURCE.package };
   }
 
   /** 새 판이 있는 부품(화면 표시용). 구조판·IRIS 창 둘 다 새 판이면 표시는 둘 다 한다. */
@@ -261,7 +261,19 @@ export class Updater {
     }
     let re; try { re = new RegExp(src.asset); } catch { re = /\.zip$/; }
     const zip = assets.find(a => re.test(String(a?.name || '')) && typeof a?.browser_download_url === 'string');
-    if (!zip) throw new Error('release has no matching zip');
+    if (!zip) {
+      // 릴리스는 읽었는데 이 부품의 묶음이 거기 없다(묶음 이름이 바뀌었거나, 묶음을 미러로만 내는 모듈). 카탈로그의 마지막 확인 판이 있으면
+      // 그 판을 새 판으로 본다(catalog.mjs fetchReleaseZip 과 같은 규칙) — 묶음 · .sha256 은 미러에서 받고 서명 검사는 같은 설치 길이 한다.
+      const fb = src.fallback;
+      if (fb?.version && fb?.asset) {
+        this.log?.(`update: ${name || src.api} release has no matching zip → catalog fallback ${fb.version} (mirror)`);
+        return {
+          version: String(fb.version), tag: '', asset: String(fb.asset), url: mirrorUrl(fb.asset), size: 0,
+          sha256Url: mirrorUrl(`${fb.asset}.sha256`), sigUrl: null, publishedAt: null, notes: '', viaMirror: true,
+        };
+      }
+      throw new Error('release has no matching zip');
+    }
     const byName = (name) => assets.find(a => String(a?.name || '') === name)?.browser_download_url || null;
     return {
       version: versionFromTag(rel?.tag_name), tag: String(rel?.tag_name || ''), asset: String(zip.name),
