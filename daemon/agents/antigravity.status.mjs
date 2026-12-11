@@ -19,7 +19,7 @@ import { agyExe, connection } from './antigravity.mjs';
 import * as gate from './antigravity.gate.mjs';
 import { soulRoot } from '../paths.mjs';
 import { cliHome } from './antigravity.setup.mjs';
-import { groupModels, fitDefault } from './antigravity.models.mjs';
+import { groupModels, fitDefault, withUnavailable, DEFAULT_TIER_RE, HAND_LIST } from './antigravity.models.mjs';
 import { isLocked, lockedStatus } from './antigravity.lock.mjs';
 
 const FACE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -103,11 +103,11 @@ export function parseUsage(stdout, { code = 0, stderr = '' } = {}) {
   return { state: 'ok', groups: out, at, detail: '' };
 }
 
-/** 헤더 배터리 하나에 보일 값: Gemini 4 Argon 주간(기본 모델) → 없으면 첫 주간. 남은 비율(1 = 가득) */
+/** 헤더 배터리 하나에 보일 값: 기본 모델(가운데 등급 — Carbon · 옛 판은 Argon)의 주간 → 없으면 첫 주간. 남은 비율(1 = 가득) */
 export function headline(r) {
   if (!r || r.state !== 'ok') return null;
   const all = r.groups.flatMap((g) => g.buckets.map((b) => ({ ...b, group: g.name })));
-  const pick = all.find((b) => /argon/i.test(b.group) && b.window === 'weekly') || all.find((b) => b.window === 'weekly') || all[0];
+  const pick = all.find((b) => DEFAULT_TIER_RE.test(b.group) && b.window === 'weekly') || all.find((b) => b.window === 'weekly') || all[0];
   return pick ? { group: pick.group, window: pick.window, remaining: pick.remaining, reset: pick.reset } : null;
 }
 
@@ -232,11 +232,18 @@ export function parseModels(stdout) {
 /**
  * agy models 의 줄들(정확한 이름 그대로)을 화면 목록(모델 + 사고 깊이, 다른 회사 모델 제외 — antigravity.models.mjs)으로 묶어 입힌다.
  * 묶고 나서 남는 줄이 없으면(구글 모델이 하나도 없는 목록) 목록을 바꾸지 않는다. 기본값이 목록에 없으면 목록 안에서 다시 고른다.
+ * 2026-12-11(사용자 규칙): 손 표에는 있는데 이 목록에 없는 모델(연결된 계정이 못 쓰는 모델 — 무료 계정의 Neon · Carbon 등)은
+ * 지우지 않고 disabled 줄로 뒤에 붙인다(이름은 보이되 고르지 못한다). known = 전체 목록(기본 = 손 표, 시험이 바꿔 넣는다).
  */
-export function applyModels(table, list) {
-  const rows = groupModels(list);
-  if (!rows.length) return false;
-  const def = fitDefault(table.default, rows);
+// 그 표의 원래 기본값(처음 입힐 때의 값). 기본 모델을 고를 수 없어 다른 줄로 옮겨 갔더라도, 다시 고를 수 있게 되면 원래 기본으로 돌아온다
+// (옮겨 간 값에서 다시 고르면 무료 계정 목록을 한 번 본 뒤로는 계속 그 모델이 기본으로 남는다).
+const HOME_DEFAULT = new WeakMap();
+export function applyModels(table, list, { known = HAND_LIST } = {}) {
+  const avail = groupModels(list);
+  if (!avail.length) return false;
+  const rows = withUnavailable(avail, groupModels(known));
+  if (!HOME_DEFAULT.has(table)) HOME_DEFAULT.set(table, { ...table.default });
+  const def = fitDefault(HOME_DEFAULT.get(table), rows);
   if (JSON.stringify(table.models) === JSON.stringify(rows) && def.model === table.default.model && def.effort === table.default.effort) return false;
   table.models.splice(0, table.models.length, ...rows);
   table.default.model = def.model; table.default.effort = def.effort;
@@ -261,7 +268,16 @@ export function refreshModels(table, { log = () => {} } = {}) {
   let fromCache = false;
   if (!cacheTried) {
     cacheTried = true;
-    try { const c = JSON.parse(fs.readFileSync(MODELS_FILE, 'utf8')); if (c.key === key && Array.isArray(c.models) && applyModels(table, c.models)) { fromCache = true; log(`models: antigravity 저장한 목록 ${c.models.length}개(${c.at})`); } } catch {}
+    try {
+      const c = JSON.parse(fs.readFileSync(MODELS_FILE, 'utf8'));
+      // 같은 실행 파일 · 같은 길에서 읽은 목록 = 그대로 쓴다. agy 만 업데이트된 경우(길은 같음)의 지난 목록 = **새로 읽힐 때까지만** 쓴다(2026-12-11):
+      // 어느 모델을 고를 수 있는지는 계정이 정하므로, 한도 소진 · 로그인 문제로 새 목록을 못 읽는 동안에도 "전부 고를 수 있음"(손 표)보다 지난 목록이 맞다.
+      // 이름은 그때 agy 가 준 정확한 이름 그대로다(지어내지 않는다 — 새 agy 가 모르는 이름이면 대화 화면에 오류가 보인다). 곧바로 다시 묻는 것은 아래 그대로.
+      const sameRoute = typeof c.key === 'string' && c.key.split('|')[2] === connection;
+      if (Array.isArray(c.models) && (c.key === key || sameRoute) && applyModels(table, c.models)) {
+        fromCache = true; log(`models: antigravity 저장한 목록 ${c.models.length}개(${c.at}${c.key === key ? '' : ' · 지난 판의 agy 에서 읽은 것 — 새로 읽힐 때까지'})`);
+      }
+    } catch {}
   }
   if (key === modelsKey && Date.now() - modelsAt < 6 * 3600_000) return Promise.resolve(fromCache);
   if (modelsRun) return modelsRun.then((ch) => ch || fromCache);
@@ -284,7 +300,7 @@ export function refreshModels(table, { log = () => {} } = {}) {
     modelsKey = key; modelsAt = Date.now();
     try { fs.mkdirSync(STATE, { recursive: true }); fs.writeFileSync(MODELS_FILE, JSON.stringify({ at: now(), key, models: list }, null, 2) + '\n', 'utf8'); } catch {}
     const changed = applyModels(table, list);
-    if (changed) log(`models: antigravity ${list.length}개 읽음 → 화면 ${table.models.length}줄 ${table.models.map((m) => `${m.id}[${m.efforts.join('/')}]`).join(', ')}`);
+    if (changed) log(`models: antigravity ${list.length}개 읽음 → 화면 ${table.models.length}줄 ${table.models.map((m) => `${m.id}[${m.disabled ? '못 씀' : m.efforts.join('/')}]`).join(', ')}`);
     return changed || fromCache;
   });
   return modelsRun;

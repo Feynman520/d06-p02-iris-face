@@ -23,18 +23,20 @@ export const table = {
   // 5.6 계열은 저장된 선택(localStorage iris.sel)과의 호환을 위해 "(구)" 표시로 남긴다. gpt-5.5 는 2026-10-14 은퇴라 넣지 않는다.
   // 2026-10-27: GPT-6.1 Sol(최신 주력, 기본)·GPT-6.1 Terra 추가(코덱스 0.164.0 models_cache.json 실측, 둘 다 ultra 까지).
   //   gpt-6-sol 은 코덱스가 "Previous generation" 으로 내려 "(이전)" 표시. Luna 는 6.1 판이 없어 gpt-6-luna 가 그대로 최신.
+  // 2026-12-11(사용자 규칙 "앞으로 계속 최신 모델이 나올 텐데"): 순서 · 꼬리표 · 기본 모델은 **코덱스가 주는 목록을 따른다**(daemon/models.mjs codexModelsFrom —
+  //   순서 = 코덱스의 priority, 설명이 "Previous generation" = 「(이전)」, "Legacy" = **목록에서 뺀다**, 기본 = 목록의 첫 모델).
+  //   아래 손 표는 코덱스에게서 목록을 얻지 못했을 때만 쓰는 예비다(코덱스 0.175.0 models_cache.json 실측 — GPT-6.2 Sol · Astra 추가, 6.1-sol · 6-astra 는 이전 세대).
+  //   옛 모델(Legacy — gpt-6-sol · 5.6 계열)은 손 표에도 두지 않는다. 그 모델로 연 대화의 재개는 쓰던 이름 그대로다(agents.mjs keepResumeModel).
   models: [
-    { id: 'gpt-6.1-sol',   label: 'gpt-6.1-sol' },
-    { id: 'gpt-6-astra',   label: 'gpt-6-astra' },
+    { id: 'gpt-6.2-sol',   label: 'gpt-6.2-sol' },
+    { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra' },
     { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra' },
-    { id: 'gpt-6-sol',     label: 'gpt-6-sol (이전)' },
+    { id: 'gpt-6.1-sol',   label: 'gpt-6.1-sol (이전)' },
+    { id: 'gpt-6-astra',   label: 'gpt-6-astra (이전)' },
     { id: 'gpt-6-luna',    label: 'gpt-6-luna',  efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-    { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra (구)' },
-    { id: 'gpt-5.6-sol',   label: 'gpt-5.6-sol (구)' },
-    { id: 'gpt-5.6-luna',  label: 'gpt-5.6-luna (구)', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   ],
   efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-  default: { model: 'gpt-6.1-sol', effort: 'medium' },
+  default: { model: 'gpt-6.2-sol', effort: 'medium' },
   // -a/--ask-for-approval · -s/--sandbox (빈 값 = 설정 파일 config.toml 대로)
   approvals: [{ id: '', label: '설정 파일대로' }, { id: 'never', label: '묻지 않음' }, { id: 'on-request', label: '모델이 필요할 때 묻기' }],
   sandboxes: [{ id: '', label: '설정 파일대로' }, { id: 'read-only', label: '읽기 전용' }, { id: 'workspace-write', label: '작업 폴더 쓰기' }, { id: 'danger-full-access', label: '전체 접근' }],

@@ -38,7 +38,10 @@ export function normalize(sel = {}) {
   const ad = ADAPTERS[agent];
   // 어댑터가 옛 모양의 선택값을 지금 모양으로 옮긴다(안티그래비티: 모델 칸에 정확한 이름이 통째로 있던 카드 → 모델 + 사고 깊이). 없는 어댑터 = 받은 그대로.
   if (ad.mapSel) sel = ad.mapSel(sel, a) || sel;
-  const modelInfo = a.models.find(m => m.id === sel.model) || a.models.find(m => m.id === a.default.model);
+  // 고를 수 없는 줄(disabled — 연결된 계정이 못 쓰는 모델, 이름만 보인다 · 2026-12-11)을 고른 값은 기본 모델로 옮긴다(화면도 같은 규칙).
+  // 그 모델로 이미 연 대화의 재개는 아래 keepActual 길(쓰던 정확한 이름 그대로)이라 여기서 바뀌지 않는다.
+  const picked = a.models.find(m => m.id === sel.model);
+  const modelInfo = (picked && !picked.disabled ? picked : null) || a.models.find(m => m.id === a.default.model) || a.models.find(m => !m.disabled) || a.models[0];
   const model = modelInfo.id;
   const efforts = modelInfo.efforts || a.efforts;
   // 모델 변경 시 지원되는 가장 가까운 이하 깊이로 조정(luna: ultra → max).

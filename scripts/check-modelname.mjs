@@ -94,6 +94,37 @@ ok(!cl.some((m) => m.id === 'gpt-6.1-sol'), '코덱스: 그 PC 가 모르는 gpt
 ok(cl.some((m) => m.id === 'gpt-7-new' && m.efforts?.join() === 'low,high') && !cl.some((m) => m.id === 'gpt-hidden'), '코덱스: 새 모델(목록 표시)은 더하고 숨김 모델은 뺌');
 ok(cl.every((m) => m.actual === m.id && m.label.replace(/ \((이전|구)\)$/, '') === m.id), '코덱스: 이름 = 넘기는 정확한 이름');
 ok(codexModelsFrom(stCodex, null).length === stCodex.length, '코덱스 목록 파일 없음 = 손 표 그대로');
+// 5-1. 2026-12-11 사용자 규칙("앞으로 계속 최신 모델이 나올 텐데"): 순서 · 꼬리표는 코덱스가 주는 목록을 따른다 — 옛 모델은 빼고, 이전 세대는 「(이전)」
+{
+  const live = M.parseCodexModels({ client_version: '0.175.0', models: [ // 0.175.0 models_cache.json 실측(설명 글 그대로, 일부러 순서를 섞음)
+    { slug: 'gpt-6-luna', visibility: 'list', priority: 8, description: 'Fast and affordable model for easier tasks.', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'max' }] },
+    { slug: 'gpt-6.1-sol', visibility: 'list', priority: 5, description: 'Previous generation model for coding and everyday work.' },
+    { slug: 'gpt-6.2-astra', visibility: 'list', priority: 2, description: 'Our most capable model for complex coding and professional work.' },
+    { slug: 'gpt-6-sol', visibility: 'list', priority: 7, description: 'Legacy model for coding and everyday work.' },
+    { slug: 'gpt-6.2-sol', visibility: 'list', priority: 1, description: 'Fast, go-to model for coding and everyday work.' },
+    { slug: 'gpt-5.6-luna', visibility: 'list', priority: 11, description: 'Legacy fast model for simpler tasks.' },
+    { slug: 'gpt-6-astra', visibility: 'list', priority: 6, description: 'Previous generation model for complex coding and professional work.' },
+    { slug: 'gpt-6.1-terra', visibility: 'list', priority: 3, description: 'Efficient model that excels at visual understanding.' },
+    { slug: 'gpt-reserve', visibility: 'hide', priority: 4, description: 'x' },
+  ] });
+  // 손 표가 낡았을 때(6.2 를 모르고, 6-sol 을 「(이전)」으로, 6.1-sol 을 꼬리표 없이 적어 둠)에도 코덱스의 설명이 이긴다
+  const got = codexModelsFrom(stCodex, live);
+  ok(got.map((m) => m.label).join(' | ') === 'gpt-6.2-sol | gpt-6.2-astra | gpt-6.1-terra | gpt-6.1-sol (이전) | gpt-6-astra (이전) | gpt-6-luna', `★ 코덱스 목록을 따름: 코덱스가 매긴 순서 · 이전 세대 = 「(이전)」 · 옛 모델(Legacy)은 뺌 · 새 모델은 제자리에 (${got.map((m) => m.label).join(' | ')})`);
+  ok(got.every((m) => m.actual === m.id) && got.find((m) => m.id === 'gpt-6-luna').efforts.join() === 'low,max' && !got.some((m) => /\((구|옛날)\)/.test(m.label)), '코덱스 목록을 따름: 이름 = 넘기는 이름 · 사고깊이 = 그 목록 · 「(구)」 줄 없음');
+  ok(M.codexTier({ description: 'Legacy coding model.' }) === 'old' && M.codexTier({ description: 'Previous generation model' }) === 'prev' && M.codexTier({ description: 'Our most capable' }) === 'now' && M.codexTier({}) === null && M.codexTier({ description: 'A legacy-free model' }) === 'now', '세대 판정: 설명의 첫 낱말로만(Legacy · Previous generation) · 설명이 없으면 모름');
+  // 설명이 없는 목록(옛 코덱스): 손 표의 꼬리표를 따르고, 손 표에 「(구)」로 남은 줄은 뺀다
+  const oldHand = [...stCodex, { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol (구)' }];
+  const plain = codexModelsFrom(oldHand, M.parseCodexModels({ models: [{ slug: 'gpt-5.6-sol', visibility: 'list', priority: 1 }, { slug: 'gpt-6-sol', visibility: 'list', priority: 2 }, { slug: 'gpt-6-astra', visibility: 'list', priority: 3 }] }));
+  ok(plain.map((m) => m.label).join(' | ') === 'gpt-6-sol (이전) | gpt-6-astra', '설명이 없는 목록: 손 표의 꼬리표를 따름 · 손 표의 「(구)」 줄은 뺌');
+  ok(codexModelsFrom(oldHand, null).map((m) => m.id).join() === stCodex.map((m) => m.id).join(), '목록을 못 얻음: 손 표 그대로(「(구)」 줄만 뺌)');
+  // 기본 모델 = 코덱스가 첫째로 꼽은 모델(새 모델이 나오면 기본도 따라간다)
+  const cx5 = path.join(tmp, 'codex5'); fs.mkdirSync(cx5);
+  fs.writeFileSync(path.join(cx5, 'models_cache.json'), JSON.stringify({ models: live.list }));
+  const AG5 = { claude: { models: [{ id: 'opus', label: 'x' }], default: { model: 'opus' } }, codex: { models: stCodex.map((m) => ({ ...m })), default: { model: 'gpt-6.1-sol', effort: 'medium' } } };
+  const log5 = [];
+  const cat5 = new NoCodexCatalog({ AGENTS: AG5, codexHome: cx5, cacheFile: path.join(tmp, 'scan-5.json'), resolve: () => null, ask: () => null, log: (m) => log5.push(m) });
+  ok(cat5.refresh({ force: true }) === true && AG5.codex.default.model === 'gpt-6.2-sol' && AG5.codex.default.effort === 'medium' && log5.some((l) => /codex 기본 모델 gpt-6\.1-sol → gpt-6\.2-sol/.test(l)), '★ 기본 모델: 목록에 남아 있는 옛 기본(6.1-sol) 대신 코덱스가 첫째로 꼽은 모델(6.2-sol) · 사고깊이 기본은 그대로 · 로그');
+}
 
 // 6. 붙이기: 실행 파일이 바뀌면(자동 업데이트) 다시 읽고 목록·기본값이 따라감 + normalize·buildCommand 가 정확한 이름을 넘김
 const AG = { claude: { models: [{ id: 'opus', label: 'Opus 5.5' }, { id: 'fable', label: 'Fable 5.1' }], default: { model: 'opus' } }, codex: { models: stCodex.map((m) => ({ ...m })), default: { model: 'gpt-6.1-sol' } } };
@@ -345,7 +376,7 @@ const BUNDLED = JSON.stringify({ models: [
 ] });
 cAnswer = () => M.parseCodexModels(BUNDLED); cClock += M.RETRY_MS;
 const chC = catC.refresh();
-ok(chC === true && cAsks === 2 && catC.info().codex.source === 'bundled' && AGc.codex.models.map((m) => m.id).join() === 'gpt-6-astra,gpt-6-luna,gpt-6.2-sol', `9-5 🔴 30분 뒤 코덱스에게 물어 회복: 모르는 모델(6.1-sol · 6-sol)은 빼고 새 모델(6.2-sol)은 더함 (${AGc.codex.models.map((m) => m.id).join()})`);
+ok(chC === true && cAsks === 2 && catC.info().codex.source === 'bundled' && AGc.codex.models.map((m) => m.id).join() === 'gpt-6.2-sol,gpt-6-astra,gpt-6-luna', `9-5 🔴 30분 뒤 코덱스에게 물어 회복: 모르는 모델(6.1-sol · 6-sol)은 빼고 새 모델(6.2-sol)은 코덱스가 매긴 자리(맨 앞)에 (${AGc.codex.models.map((m) => m.id).join()})`);
 ok(AGc.codex.models.every((m) => m.actual === m.id) && AGc.codex.models.find((m) => m.id === 'gpt-6.2-sol').efforts.join() === 'low,ultra' && !AGc.codex.models.some((m) => m.id === 'gpt-internal') && clog.some((l) => /코덱스에게 물음/.test(l)), '9-5 코덱스에게 물은 목록: 이름 = 넘기는 이름 · 사고깊이 · 숨김 모델 제외 · 로그');
 // 목록 파일이 다시 읽히면 파일이 먼저(계정에 맞게 걸러진 목록)
 fs.writeFileSync(path.join(cx3, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-6-astra', visibility: 'list', priority: 1 }] }));
@@ -357,7 +388,7 @@ const cx4 = path.join(tmp, 'codex4'); fs.mkdirSync(cx4);
 const AGn = { claude: { models: [{ id: 'opus', label: 'x' }], default: { model: 'opus' } }, codex: { models: stCodex.map((m) => ({ ...m })), default: { model: 'gpt-6.1-sol' } } };
 const catN = new NoCodexCatalog({ AGENTS: AGn, codexHome: cx4, cacheFile: path.join(tmp, 'scan-n.json'), resolve: () => null, ask: noAsk, askCodex: () => M.parseCodexModels(BUNDLED) });
 catN.refresh({ force: true });
-ok(catN.info().codex.source === 'bundled' && AGn.codex.default.model === 'gpt-6-astra' && !AGn.codex.models.some((m) => m.id === 'gpt-6.1-sol'), '9-5 목록 파일 없음: 코덱스에게 물어 맞춤(기본 모델도 있는 모델로)');
+ok(catN.info().codex.source === 'bundled' && AGn.codex.default.model === 'gpt-6.2-sol' && !AGn.codex.models.some((m) => m.id === 'gpt-6.1-sol'), '9-5 목록 파일 없음: 코덱스에게 물어 맞춤(기본 모델 = 그 목록의 첫 모델)');
 // 묻는 명령: 네트워크 없는 내장 목록(--bundled) · 세션과 같은 길(PATH) · 실패는 조용히 null
 let cSp = null;
 const viaC = M.askCodexModels({ env: { X: '1' }, spawn: (cmd, args, opt) => { cSp = { cmd, args, opt }; return { status: 0, stdout: BUNDLED }; } });

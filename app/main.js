@@ -63,7 +63,7 @@
     bar.hidden = false;
     if (p.complete) setupHideTimer = setTimeout(() => { bar.hidden = true; }, 5 * 60 * 1000);
   }
-  function loadSel() { try { const s = JSON.parse(localStorage.getItem('iris.sel') || 'null'); if (s && s.model && s.effort) return { permission: '', approval: '', sandbox: '', ...s }; } catch {} return { agent: 'claude', model: { claude: 'opus', codex: 'gpt-6.1-sol' }, effort: { claude: 'high', codex: 'medium' }, permission: '', approval: '', sandbox: '' }; }
+  function loadSel() { try { const s = JSON.parse(localStorage.getItem('iris.sel') || 'null'); if (s && s.model && s.effort) return { permission: '', approval: '', sandbox: '', ...s }; } catch {} return { agent: 'claude', model: { claude: 'opus', codex: 'gpt-6.2-sol' }, effort: { claude: 'high', codex: 'medium' }, permission: '', approval: '', sandbox: '' }; }
   function saveSel() { try { localStorage.setItem('iris.sel', JSON.stringify(sel)); } catch {} }
   // 새 세션 기본 에이전트 = 설치기가 고른 주도 에이전트(사용자가 한 번이라도 고르기 전까지만). 코덱스만 로그인한 PC 가 클로드로 서지 않게(2026-09-19).
   // v2.90: 에이전트 목록(/api/agents)보다 hello 가 먼저 오면 AGENTS 가 아직 null — 예전엔 여기서 오류가 나 hello 처리 전체가 멈췄다
@@ -125,7 +125,9 @@
     // 옛 값(안티그래비티: 모델 칸에 정확한 이름이 통째로 — gemini-4-argon-high)은 「모델 + 사고 깊이」로 옮겨 읽는다
     const legacy = a.models.find(m => m.id === sel.model[sel.agent]) ? null : a.models.find(m => m.actuals && Object.values(m.actuals).includes(sel.model[sel.agent]));
     if (legacy) sel.effort[sel.agent] = Object.keys(legacy.actuals).find(e => legacy.actuals[e] === sel.model[sel.agent]);
-    const model = legacy || a.models.find(m => m.id === sel.model[sel.agent]) || a.models.find(m => m.id === a.default.model);
+    // 고를 수 없는 줄(disabled — 연결된 계정이 못 쓰는 모델, 이름만 흐리게 보인다 · 2026-12-11)이 골라져 있으면 기본 모델로 옮긴다(데몬 normalize 와 같은 규칙)
+    const usable = (m) => (m && !m.disabled ? m : null);
+    const model = usable(legacy) || usable(a.models.find(m => m.id === sel.model[sel.agent])) || a.models.find(m => m.id === a.default.model) || a.models.find(m => !m.disabled) || a.models[0];
     const efforts = model.efforts || a.efforts;
     let effort = a.efforts.slice(0, a.efforts.indexOf(sel.effort[sel.agent]) + 1).reverse().find(e => efforts.includes(e)) || a.default.effort;
     // 사고 깊이가 모델 이름에 드는 목록(actuals — 안티그래비티): 맞춘 깊이는 반드시 그 모델이 가진 것으로(데몬 normalize 와 같은 규칙 — 기본 이하에서 가장 높은 것 → 가장 낮은 것)
@@ -134,7 +136,7 @@
       sel.model[sel.agent] = model.id; sel.effort[sel.agent] = effort; saveSel();
     }
     for (const b of document.querySelectorAll('.seg-agent .seg-btn')) b.classList.toggle('active', b.dataset.agent === sel.agent);
-    const sm = $('#sel-model'); sm.innerHTML = a.models.map(m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join(''); sm.value = sel.model[sel.agent];
+    const sm = $('#sel-model'); sm.innerHTML = a.models.map(m => `<option value="${esc(m.id)}"${m.disabled ? ' disabled title="연결된 계정으로는 쓸 수 없는 모델입니다"' : ''}>${esc(m.label)}</option>`).join(''); sm.value = sel.model[sel.agent];
     const se = $('#sel-effort'); se.innerHTML = efforts.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join(''); se.value = sel.effort[sel.agent];
     se.hidden = !efforts.length; // 사고 깊이가 없는 모델(안티그래비티 Orchestrator 등)만 감춘다
     const s = cur();

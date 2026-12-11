@@ -44,13 +44,14 @@ export const isFast = () => false;
 /**
  * 목록 뼈대. 모델 한 줄 = agy models 의 이름에서 사고 깊이 꼬리를 뗀 머리(gemini-4-argon), 사고 깊이 = 그 모델이 가진 꼬리들(2026-11-23 사용자 요청 —
  * 클로드 · 코덱스처럼 모델과 사고 깊이를 따로 고른다). CLI 에 넘기는 이름은 그 둘이 가리키는 agy models 의 정확한 이름 하나(actuals)다.
- * models 는 antigravity.status.mjs refreshModels 가 그 PC 의 agy 에서 다시 읽어 제자리에서 바꾼다(아래는 못 읽었을 때의 1.5.14 손 표).
+ * models 는 antigravity.status.mjs refreshModels 가 그 PC 의 agy 에서 다시 읽어 제자리에서 바꾼다(아래는 못 읽었을 때의 1.5.28 손 표).
+ * 읽은 목록에 없는 손 표의 줄은 disabled(이름은 보이되 고르지 못함 — 연결된 계정이 못 쓰는 모델, 2026-12-11)로 뒤에 붙는다.
  */
 export const table = {
   label: 'Antigravity',
   models: groupModels(HAND_LIST),
   efforts: [...EFFORT_ORDER],
-  default: { model: 'gemini-4-argon', effort: 'high' },
+  default: { model: 'gemini-4-carbon', effort: 'high' },
   // 권한 모드(2026-11-25 사용자 요청 "세션 기본값에 Antigravity 가 없음"). 빈 값 = 전부 허용(--dangerously-skip-permissions) — IRIS 기준선이자 처음 값이고,
   // 값이 없거나 모르는 값이면 언제나 이것이다(예전 카드 · 예전 화면이 보낸 요청은 지금까지와 똑같은 명령이 된다). 나머지는 PERMISSION_ARGS 로.
   // 1.5.16 실측(2026-11-25, 실제 세션): 자동 = 편집 · 안전한 명령은 묻지 않음(옵션 없이 띄웠을 때의 기본이기도 하다) · 편집 자동 허용 · 계획만 = 명령 앞에서 묻는다.

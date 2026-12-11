@@ -283,16 +283,37 @@ const effortsOf = (m) => {
   if (typeof lv === 'string') { try { lv = JSON.parse(lv.replace(/'/g, '"')); } catch { lv = null; } }
   return Array.isArray(lv) ? lv.map((x) => (typeof x === 'string' ? x : x?.effort)).filter(Boolean) : null;
 };
-/** 손 표(표시 꼬리말 「(이전)」「(구)」·사고깊이)를 유지하되, 그 PC 코덱스 목록에 없는 모델은 뺀다. 새 모델은 뒤에 더한다. */
+/** 꼬리표 「(구)」 = 옛 모델 — 고르는 목록에서 뺀다(2026-12-11 사용자 규칙). 손 표에 남아 있어도 같다. */
+const OLD_LABEL_RE = /\((구|옛날)\)\s*$/;
+/**
+ * 코덱스가 모델에 붙인 설명 → 세대. 'old' = 옛 모델("Legacy …" — 목록에서 뺀다) · 'prev' = 이전 세대("Previous generation …" — 「(이전)」) ·
+ * 'now' = 지금 모델 · null = 설명이 없어 모름(손 표의 꼬리표를 따른다). 코덱스가 말을 바꾸면 꼬리표만 안 붙는다(이름 · 고르기는 그대로).
+ */
+export function codexTier(m) {
+  const d = String(m?.description ?? '').trim();
+  if (!d) return null;
+  if (/^legacy\b/i.test(d)) return 'old';
+  if (/^previous[- ]generation\b/i.test(d)) return 'prev';
+  return 'now';
+}
+/**
+ * 그 PC 코덱스 목록 → 화면 목록(2026-12-11 사용자 규칙 "앞으로 계속 최신 모델이 나올 텐데" — 새 모델이 나와도 손 표를 고치지 않게).
+ *   순서 = 코덱스가 매긴 순서(priority) · 이전 세대 = 「(이전)」 · 옛 모델 = 목록에서 뺌 · 사고깊이 = 그 목록의 값(없으면 손 표 값).
+ *   설명이 없는 목록(옛 코덱스)은 손 표의 꼬리표를 따른다. 목록을 못 얻었으면(cache 없음) 손 표 그대로(옛 모델 줄만 뺀다).
+ */
 export function codexModelsFrom(staticModels, cache) {
-  if (!cache) return staticModels.map((m) => ({ ...m, actual: m.id }));
-  const have = new Map(cache.list.map((m) => [m.slug, m]));
-  // 코덱스 검토 6번: 사고깊이도 그 PC 코덱스 목록을 따른다(없으면 손 표 값)
-  const kept = staticModels.filter((m) => have.has(m.id)).map((m) => { const e = effortsOf(have.get(m.id)); return { ...m, actual: m.id, ...(e ? { efforts: e } : {}) }; }); // 2nd review 6: an explicit empty list stays empty (null = not listed -> hand table)
-  const added = cache.list.filter((m) => !staticModels.some((s) => s.id === m.slug)).map((m) => {
-    const e = effortsOf(m); return { id: m.slug, label: m.slug, actual: m.slug, ...(e ? { efforts: e } : {}) };
-  });
-  return [...kept, ...added];
+  if (!cache) return staticModels.filter((m) => !OLD_LABEL_RE.test(m.label || '')).map((m) => ({ ...m, actual: m.id }));
+  const hand = new Map(staticModels.map((m) => [m.id, m]));
+  const out = [];
+  for (const m of cache.list) {
+    const h = hand.get(m.slug), tier = codexTier(m);
+    if (tier === 'old' || (tier === null && h && OLD_LABEL_RE.test(h.label || ''))) continue;
+    const label = tier === 'prev' ? `${m.slug} (이전)` : tier === 'now' ? m.slug : (h?.label || m.slug);
+    // 코덱스 검토 6번: 사고깊이도 그 PC 코덱스 목록을 따른다(없으면 손 표 값) — 2nd review 6: an explicit empty list stays empty (null = not listed -> hand table)
+    const e = effortsOf(m) || h?.efforts || null;
+    out.push({ id: m.slug, label, actual: m.slug, ...(e ? { efforts: e } : {}) });
+  }
+  return out;
 }
 
 // ---------- 붙이기 ----------
@@ -382,9 +403,14 @@ export class ModelCatalog {
             : `models: ⚠ codex 모델 목록을 알아내지 못함(목록 파일 ${k === 'none' ? '없음' : '읽기 실패'} · 코덱스 답 없음) — 손 표 그대로 표시, 30분 뒤 다시 봄`);
         }
         const list = codexModelsFrom(this.staticCodex, cache);
-        const same = JSON.stringify(this.AGENTS.codex.models) === JSON.stringify(list);
+        const a = this.AGENTS.codex, defWas = a.default.model;
+        const same = JSON.stringify(a.models) === JSON.stringify(list);
         this.replace('codex', list);
-        if (k !== this.codexKey || !same) changed = true;
+        // 새 대화의 기본 모델 = 코덱스가 첫째로 꼽은 모델(2026-12-11) — 새 모델이 나오면 기본도 따라간다. 손 표로 서 있을 때는 손 표의 기본 그대로.
+        // 화면이 기억한 마지막 선택은 건드리지 않는다(이 값은 선택이 없거나 그 모델이 목록에서 사라졌을 때만 쓰인다).
+        if (cache && list.length) a.default.model = list[0].id;
+        if (a.default.model !== defWas) this.log(`models: codex 기본 모델 ${defWas} → ${a.default.model}`);
+        if (k !== this.codexKey || !same || a.default.model !== defWas) changed = true;
         this.codexKey = k; this.codexSource = source; this.codexAt = this.now();
       }
     } catch (e) { this.log(`models: codex 확인 실패 ${e?.message || e}`); }

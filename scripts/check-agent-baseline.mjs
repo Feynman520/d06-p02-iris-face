@@ -249,10 +249,13 @@ async function child(mode, tmp) {
     ],
   };
   const setModels = (fix) => { for (const a of Object.keys(fix)) AGENTS[a].models.splice(0, AGENTS[a].models.length, ...fix[a].map((m) => ({ ...m }))); };
-  for (const a of Object.keys(FIX)) if (!FIX[a].some((m) => m.id === AGENTS[a].default.model)) { console.log(`기본 모델(${a}: ${AGENTS[a].default.model})이 이 검사의 표본 목록에 없음 — FIX 를 고치고 표본을 다시 찍는다`); process.exit(1); }
   // 손 표 그대로(모델 목록·권한 목록·기본값·이름과 그 순서) — 표본 목록으로 바꾸기 전에 찍는다. 손 표를 고친 차례에는 이 구역만 다시 찍는다(--write=agentsTable).
   const agentsTable = JSON.parse(JSON.stringify(AGENTS));
   setModels(FIX);
+  // 코덱스의 기본 모델은 목록을 입힐 때 "그 목록의 첫 모델"이 된다(daemon/models.mjs ModelCatalog.refresh, 2026-12-11 — 새 모델이 나오면 기본도 따라간다).
+  // 이 검사도 같은 규칙으로 입힌다 — 손 표의 기본 모델 이름이 바뀌어도(새 모델) 아래 표본은 그대로다.
+  AGENTS.codex.default.model = FIX.codex[0].id;
+  for (const a of Object.keys(FIX)) if (!FIX[a].some((m) => m.id === AGENTS[a].default.model)) { console.log(`기본 모델(${a}: ${AGENTS[a].default.model})이 이 검사의 표본 목록에 없음 — FIX 를 고치고 표본을 다시 찍는다`); process.exit(1); }
 
   const tryIt = (fn) => { try { return deep(fn()); } catch (e) { return { throws: e?.constructor?.name || 'Error', code: e?.code || null, message: tok(e?.message || '') }; } };
   const out = { agentsTable };

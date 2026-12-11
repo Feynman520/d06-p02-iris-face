@@ -251,7 +251,9 @@ ok(JSON.stringify(tbl) === before, '모델 목록(막힘): 목록을 바꾸지 �
     usage = () => ({ code: 0, out: USAGE(0.7), err: '', error: null }); models = () => ({ code: 0, out: LIST, err: '', error: null });
     st._resetReal(); await st.refresh({ force: true });
     const chM = await st.refreshModels(T, opt);
-    ok(st.current().state === 'ok' && asked() === 2 && chM === true && T.models.length === 1 && T.models[0].id === 'gemini-4-hydrogen' && T.models[0].efforts.join() === 'low,high' && mlog.some((l) => /다시 읽힘\(1번 실패 뒤\)/.test(l)), '상태가 정상으로 돌아오면 바로 다시 물어 목록을 따라감(10분을 기다리지 않음)');
+    ok(st.current().state === 'ok' && asked() === 2 && chM === true && T.models.filter((m) => !m.disabled).length === 1 && T.models[0].id === 'gemini-4-hydrogen' && T.models[0].efforts.join() === 'low,high' && mlog.some((l) => /다시 읽힘\(1번 실패 뒤\)/.test(l)), '상태가 정상으로 돌아오면 바로 다시 물어 목록을 따라감(10분을 기다리지 않음)');
+    // 2026-12-11 사용자 규칙: 그 계정이 못 쓰는 모델(무료 계정의 Neon · Carbon 등)은 지우지 않고 이름만 보이는 줄로 남는다 · 기본 모델은 고를 수 있는 줄로
+    ok(T.models.slice(1).length >= 2 && T.models.slice(1).every((m) => m.disabled === true) && T.models.some((m) => m.id === 'gemini-4-neon' && m.disabled) && T.default.model === 'gemini-4-hydrogen', `★ 무료 계정의 목록: Hydrogen 만 고를 수 있고 나머지는 이름만(고를 수 없는 줄 ${T.models.filter((m) => m.disabled).length}개) · 기본 = Hydrogen`);
     await tick(30); ok(asked() === 2, '읽은 뒤에는 6시간 안에 다시 묻지 않음(예전 그대로)');
     // agy 가 업데이트되면(실행 파일이 바뀜) 실패 뒤라도 바로 다시 묻는다
     models = () => ({ code: 1, out: '', err: 'x', error: null });
@@ -260,6 +262,26 @@ ok(JSON.stringify(tbl) === before, '모델 목록(막힘): 목록을 바꾸지 �
     fs.writeFileSync(exe, 'v5-updated-once-more-longer'); await tick(1);
     ok(n1 === 3 && n2 === 3 && asked() === 4, 'agy 가 업데이트되면 기다리던 중이라도 바로 한 번 다시 물음');
     ok(fs.readFileSync(path.join(ROOT, 'daemon/agents/antigravity.status.mjs'), 'utf8').includes('MODELS_FAIL_WAITS = [10, 20, 40, 60]'), '다시 묻는 간격 = 10 · 20 · 40 · 60분(끝)');
+    // 2026-12-11: agy 만 업데이트되고(실행 파일이 달라짐) 새 목록은 아직 못 읽는 동안 = 같은 길에서 지난번에 읽어 저장한 목록을 입힌다
+    // (원형: agy 1.5.28 로 오른 날 무료 계정 한도가 0 이라 목록을 못 읽자, 손 표가 그대로 서서 못 쓰는 모델까지 전부 고를 수 있게 보였다)
+    {
+      const saved = path.join(process.env.IRIS_FACE_STATE, 'agy-models.json');
+      const fresh = () => ({ models: [{ id: 'gemini-4-neon', label: 'Gemini 4 Neon', efforts: ['high'], actuals: { high: 'gemini-4-neon-high' } }], default: { model: 'gemini-4-neon', effort: 'high' } });
+      const was = JSON.parse(fs.readFileSync(saved, 'utf8'));
+      ok(Array.isArray(was.models) && was.models.length === 2 && was.key.split('|')[2] === 'gate', '(저장한 목록: 앞에서 읽은 Hydrogen 2줄 · 길 = gate)');
+      st._resetModels(); calls = []; mlog.length = 0;
+      const T2 = fresh();
+      const ch2 = await st.refreshModels(T2, opt); // 실행 파일은 그 사이 두 번 바뀌었고(v4 · v5) agy models 는 실패한다
+      ok(ch2 === true && T2.models[0].id === 'gemini-4-hydrogen' && !T2.models[0].disabled && T2.models.slice(1).every((m) => m.disabled) && T2.default.model === 'gemini-4-hydrogen'
+        && mlog.some((l) => /저장한 목록 2개/.test(l) && /지난 판의 agy 에서 읽은 것/.test(l)) && asked() === 1, '★ 지난 판의 저장 목록: agy 가 업데이트되고 새 목록을 못 읽는 동안에도 그 계정의 목록(Hydrogen 만 고를 수 있음)을 입힘 · 그래도 한 번은 새로 물음');
+      // 다른 길에서 읽은 목록(직결 = 이 PC 계정의 목록)은 쓰지 않는다 — 계정이 다르다
+      fs.writeFileSync(saved, JSON.stringify({ ...was, key: was.key.replace(/\|gate$/, '|direct') }), 'utf8');
+      st._resetModels(); mlog.length = 0;
+      const T3 = fresh(), T3was = JSON.stringify(T3);
+      const ch3 = await st.refreshModels(T3, opt);
+      ok(ch3 === false && JSON.stringify(T3) === T3was && !mlog.some((l) => /저장한 목록/.test(l)), '다른 길에서 읽은 저장 목록은 입히지 않음(목록 그대로)');
+      fs.writeFileSync(saved, JSON.stringify(was, null, 2) + '\n', 'utf8');
+    }
   }
   st._setRunner(null);
 }

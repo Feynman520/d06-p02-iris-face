@@ -38,35 +38,38 @@ eq(Object.keys(agents.AGENTS), ['claude', 'codex', 'antigravity'], '명부 순�
 // 모델 + 사고 깊이 두 칸(2026-11-23): 화면의 모델 = 꼬리를 뗀 머리, CLI 에 넘기는 이름 = 그 둘이 가리키는 agy models 의 정확한 이름
 {
   const T = agents.AGENTS.antigravity;
-  eq(T.models.map((m) => `${m.id}[${m.efforts.join('/')}]`), ['gemini-4-neon[low/medium/high/xhigh]', 'gemini-4-argon[low/medium/high]', 'gemini-4-hydrogen[low/medium/high/xhigh]', 'gemini-pro-orchestrator-neon[]', 'gemini-pro-orchestrator-g1-pro[]', 'gemini-3.8-flash[low/medium/high]'], '목록: 모델 6줄 + 모델마다 가진 사고 깊이');
-  eq(T.models.map((m) => m.label), ['Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 4 Hydrogen', 'Orchestrator (Neon)', 'Orchestrator (Argon)', 'Gemini 3.8 Flash'], '목록: 보이는 이름에서 깊이 꼬리를 뗌(Orchestrator 의 괄호는 깊이가 아니라 그대로)');
+  eq(T.models.map((m) => `${m.id}[${m.efforts.join('/')}]`), ['gemini-4-neon[low/medium/high/xhigh]', 'gemini-4-carbon[low/medium/high]', 'gemini-4-hydrogen[low/medium/high/xhigh]', 'gemini-pro-orchestrator-neon[]', 'gemini-pro-orchestrator[]', 'gemini-pro-orchestrator-argon[]'], '목록: 모델 6줄 + 모델마다 가진 사고 깊이(agy 1.5.28 — Argon · 3.8 Flash 없음, Carbon 생김)');
+  eq(T.models.map((m) => m.label), ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Hydrogen', 'Orchestrator (Neon)', 'Orchestrator (Carbon)', 'Orchestrator (Argon)'], '목록: 보이는 이름에서 깊이 꼬리를 뗌(Orchestrator 의 괄호는 깊이가 아니라 그대로)');
+  ok(!T.models.some((m) => m.disabled), '목록: 손 표로 서 있을 때는 고를 수 없는 줄이 없음(어느 계정인지 모른다)');
   ok(!T.models.some((m) => /claude|gpt/i.test(m.id + m.label)), '목록: 클로드 · GPT 모델 없음');
-  eq([T.efforts, T.default], [['low', 'medium', 'high', 'xhigh', 'max'], { model: 'gemini-4-argon', effort: 'high' }], '목록: 깊이 순서 · 기본 = Argon high');
+  eq([T.efforts, T.default], [['low', 'medium', 'high', 'xhigh', 'max'], { model: 'gemini-4-carbon', effort: 'high' }], '목록: 깊이 순서 · 기본 = Argon high');
   const all = T.models.flatMap((m) => (m.actuals ? Object.values(m.actuals) : [m.actual]));
   eq(all.slice().sort(), mdl.HAND_LIST.map((m) => m.id).sort(), '목록: 넘길 수 있는 이름 = 손 표의 정확한 이름 전부(지어낸 이름 0)');
 }
 let n = agents.normalize({ agent: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh', permission: 'plan', approval: 'never', sandbox: 'read-only' });
 eq([n.agent, n.model, n.modelLabel, n.modelActual, n.effort, n.permission, n.approval, n.sandbox, n.readOnly], ['antigravity', 'gemini-4-neon', 'Gemini 4 Neon', 'gemini-4-neon-xhigh', 'xhigh', 'plan', '', '', false], '정리: 모델 + 깊이 → 정확한 이름, 권한은 안티그래비티 목록의 값만(2026-11-25) · 코덱스 칸은 비움');
-n = agents.normalize({ agent: 'antigravity', model: 'gemini-4-argon', effort: 'xhigh' });
-eq([n.effort, n.modelActual], ['high', 'gemini-4-argon-high'], '정리: 그 모델에 없는 깊이 = 가장 가까운 아래(xhigh → high)');
-n = agents.normalize({ agent: 'antigravity', model: 'gemini-4-argon', effort: 'max' });
-eq([n.effort, n.modelActual], ['high', 'gemini-4-argon-high'], '정리: max 도 아래로');
+n = agents.normalize({ agent: 'antigravity', model: 'gemini-4-carbon', effort: 'xhigh' });
+eq([n.effort, n.modelActual], ['high', 'gemini-4-carbon-high'], '정리: 그 모델에 없는 깊이 = 가장 가까운 아래(xhigh → high)');
+n = agents.normalize({ agent: 'antigravity', model: 'gemini-4-carbon', effort: 'max' });
+eq([n.effort, n.modelActual], ['high', 'gemini-4-carbon-high'], '정리: max 도 아래로');
 n = agents.normalize({ agent: 'antigravity', model: 'gemini-pro-orchestrator-neon', effort: 'high' });
 eq([n.model, n.effort, n.modelActual], ['gemini-pro-orchestrator-neon', '', 'gemini-pro-orchestrator-neon'], '정리: 깊이 없는 모델 = 깊이 빈 값, 이름 그대로');
 n = agents.normalize({ agent: 'antigravity' });
-eq([n.model, n.effort, n.modelActual], ['gemini-4-argon', 'high', 'gemini-4-argon-high'], '기본 모델 · 깊이');
+eq([n.model, n.effort, n.modelActual], ['gemini-4-carbon', 'high', 'gemini-4-carbon-high'], '기본 모델 · 깊이');
 // 옛 선택값(모델 칸에 정확한 이름 통째 — 오전 판의 카드 · 화면 값)
-n = agents.normalize({ agent: 'antigravity', model: 'gemini-3.8-flash-low', effort: 'high' });
-eq([n.model, n.effort, n.modelActual, n.modelLabel], ['gemini-3.8-flash', 'low', 'gemini-3.8-flash-low', 'Gemini 3.8 Flash'], '옛 값: 정확한 이름 → 모델 + 깊이(이름의 깊이가 이긴다)');
+n = agents.normalize({ agent: 'antigravity', model: 'gemini-4-hydrogen-low', effort: 'high' });
+eq([n.model, n.effort, n.modelActual, n.modelLabel], ['gemini-4-hydrogen', 'low', 'gemini-4-hydrogen-low', 'Gemini 4 Hydrogen'], '옛 값: 정확한 이름 → 모델 + 깊이(이름의 깊이가 이긴다)');
+n = agents.normalize({ agent: 'antigravity', model: 'gemini-4-argon', effort: 'high' });
+eq([n.model, n.modelActual], ['gemini-4-carbon', 'gemini-4-carbon-high'], '새로 고르기: 목록에서 없어진 모델(Argon — agy 1.5.28)은 기본 모델로');
 n = agents.normalize({ agent: 'antigravity', model: 'gemini-4-neon-xhigh', effort: '' });
 eq([n.model, n.effort, n.modelActual], ['gemini-4-neon', 'xhigh', 'gemini-4-neon-xhigh'], '옛 값: 깊이 칸이 비어 있던 카드');
 n = agents.normalize({ agent: 'antigravity', model: 'claude-opus-5-5-high', effort: '' });
-eq([n.model, n.modelActual], ['gemini-4-argon', 'gemini-4-argon-high'], '새로 고르기: 목록에서 뺀 클로드 이름은 기본 모델로(조용히 클로드로 띄우지 않는다)');
+eq([n.model, n.modelActual], ['gemini-4-carbon', 'gemini-4-carbon-high'], '새로 고르기: 목록에서 뺀 클로드 이름은 기본 모델로(조용히 클로드로 띄우지 않는다)');
 { // 재개: 옛 카드(정확한 이름 통째)가 같은 모델로 다시 열리고 카드가 새 모양이 된다
-  const old = { agent: 'antigravity', model: 'gemini-4-argon-medium', modelActual: 'gemini-4-argon-medium', modelLabel: 'Gemini 4 Argon (Medium)', effort: '' };
+  const old = { agent: 'antigravity', model: 'gemini-4-carbon-medium', modelActual: 'gemini-4-carbon-medium', modelLabel: 'Gemini 4 Carbon (Medium)', effort: '' };
   const base = agents.normalize({ agent: old.agent, model: agents.modelForResume(old), effort: old.effort });
   const kept = agents.keepResumeModel(base, old);
-  eq([kept.model, kept.effort, kept.modelActual, kept.modelLabel, !!kept.keepActual], ['gemini-4-argon', 'medium', 'gemini-4-argon-medium', 'Gemini 4 Argon', false], '재개: 옛 카드 = 같은 정확한 이름 · 새 모양');
+  eq([kept.model, kept.effort, kept.modelActual, kept.modelLabel, !!kept.keepActual], ['gemini-4-carbon', 'medium', 'gemini-4-carbon-medium', 'Gemini 4 Carbon', false], '재개: 옛 카드 = 같은 정확한 이름 · 새 모양');
   // 재개: 목록에서 뺀 모델(클로드)로 열었던 옛 카드는 쓰던 이름 그대로(몰래 바꾸지 않는다)
   const oc = { agent: 'antigravity', model: 'claude-opus-5-5-high', modelActual: 'claude-opus-5-5-high', modelLabel: 'Claude Opus 5.5 (High)', effort: '' };
   const kc = agents.keepResumeModel(agents.normalize({ agent: oc.agent, model: agents.modelForResume(oc), effort: oc.effort }), oc);
@@ -75,21 +78,21 @@ eq([n.model, n.modelActual], ['gemini-4-argon', 'gemini-4-argon-high'], '새로 
   const ka = agents.buildCommand(kc, TMP, { resumeId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }).args;
   eq(ka[ka.indexOf('--model') + 1], 'claude-opus-5-5-high', '재개: 명령에도 쓰던 이름');
   // 재개: 새 모양 카드인데 그 깊이가 목록에서 사라짐 → 쓰던 이름 · 깊이 그대로
-  const gone = { agent: 'antigravity', model: 'gemini-4-argon', modelActual: 'gemini-4-argon-max', modelLabel: 'Gemini 4 Argon', effort: 'max' };
+  const gone = { agent: 'antigravity', model: 'gemini-4-carbon', modelActual: 'gemini-4-carbon-max', modelLabel: 'Gemini 4 Carbon', effort: 'max' };
   const kg = agents.normalize(agents.keepResumeModel(agents.normalize({ agent: gone.agent, model: agents.modelForResume(gone), effort: gone.effort }), gone));
-  eq([kg.model, kg.modelActual, kg.effort], ['gemini-4-argon', 'gemini-4-argon-max', 'max'], '재개: 사라진 깊이의 카드 = 쓰던 이름 · 깊이');
+  eq([kg.model, kg.modelActual, kg.effort], ['gemini-4-carbon', 'gemini-4-carbon-max', 'max'], '재개: 사라진 깊이의 카드 = 쓰던 이름 · 깊이');
 }
 // 고른 순간의 이름과 실제로 넘길 이름이 다르면 거절(화면 expectOf = actuals[깊이])
 {
-  let code = null; try { agents.assertExpected(agents.normalize({ agent: 'antigravity', model: 'gemini-4-argon', effort: 'high' }), 'gemini-4-argon-high'); } catch (e) { code = e.code; }
+  let code = null; try { agents.assertExpected(agents.normalize({ agent: 'antigravity', model: 'gemini-4-carbon', effort: 'high' }), 'gemini-4-carbon-high'); } catch (e) { code = e.code; }
   eq(code, null, '기대 이름 같음 = 통과');
-  try { agents.assertExpected(agents.normalize({ agent: 'antigravity', model: 'gemini-4-argon', effort: 'xhigh' }), 'gemini-4-argon-xhigh'); } catch (e) { code = e.code; }
+  try { agents.assertExpected(agents.normalize({ agent: 'antigravity', model: 'gemini-4-carbon', effort: 'xhigh' }), 'gemini-4-carbon-xhigh'); } catch (e) { code = e.code; }
   eq(code, 'MODEL_CHANGED', '기대 이름 다름(그 깊이가 없어 아래로 맞춰짐) = 거절');
 }
 // 코덱스 검토 1번(2026-11-23): 모델마다 가진 깊이가 다르고 공통 기본 깊이(high)도 그 모델에 없을 때 — 없는 조합으로 이름을 지어 넘기지 않는다
 {
   const T = agents.AGENTS.antigravity;
-  st.applyModels(T, [{ id: 'gemini-4-argon-high', label: 'Gemini 4 Argon (High)' }, { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)' }, { id: 'gemini-4-zinc-low', label: 'Gemini 4 Zinc (Low)' }, { id: 'gemini-4-zinc-max', label: 'Gemini 4 Zinc (Max)' }]);
+  st.applyModels(T, [{ id: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' }, { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)' }, { id: 'gemini-4-zinc-low', label: 'Gemini 4 Zinc (Low)' }, { id: 'gemini-4-zinc-max', label: 'Gemini 4 Zinc (Max)' }]);
   let x = agents.normalize({ agent: 'antigravity', model: 'gemini-4-neon', effort: 'high' });
   eq([x.effort, x.modelActual], ['xhigh', 'gemini-4-neon-xhigh'], '깊이 맞추기: 고른 깊이 이하도 · 기본 깊이도 그 모델에 없으면 그 모델이 가진 깊이로(이름을 지어내지 않음)');
   const cmdArgs = agents.buildCommand({ agent: 'antigravity', model: 'gemini-4-neon', effort: 'high' }, TMP).args;
@@ -98,12 +101,12 @@ eq([n.model, n.modelActual], ['gemini-4-argon', 'gemini-4-argon-high'], '새로 
   eq([x.effort, x.modelActual], ['low', 'gemini-4-zinc-low'], '깊이 맞추기: 고른 깊이 이하에 있으면 그것(medium → low)');
   x = agents.normalize({ agent: 'antigravity', model: 'gemini-4-zinc', effort: 'nope' });
   eq([x.effort, x.modelActual], ['low', 'gemini-4-zinc-low'], '깊이 맞추기: 모르는 깊이 값 = 기본(high) 이하에서 그 모델이 가진 것');
-  for (const m of T.models) for (const e of [...T.efforts, '', 'nope']) { const y = agents.normalize({ agent: 'antigravity', model: m.id, effort: e }); if (!y.modelActual || !['gemini-4-argon-high', 'gemini-4-neon-xhigh', 'gemini-4-zinc-low', 'gemini-4-zinc-max'].includes(y.modelActual)) ok(false, `깊이 맞추기: ${m.id} + ${e} → ${y.modelActual}`); }
+  for (const m of T.models) for (const e of [...T.efforts, '', 'nope']) { const y = agents.normalize({ agent: 'antigravity', model: m.id, effort: e }); if (!y.modelActual || !['gemini-4-carbon-high', 'gemini-4-neon-xhigh', 'gemini-4-zinc-low', 'gemini-4-zinc-max'].includes(y.modelActual)) ok(false, `깊이 맞추기: ${m.id} + ${e} → ${y.modelActual}`); }
   ok(true, '깊이 맞추기: 모든 모델 × 모든 깊이 값이 목록에 있는 이름으로만 풀림');
   let code = null; try { ad.buildCommand({ agent: 'antigravity', model: 'gemini-4-neon', modelLabel: 'Gemini 4 Neon', effort: '', modelActual: null }, TMP); } catch (e) { code = e.code; }
   eq(code, 'MODEL_CHANGED', '정확한 이름이 없으면 띄우지 않음(머리 이름을 대신 넘기지 않는다)');
   st.applyModels(T, mdl.HAND_LIST); // 손 표로 되돌린다(뒤 검사가 쓰는 목록)
-  eq([T.models.length, T.default], [6, { model: 'gemini-4-argon', effort: 'high' }], '(되돌림) 손 표 6줄 · 기본 Argon high');
+  eq([T.models.length, T.default], [6, { model: 'gemini-4-carbon', effort: 'high' }], '(되돌림) 손 표 6줄 · 기본 Argon high');
 }
 // 묶기 함수(순수)
 {
@@ -117,15 +120,37 @@ eq([n.model, n.modelActual], ['gemini-4-argon', 'gemini-4-argon-high'], '새로 
   eq(mdl.groupModels([{ id: 'claude-x-high', label: 'C' }, { id: 'gpt-y', label: 'G' }, null, { id: '' }]), [], '묶기: 남는 것이 없으면 빈 목록');
   const rows = mdl.groupModels(raw);
   eq([mdl.actualOf(rows[0], 'xhigh'), mdl.actualOf(rows[0], 'medium'), mdl.actualOf(rows[1], 'high'), mdl.actualOf(rows[1], '')], ['gemini-4-neon-xhigh', null, 'gemini-9-solo', 'gemini-9-solo'], '정확한 이름: 있는 조합만(없는 조합 = null — 이름을 지어내지 않는다)');
-  eq(mdl.fitDefault({ model: 'gemini-4-argon', effort: 'high' }, rows), { model: 'gemini-4-neon', effort: 'high' }, '기본값: Argon 이 없는 목록 = 첫 줄');
-  eq(mdl.fitDefault({ model: 'gemini-4-argon', effort: 'high' }, mdl.groupModels([{ id: 'gemini-3.8-flash-medium', label: 'Gemini 3.8 Flash (Medium)' }, { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' }])), { model: 'gemini-3.8-flash', effort: 'medium' }, '기본값: 무료 계정 꼴(Flash 만) = high 이하에서 가장 높은 깊이');
-  eq(mdl.fitDefault({ model: 'gemini-4-argon', effort: 'high' }, mdl.groupModels([{ id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' }])), { model: 'gemini-pro-orchestrator-neon', effort: '' }, '기본값: 깊이 없는 모델뿐 = 깊이 빈 값');
+  eq(mdl.fitDefault({ model: 'gemini-4-carbon', effort: 'high' }, rows), { model: 'gemini-4-neon', effort: 'high' }, '기본값: Argon 이 없는 목록 = 첫 줄');
+  eq(mdl.fitDefault({ model: 'gemini-4-carbon', effort: 'high' }, mdl.groupModels([{ id: 'gemini-3.8-flash-medium', label: 'Gemini 3.8 Flash (Medium)' }, { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' }])), { model: 'gemini-3.8-flash', effort: 'medium' }, '기본값: 무료 계정 꼴(Flash 만) = high 이하에서 가장 높은 깊이');
+  eq(mdl.fitDefault({ model: 'gemini-4-carbon', effort: 'high' }, mdl.groupModels([{ id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' }])), { model: 'gemini-pro-orchestrator-neon', effort: '' }, '기본값: 깊이 없는 모델뿐 = 깊이 빈 값');
   // 그 PC 의 목록을 입힘: 목록 · 기본값이 함께 바뀌고, 같은 목록을 다시 입히면 바뀌지 않음
-  const tbl = { models: mdl.groupModels(mdl.HAND_LIST), default: { model: 'gemini-4-argon', effort: 'high' } };
+  const tbl = { models: mdl.groupModels(mdl.HAND_LIST), default: { model: 'gemini-4-carbon', effort: 'high' } };
   eq(st.applyModels(tbl, raw), true, '입히기: 바뀜');
-  eq([tbl.models.map((m) => m.id), tbl.default], [['gemini-4-neon', 'gemini-9-solo', 'gemini-3.8-flash', 'llama-x'], { model: 'gemini-4-neon', effort: 'high' }], '입히기: 목록 · 기본값');
+  // 2026-12-11 사용자 규칙: 읽은 목록(그 계정이 쓸 수 있는 것)이 먼저, 손 표에만 있는 모델은 지우지 않고 고를 수 없는 줄(disabled)로 뒤에
+  eq([tbl.models.map((m) => `${m.id}${m.disabled ? ' ×' : ''}`), tbl.default], [['gemini-4-neon', 'gemini-9-solo', 'gemini-3.8-flash', 'llama-x', 'gemini-4-carbon ×', 'gemini-4-hydrogen ×', 'gemini-pro-orchestrator-neon ×', 'gemini-pro-orchestrator ×', 'gemini-pro-orchestrator-argon ×'], { model: 'gemini-4-neon', effort: 'high' }], '입히기: 읽은 목록 먼저 + 손 표에만 있는 모델은 고를 수 없는 줄로 · 기본값');
   eq(st.applyModels(tbl, raw), false, '입히기: 같은 목록 = 안 바뀜');
-  eq([st.applyModels(tbl, [{ id: 'claude-opus-5-5-low', label: 'x' }]), tbl.models.length], [false, 4], '입히기: 구글 모델이 하나도 없는 목록 = 목록 그대로');
+  eq([st.applyModels(tbl, [{ id: 'claude-opus-5-5-low', label: 'x' }]), tbl.models.length], [false, 9], '입히기: 구글 모델이 하나도 없는 목록 = 목록 그대로');
+  // ★ 무료 계정 꼴(중계기의 무료 구글 계정 = Hydrogen 만): Hydrogen 만 고를 수 있고 나머지는 이름만 보인다
+  const free = { models: mdl.groupModels(mdl.HAND_LIST), default: { model: 'gemini-4-carbon', effort: 'high' } };
+  const hyd = ['high', 'xhigh', 'medium', 'low'].map((e) => ({ id: `gemini-4-hydrogen-${e}`, label: `Gemini 4 Hydrogen (${e})` }));
+  eq(st.applyModels(free, hyd), true, '무료 계정 꼴: 바뀜');
+  eq(free.models.map((m) => `${m.id}${m.disabled ? ' ×' : ''}`), ['gemini-4-hydrogen', 'gemini-4-neon ×', 'gemini-4-carbon ×', 'gemini-pro-orchestrator-neon ×', 'gemini-pro-orchestrator ×', 'gemini-pro-orchestrator-argon ×'], '★ 무료 계정 꼴: Hydrogen 만 고를 수 있고 나머지 모델은 이름만(고를 수 없는 줄)');
+  eq(free.default, { model: 'gemini-4-hydrogen', effort: 'high' }, '★ 무료 계정 꼴: 기본 모델 = 고를 수 있는 줄 안에서(Carbon 이 흐리면 Hydrogen)');
+  eq(mdl.fitDefault({ model: 'gemini-4-neon', effort: 'xhigh' }, free.models), { model: 'gemini-4-hydrogen', effort: 'xhigh' }, '기본값: 고를 수 없는 줄은 기본이 되지 않음');
+  eq(mdl.withUnavailable(mdl.groupModels(mdl.HAND_LIST), mdl.groupModels(mdl.HAND_LIST)).some((m) => m.disabled), false, '전부 쓸 수 있는 계정(읽은 목록 = 손 표) = 고를 수 없는 줄 없음');
+  eq(st.applyModels({ models: [], default: { model: 'gemini-4-carbon', effort: 'high' } }, hyd, { known: [] }) && true, true, '입히기: 전체 목록을 비워 주면 읽은 목록만(시험용 손잡이)');
+  // 데몬의 선택 정리: 고를 수 없는 줄을 고른 값은 기본 모델로(이름을 지어 넘기지 않는다) · 그 모델로 이미 연 대화의 재개는 쓰던 이름 그대로
+  const T = agents.AGENTS.antigravity;
+  st.applyModels(T, hyd);
+  let z = agents.normalize({ agent: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' });
+  eq([z.model, z.modelActual, z.modelLabel], ['gemini-4-hydrogen', 'gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen'], '★ 정리: 고를 수 없는 모델(Neon)을 고른 값 = 기본 모델(Hydrogen)로');
+  z = agents.normalize({ agent: 'antigravity', model: 'gemini-4-carbon-high', effort: '' });
+  eq([z.model, z.modelActual], ['gemini-4-hydrogen', 'gemini-4-hydrogen-high'], '정리: 옛 값(정확한 이름 통째)이 고를 수 없는 모델이어도 기본 모델로');
+  const was = { agent: 'antigravity', model: 'gemini-4-neon', modelActual: 'gemini-4-neon-high', modelLabel: 'Gemini 4 Neon', effort: 'high' };
+  const kw = agents.normalize(agents.keepResumeModel(agents.normalize({ agent: was.agent, model: agents.modelForResume(was), effort: was.effort }), was));
+  eq([kw.model, kw.modelActual, kw.effort], ['gemini-4-neon', 'gemini-4-neon-high', 'high'], '재개: 고를 수 없게 된 모델로 열었던 대화 = 쓰던 이름 그대로(몰래 바꾸지 않는다)');
+  st.applyModels(T, mdl.HAND_LIST); // 손 표로 되돌린다(뒤 검사가 쓰는 목록)
+  eq([T.models.length, T.models.some((m) => m.disabled), T.default], [6, false, { model: 'gemini-4-carbon', effort: 'high' }], '(되돌림) 손 표 6줄 · 고를 수 없는 줄 없음 · 기본은 다시 고를 수 있게 된 Carbon 으로 돌아옴(옮겨 간 Hydrogen 에 남지 않는다)');
 }
 // 화면(소스 확인): 옛 값 옮겨 읽기 · 기대 이름 = actuals[깊이] · 깊이 없는 모델은 깊이를 보내지 않음
 {
@@ -149,7 +174,7 @@ eq([c.file, c.args.slice(-2), c.sessionId, c.resumeCmd], [path.join(FAKE_LA, 'ag
 eq(c.recordPath, path.join(GEM, 'antigravity-cli', 'brain', conv, '.system_generated', 'logs', 'transcript.jsonl'), '재개 기록 경로');
 const l1 = agents.buildCommand({ agent: 'antigravity' }, TMP), l2 = agents.buildCommand({ agent: 'antigravity' }, TMP);
 ok(l1.cmdline !== l2.cmdline, '같은 선택이라도 카드마다 다른 기록 파일');
-eq(agents.isFastModel('antigravity', 'gemini-4-argon-high'), false, 'fast 없음');
+eq(agents.isFastModel('antigravity', 'gemini-4-carbon-high'), false, 'fast 없음');
 eq(agents.permLabel({ agent: 'antigravity' }), '권한 자동 승인', '권한 표시');
 // 권한 모드(2026-11-25): 빈 값 · 모르는 값 = 전부 허용(지금까지와 같은 명령), 고른 값만 --mode 로
 {
@@ -162,9 +187,9 @@ eq(agents.permLabel({ agent: 'antigravity' }), '권한 자동 승인', '권한 �
   eq([kept.permission, kept.approval, kept.sandbox, kept.readOnly], ['acceptEdits', '', '', false], '권한: 코덱스 칸(승인 · 샌드박스)은 언제나 빈 값');
 }
 // 재개 모델 지키기: 안티그래비티 이름은 지키고, 클로드 · 코덱스는 gemini 이름을 받지 않는다(머리 글자 검사 그대로)
-eq(agents.keepResumeModel({ agent: 'antigravity', model: 'gemini-4-argon-high', modelActual: 'gemini-4-argon-high' }, { agent: 'antigravity', model: 'gemini-9-old', modelActual: 'gemini-9-old' }).modelActual, 'gemini-9-old', '재개: 목록에서 빠진 안티그래비티 모델도 그대로');
-eq(agents.keepResumeModel({ agent: 'claude', model: 'opus', modelActual: 'claude-opus-5-5' }, { agent: 'claude', modelActual: 'gemini-4-argon-high' }).modelActual, 'claude-opus-5-5', '재개: 클로드는 gemini 이름을 받지 않음');
-eq(agents.keepResumeModel({ agent: 'codex', model: 'gpt-6.1-sol', modelActual: 'gpt-6.1-sol' }, { agent: 'codex', modelActual: 'gemini-4-argon-high' }).modelActual, 'gpt-6.1-sol', '재개: 코덱스는 gemini 이름을 받지 않음');
+eq(agents.keepResumeModel({ agent: 'antigravity', model: 'gemini-4-carbon-high', modelActual: 'gemini-4-carbon-high' }, { agent: 'antigravity', model: 'gemini-9-old', modelActual: 'gemini-9-old' }).modelActual, 'gemini-9-old', '재개: 목록에서 빠진 안티그래비티 모델도 그대로');
+eq(agents.keepResumeModel({ agent: 'claude', model: 'opus', modelActual: 'claude-opus-5-5' }, { agent: 'claude', modelActual: 'gemini-4-carbon-high' }).modelActual, 'claude-opus-5-5', '재개: 클로드는 gemini 이름을 받지 않음');
+eq(agents.keepResumeModel({ agent: 'codex', model: 'gpt-6.1-sol', modelActual: 'gpt-6.1-sol' }, { agent: 'codex', modelActual: 'gemini-4-carbon-high' }).modelActual, 'gpt-6.1-sol', '재개: 코덱스는 gemini 이름을 받지 않음');
 let threw = null; try { agents.normalize({ agent: 'Antigravity' }); } catch (e) { threw = e.code; }
 eq(threw, 'UNKNOWN_AGENT', '대소문자 다른 이름 = 거절(걸음 5 그대로)');
 
@@ -173,7 +198,7 @@ const recordFile = path.join(TMP, 'transcript.jsonl');
 const L = (o) => JSON.stringify(o);
 const lines = [
   L({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-11-23T01:00:00Z', content: '<USER_REQUEST>\n안녕 <b>\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: x\n</ADDITIONAL_METADATA>' }),
-  L({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-23T01:00:01Z', model: 'gemini-4-argon-high', input_tokens: 100, cache_read_tokens: 20, output_tokens: 7, tool_calls: [{ name: 'run_command', args: { CommandLine: '"git status"', WaitMsBeforeAsync: '5000' } }, { name: 'view_file', args: { AbsolutePath: '"C:\\\\x\\\\a.md"' } }] }),
+  L({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-23T01:00:01Z', model: 'gemini-4-carbon-high', input_tokens: 100, cache_read_tokens: 20, output_tokens: 7, tool_calls: [{ name: 'run_command', args: { CommandLine: '"git status"', WaitMsBeforeAsync: '5000' } }, { name: 'view_file', args: { AbsolutePath: '"C:\\\\x\\\\a.md"' } }] }),
   L({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-11-23T01:00:02Z', content: 'Command exited with code 0.' }),
   L({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-23T01:00:03Z', content: '끝났습니다.' }),
   L({ step_index: 4, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: '2026-11-23T01:00:04Z', content: '<SYSTEM_MESSAGE>x</SYSTEM_MESSAGE>' }),
@@ -186,7 +211,7 @@ const items = tail.poll();
 eq(items.map((i) => i.kind), ['user', 'tool', 'tool', 'tool_result', 'assistant', 'unknown'], '항목 종류(모르는 종류 = unknown 하나 · 시스템 글 · 깨진 줄은 없음)');
 eq(items[0].text, '안녕 <b>', '사용자 글 = USER_REQUEST 안만');
 eq([items[1].name, items[1].detail, items[2].name, items[2].detail], ['Bash', 'git status', 'Read', 'C:\\x\\a.md'], '도구 이름 · 인수(한 겹 벗김)');
-eq([tail.model, tail.lastUsage], ['gemini-4-argon-high', { in: 120, out: 7, total: 127 }], '모델 · 사용량(입력 = 입력 + 캐시)');
+eq([tail.model, tail.lastUsage], ['gemini-4-carbon-high', { in: 120, out: 7, total: 127 }], '모델 · 사용량(입력 = 입력 + 캐시)');
 eq(tail.turnState(), null, '차례 판정 = 모름(기록에 중단 표식 없음)');
 eq(tail.contextWindow(), 1048576, '맥락 창(Gemini)');
 eq(rec.userRequest('<USER_REQUEST>\na\n</USER_REQUEST>\n<USER_REQUEST>b</USER_REQUEST>'), 'a\n</USER_REQUEST>\n<USER_REQUEST>b', '본문에 같은 표가 또 있어도 첫 여는 표 ~ 마지막 닫는 표');
@@ -341,10 +366,10 @@ eq(thrown, 'AGY_NOT_READY', '띄우기 직전: 실제 루트에 가드가 없으
 }
 
 // ── 6. 로그인 · 한도 · 모델 목록 ──
-const usageOk = JSON.stringify({ status: 'SUCCESS', command: { data: { groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', name: 'W', window: 'weekly', remaining_fraction: 0.25, reset_time: '2026-11-30T02:00:00Z' }] }, { name: 'Gemini 4 Argon', buckets: [{ id: 'argon-weekly', window: 'weekly', remaining_fraction: 1.7, reset_time: 'x' }] }] } } });
+const usageOk = JSON.stringify({ status: 'SUCCESS', command: { data: { groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', name: 'W', window: 'weekly', remaining_fraction: 0.25, reset_time: '2026-11-30T02:00:00Z' }] }, { name: 'Gemini 4 Carbon', buckets: [{ id: 'argon-weekly', window: 'weekly', remaining_fraction: 1.7, reset_time: 'x' }] }] } } });
 const u = st.parseUsage(usageOk);
 eq([u.state, u.groups.length, u.groups[1].buckets[0].remaining], ['ok', 2, 1], '한도: 해석 · 비율은 0~1 로 자름');
-eq(st.headline(u).group, 'Gemini 4 Argon', '한도: 배터리 = Argon 주간 먼저');
+eq(st.headline(u).group, 'Gemini 4 Carbon', '한도: 배터리 = Argon 주간 먼저');
 eq(st.parseUsage('', { code: 1, stderr: 'Please sign in to view available models' }).state, 'auth', '로그인 안 됨');
 eq(st.parseUsage('', { code: 1, stderr: 'timed out waiting for available models' }).state, 'unknown', '시간 초과 = 모름(로그아웃 아님)');
 eq(st.parseUsage('{"status":"ERROR"}').state, 'unknown', '모르는 답 = 모름');
@@ -358,7 +383,7 @@ ok(!('mergeStatus' in st), '상태: 클로드 · 코덱스 상태 객체에 섞�
   ok(/p === '\/api\/agents\/status'\) return json\(res, 200, agentStatus\(\)\)/.test(src) && /const agentsMsg = \(status = agentStatus\(\)\) => \(\{ type: 'agents', agents: activeAgentsMap\(AGENTS\), sleeping: status\.sleeping, status \}\);/.test(src), '서버: 클로드 · 코덱스 상태 계약 그대로');
 }
 fs.mkdirSync(path.join(FAKE_LA, 'agy', 'bin'), { recursive: true }); fs.writeFileSync(path.join(FAKE_LA, 'agy', 'bin', 'agy.exe'), '');
-eq(st.parseModels('Fetching available models...\ngemini-4-argon-high\tGemini 4 Argon (High)\n\nbad line\ngpt-oss-120b-medium\tGPT-OSS 120B (Medium)\r\n'), [{ id: 'gemini-4-argon-high', label: 'Gemini 4 Argon (High)' }, { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' }], '모델 목록 해석');
+eq(st.parseModels('Fetching available models...\ngemini-4-carbon-high\tGemini 4 Carbon (High)\n\nbad line\ngpt-oss-120b-medium\tGPT-OSS 120B (Medium)\r\n'), [{ id: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' }, { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' }], '모델 목록 해석');
 eq(ad.titleCommand({}).skip ? 'skip' : 'run', 'skip', '제목 생성 = 하지 않음(첫 요청 제목)');
 eq([ad.subagentDirs(), ad.addSubagent(), ad.subagentDone(), ad.subagentEndedAt()], [[], false, false, null], '보조 작업 = 미지원(계약만)');
 

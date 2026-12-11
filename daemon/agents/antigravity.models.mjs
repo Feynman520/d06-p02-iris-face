@@ -53,20 +53,41 @@ export function mapLegacySel(sel, models) {
   return sel;
 }
 
-/** 기본값이 목록에 없으면(다른 요금제 · 새 판) 목록 안에서 다시 고른다: Argon → 첫 줄, 깊이 = high 이하에서 가장 높은 것 → 가장 낮은 것 */
+/** 기본 모델로 먼저 꼽는 줄(가운데 등급 — 1.5.28 부터 Carbon, 그 전 판은 Argon). 한도 배터리의 "기본 모델 묶음"도 이 식으로 찾는다. */
+export const DEFAULT_TIER_RE = /carbon|argon/i;
+/** 고를 수 있는 줄인가(연결된 계정이 못 쓰는 모델 = disabled — 이름은 보이되 고르지 못한다) */
+export const usable = (m) => !!m && !m.disabled;
+/**
+ * 기본값이 목록에 없거나 고를 수 없으면(다른 요금제 · 새 판) **고를 수 있는 줄 안에서** 다시 고른다:
+ * 가운데 등급(Carbon · Argon) → 고를 수 있는 첫 줄, 깊이 = high 이하에서 가장 높은 것 → 가장 낮은 것
+ */
 export function fitDefault(def, models) {
   if (!models?.length) return def;
-  const row = models.find((m) => m.id === def.model) || models.find((m) => /argon/i.test(m.id) && m.efforts.length) || models[0];
+  const on = models.filter(usable); const pool = on.length ? on : models;
+  const row = pool.find((m) => m.id === def.model) || pool.find((m) => DEFAULT_TIER_RE.test(m.id) && m.efforts.length) || pool[0];
   const upTo = EFFORT_ORDER.slice(0, EFFORT_ORDER.indexOf('high') + 1).reverse();
   const effort = row.efforts.length === 0 ? '' : (row.efforts.includes(def.effort) ? def.effort : (upTo.find((e) => row.efforts.includes(e)) || row.efforts[0]));
   return { model: row.id, effort };
 }
 
-/** 1.5.14 손 표(2026-11-23 이 PC agy models 실측, 순서도 그대로) — 그 PC 의 agy 에서 읽지 못했을 때만 쓰인다 */
+/**
+ * 그 PC 의 계정이 쓸 수 있는 줄(agy models 가 준 것) + 손 표에는 있는데 그 계정이 못 쓰는 줄(disabled: true).
+ * 2026-12-11 사용자 규칙: "무료 계정만 선택할 수 있는 모델이 있다면 그것만 선택 활성화하고 나머지 모델들은 비활성화된 채로 모델 이름은 보여주자."
+ * 순서 = 쓸 수 있는 줄(agy 가 준 순서) 먼저, 못 쓰는 줄(손 표 순서)은 그 뒤. 손 표가 모르는 새 모델은 agy 가 주는 대로 보인다(쓸 수 있는 줄).
+ */
+export function withUnavailable(avail, known) {
+  const have = new Set((avail || []).map((m) => m.id));
+  return [...(avail || []), ...(known || []).filter((k) => !have.has(k.id)).map((k) => ({ ...k, disabled: true }))];
+}
+
+/**
+ * 1.5.28 손 표(2026-12-11 이 PC agy models 실측, 순서도 그대로 — Argon · 3.8 Flash 가 없어지고 Carbon 이 생김).
+ * 쓰이는 곳 둘: ① 그 PC 의 agy 에서 목록을 읽지 못했을 때의 목록 ② 읽었을 때 "그 계정이 못 쓰는 모델"을 흐리게 보일 때의 전체 목록(withUnavailable).
+ * agy 가 모델을 더하거나 빼면 이 표를 함께 고친다(안 고쳐도 쓸 수 있는 줄은 agy 가 주는 대로 맞다 — 흐린 줄만 낡는다).
+ */
 export const HAND_LIST = [
   ['gemini-4-neon-high', 'Gemini 4 Neon (High)'], ['gemini-4-neon-xhigh', 'Gemini 4 Neon (XHigh)'], ['gemini-4-neon-medium', 'Gemini 4 Neon (Medium)'], ['gemini-4-neon-low', 'Gemini 4 Neon (Low)'],
-  ['gemini-4-argon-medium', 'Gemini 4 Argon (Medium)'], ['gemini-4-argon-high', 'Gemini 4 Argon (High)'], ['gemini-4-argon-low', 'Gemini 4 Argon (Low)'],
+  ['gemini-4-carbon-medium', 'Gemini 4 Carbon (Medium)'], ['gemini-4-carbon-high', 'Gemini 4 Carbon (High)'], ['gemini-4-carbon-low', 'Gemini 4 Carbon (Low)'],
   ['gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'], ['gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen (XHigh)'], ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen (Medium)'], ['gemini-4-hydrogen-low', 'Gemini 4 Hydrogen (Low)'],
-  ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'], ['gemini-pro-orchestrator-g1-pro', 'Orchestrator (Argon)'],
-  ['gemini-3.8-flash-high', 'Gemini 3.8 Flash (High)'], ['gemini-3.8-flash-medium', 'Gemini 3.8 Flash (Medium)'], ['gemini-3.8-flash-low', 'Gemini 3.8 Flash (Low)'],
+  ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'], ['gemini-pro-orchestrator', 'Orchestrator (Carbon)'], ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'],
 ].map(([id, label]) => ({ id, label }));

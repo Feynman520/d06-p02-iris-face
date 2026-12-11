@@ -36,10 +36,10 @@ export const PROVIDERS = ['anthropic', 'codex', 'google'];
 const providerOf = (a) => (a?.provider === 'codex' || a?.provider === 'google' ? a.provider : 'anthropic'); // 값 없음 · claude = anthropic(중계기의 기본)
 const future = (t, now) => (typeof t === 'number' && Number.isFinite(t) && t > now ? t : null);
 
-/** 구글 계정의 주간 묶음 하나: 기본 모델(Argon)의 주간 → 없으면 첫 주간. 묶음이 없으면 null(통합 값으로 물러난다) */
+/** 구글 계정의 주간 묶음 하나: 기본 모델(가운데 등급 — Carbon · 옛 판은 Argon)의 주간 → 없으면 첫 주간. 묶음이 없으면 null(통합 값으로 물러난다) */
 function googleWeekly(q) {
   const bs = (Array.isArray(q?.googleBuckets) ? q.googleBuckets : []).filter((b) => b && typeof b === 'object' && num(b.remaining) !== null && b.window === 'weekly');
-  return bs.find((b) => /argon/i.test(String(b.group || ''))) || bs[0] || null;
+  return bs.find((b) => /carbon|argon/i.test(String(b.group || ''))) || bs[0] || null;
 }
 /** 계정 하나의 주간: { d7: 쓴 비율 | null(모름), reset: 다시 차는 때(ms) | null } */
 export function weeklyOf(a) {
