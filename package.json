@@ -44,6 +44,7 @@
     "verify:models": "node scripts/check-models.mjs",
     "verify:modelname": "node scripts/check-modelname.mjs",
     "verify:model-list": "node scripts/check-model-list.mjs",
+    "verify:agent-kick": "node scripts/check-agent-kick.mjs",
     "verify:ontology-interview": "node scripts/check-ontology-interview.mjs",
     "verify:memory": "node scripts/check-memory.mjs",
     "verify:notice": "node scripts/check-notice.mjs",

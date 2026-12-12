@@ -18,7 +18,8 @@ import { SubagentWatcher } from './subagents.mjs';
 import { listFolders, checkFresh, RecentFolders } from './folders.mjs';
 import { readLimits } from './limits.mjs';
 import { findRoot, rootName, Settings } from './workspace.mjs';
-import { dashDir, dashPort, sweeperPath, pythonExe, plannerDir } from './paths.mjs';
+import { dashDir, dashPort, sweeperPath, pythonExe, plannerDir, agentUpdaterPlace } from './paths.mjs';
+import { AgentUpdateKick } from './agentkick.mjs';
 import { Planner } from './planner.mjs';
 import { PlannerRules } from './planner-rules.mjs';
 import { PlannerTalk } from './planner-talk.mjs';
@@ -181,6 +182,11 @@ const models = new ModelCatalog({ AGENTS, env: () => childEnv(), codexHome: CODE
 setModelRefresher(() => { if (models.refresh()) broadcast(agentsMsg()); });
 try { models.refresh({ force: true }); log(`models: claude=${models.info().claude.source} ${AGENTS.claude.models.map((m) => `${m.id}=${m.label}`).join(', ')}`); } catch (e) { log(`models init error: ${e?.message || e}`); }
 setInterval(() => { try { if (models.refresh()) broadcast(agentsMsg()); } catch {} }, 10 * 60_000).unref();
+// 비서 CLI 업데이트 깨우기(2026-12-12): 창을 켜 둔 채 코덱스 대화를 열지 않으면 CLI 가 새 판을 만나지 못해 모델 목록도 옛것으로 남았다.
+// 한 시간마다 CLI 업데이트 도구를 깨우기만 한다(받기 · 설치는 그 도구가) — CLI 가 바뀌면 위의 10분 확인이 목록을 새로 받는다.
+// 도구가 없는 PC · 시험 데몬은 아무것도 하지 않는다(paths.mjs agentUpdaterPlace). 검사 = verify:agent-kick
+const agentKick = new AgentUpdateKick({ place: () => agentUpdaterPlace(), env: () => childEnv(), log: (m) => log(`agent-update: ${m}`) });
+agentKick.start();
 // ---- 모듈 콘센트(계약 v1, 2026-09-11): modules\<이름>\ 을 별 프로세스로. 모듈이 없으면 아무것도 하지 않는다(바깥 연결 0 = verify:nomodule). ----
 const MODULES_DIR = process.env.IRIS_FACE_MODULES || path.join(ROOT, 'modules');
 // 계약 v2 의 두 창구(2026-12-11): 달력 = 플래너 장부(읽기 + 일정 하나 넣기) · 읽는 아이리스 = 도구 없는 숨은 호출 한 번.
@@ -883,6 +889,7 @@ function shutdown() {
     if (!report) report = { ok: false, verified: false, timeout: true, sessions: [], ended: 0, survivors: [] };
     // 플래너의 숨은 호출을 끝내지 못했으면 "다 끝났다"고 하지 않는다 — 남은 것으로 보고에 넣어 창이 그대로 알리게 한다
     if (plannerHidden && !plannerHidden.gone) { report.ok = false; for (const pid of plannerHidden.left || [plannerHidden.pid]) report.survivors.push({ pid, name: '플래너의 숨은 호출', session: '' }); }
+    try { agentKick.stop(); } catch {} // 다음 깨우기만 멈춘다 — 이미 깨운 업데이트 도구는 데몬의 대화가 아니므로 끝내지 않는다
     try { voice.stop(); } catch {} try { sleepWatcher.stop(); } catch {} try { updater.stop(); } catch {} try { checkin.stop(); } catch {} try { memory.stop(); } catch {}
     try { fs.writeFileSync(path.join(STATE, 'shutdown-report.json'), JSON.stringify({ ...report, ...(plannerHidden ? { plannerHidden } : {}), at: new Date().toISOString(), version: VERSION }, null, 2), 'utf8'); } catch {}
     if (plannerHidden && !plannerHidden.gone) log(`shutdown: planner hidden call still alive pid=${plannerHidden.pid}`);

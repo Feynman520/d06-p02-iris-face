@@ -57,6 +57,24 @@ export function doctorPlace(env = process.env) {
   return null;
 }
 
+/**
+ * 비서 CLI(클로드 · 코덱스)를 새 판으로 올리는 바깥 도구의 자리(2026-12-12). 데몬은 이 도구를 한 시간마다 깨우기만 한다(daemon/agentkick.mjs)
+ * — 새 판 확인 · 받기 · 검증 · 설치는 전부 그 도구가 한다.
+ *   installed = <공유 도구 폴더>\updater\agents.mjs      설치 패키지의 비서 업데이트 도구(`--kick`)
+ *   dev       = <영혼>\_agent\claude\scripts\codex-autoupdate.ps1   이 PC 자리 — 코덱스 대화를 열 때 돌던 그 스크립트(`-Hook`)
+ * 둘 다 없으면 null(= 깨우지 않음). 시험 데몬(IRIS_FACE_STATE 가 정해짐)은 없는 것으로 본다 — 시험이 진짜 CLI 를 업데이트하지 않게.
+ * root · tools 는 시험용 주입 지점.
+ */
+export function agentUpdaterPlace(env = process.env, { root = soulRoot, tools = toolsDir } = {}) {
+  if (env.IRIS_FACE_STATE) return null;
+  const isFile = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
+  const installed = path.join(tools(), 'updater', 'agents.mjs');
+  if (isFile(installed)) return { kind: 'installed', file: installed };
+  const dev = path.join(root(), '_agent', 'claude', 'scripts', 'codex-autoupdate.ps1');
+  if (isFile(dev)) return { kind: 'dev', file: dev };
+  return null;
+}
+
 /** 로그인 열쇠 감시 도구(iris-auth: status.mjs·longkey.mjs) 폴더 — IRIS_AUTH_DIR → 공유 도구 폴더 → 옛 자리 순서로 첫 존재. 없으면 null(= 인증 절 숨김). */
 export function authDir() {
   const candidates = [
