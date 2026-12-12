@@ -12,7 +12,7 @@ import { autoResumeState } from './auto-resume.mjs'; // 「끊긴 세션 이어 
 import { titleFromPrompt } from './title.mjs';
 import { AGENTS, setModelRefresher } from './agents.mjs';
 import { adapterOrDefault } from './agents/index.mjs';
-import { ModelCatalog } from './models.mjs';
+import { ModelCatalog, codexVersion, refreshCodexModels } from './models.mjs';
 import { TranscriptTail } from './transcript.mjs';
 import { SubagentWatcher } from './subagents.mjs';
 import { listFolders, checkFresh, RecentFolders } from './folders.mjs';
@@ -173,7 +173,11 @@ sleepWatcher.start();
 // 🔴 모델 이름 = 실제 모델(v2.102, 2026-11-10 사용자 지정): 그 PC 의 claude 실행 파일·코덱스 모델 목록에서 선택 칸을 만든다.
 // 시작 때 한 번(실행 파일이 그대로면 저장해 둔 결과, 처음·업데이트 뒤엔 0.3~2초 읽기) + 세션 만들기 직전(normalize) + 10분마다.
 // 2026-12-08: 클로드 이름의 출처 = CLI 에게 직접 묻기(약 1초 · 모델 호출 0) + 실행 파일 읽기(예비). 잘 읽었어도 6시간마다, 못 읽었으면 30분마다 다시 묻는다(models.mjs 머리말).
-const models = new ModelCatalog({ AGENTS, env: () => childEnv(), codexHome: CODEX_HOME, cacheFile: path.join(STATE, 'model-scan.json'), log: (m) => log(m) });
+// 🔴 2026-12-12(모델 선택 목록의 세 규칙): 목록 = 그 PC 의 CLI 가 내놓는 모델 전부 · 이름 그대로 · 새 모델은 저절로(검사 = verify:model-list).
+// 코덱스 판이 바뀌면 코덱스에게 목록을 한 번 새로 받아 오게 한다(codexVersion · refreshCodexModels) — 시험 데몬(IRIS_FACE_STATE)은 하지 않는다
+// (코덱스가 자기 목록 파일을 다시 쓰는 일이라, 검사가 진짜 코덱스의 파일 · 바깥 망을 건드리지 않게).
+const models = new ModelCatalog({ AGENTS, env: () => childEnv(), codexHome: CODEX_HOME, cacheFile: path.join(STATE, 'model-scan.json'), log: (m) => log(m),
+  ...(process.env.IRIS_FACE_STATE ? {} : { codexVersion, refreshCodex: refreshCodexModels }) });
 setModelRefresher(() => { if (models.refresh()) broadcast(agentsMsg()); });
 try { models.refresh({ force: true }); log(`models: claude=${models.info().claude.source} ${AGENTS.claude.models.map((m) => `${m.id}=${m.label}`).join(', ')}`); } catch (e) { log(`models init error: ${e?.message || e}`); }
 setInterval(() => { try { if (models.refresh()) broadcast(agentsMsg()); } catch {} }, 10 * 60_000).unref();

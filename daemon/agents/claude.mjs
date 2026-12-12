@@ -35,20 +35,17 @@ function fastSettingsFile() {
 /** 목록 뼈대(AGENTS.claude 그 자체 — models 배열은 daemon/models.mjs 가 제자리에서 바꾼다) */
 export const table = {
   label: 'Claude',
-  // 🔴 v2.102(2026-11-10 사용자 지정): 아래 손 표는 '실행 파일을 못 읽었을 때'의 뼈대일 뿐이다. 실제 목록·이름은
-  // daemon/models.mjs 가 그 PC 의 claude 실행 파일에서 별칭 표·모델 표를 읽어 정하고(이름 = 실제 모델), 세션에는
-  // 별칭 대신 풀어 낸 정확한 이름을 넘긴다. 못 읽으면 별칭 줄은 판 번호 없이 「Opus (이 PC 최신)」으로 보인다.
-  // 2026-12-08: 이름의 첫 출처 = CLI 에게 직접 묻기(실행 파일 읽기는 예비). 새 CLI 는 실행 파일에 모델 표가 없어, 아래의
-  // 정확한 이름 줄(claude-opus-5 · claude-sonnet-5)이 「이전」 줄의 후보로 쓰인다(별칭이 가리키는 판보다 낮을 때만).
-  // 2026-09-29: Sonnet 5.5 출시 — 이전 Sonnet 5 는 전체 ID 항목. Sonnet 5.5 는 CLI 카탈로그에 fast_mode 가 없어 FAST_MODELS 에 넣지 않는다.
-  // 2026-10-27: `haiku` 별칭이 Haiku 5.5 로 풀림(CLI 2.1.311 실측) — 표시 이름만 고침. Haiku 4.5 는 사고깊이가 없어 이전 항목으로 남기지 않는다.
+  // 🔴 아래는 **예비 목록**이다 — 그 PC 의 CLI 에게서 목록을 얻지 못했을 때만 보인다. 실제 목록 · 이름 · 순서 · 기본 모델은
+  // daemon/models.mjs 가 그 PC 의 CLI 에게 물어 정한다(이름 = 실제 모델, 2026-11-10 · CLI 에게 직접 묻기, 2026-12-08).
+  // 🔴 2026-12-12 사용자 규칙(모델 선택 목록의 세 규칙): 목록 = CLI 가 내놓는 모델 전부 · 이름 그대로 · 새 모델은 저절로.
+  //   그래서 여기에는 판 번호도, CLI 가 내놓지 않는 지난 판 줄도 적지 않는다 — 터미널에 넘기는 짧은 이름 넷뿐이고,
+  //   이름표도 그 짧은 이름 그대로다(손으로 적은 판 번호는 낡는다). CLI 가 답하면 「Opus 5.5」처럼 정확한 이름으로 바뀐다.
+  //   순서 = 2026-12-12 CLI 2.1.346 이 준 순서. 검사 = npm run verify:model-list.
   models: [
-    { id: 'opus',            label: 'Opus 5.5' },
-    { id: 'claude-opus-5',   label: 'Opus 5 (이전)' },
-    { id: 'sonnet',          label: 'Sonnet 5.5' },
-    { id: 'claude-sonnet-5', label: 'Sonnet 5 (이전)' },
-    { id: 'fable',           label: 'Fable 5.1' },
-    { id: 'haiku',           label: 'Haiku 5.5' },
+    { id: 'opus',   label: 'opus' },
+    { id: 'fable',  label: 'fable' },
+    { id: 'sonnet', label: 'sonnet' },
+    { id: 'haiku',  label: 'haiku' },
   ],
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   default: { model: 'opus', effort: 'high' },

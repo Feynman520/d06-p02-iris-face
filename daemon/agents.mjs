@@ -61,7 +61,7 @@ export function normalize(sel = {}) {
     // 사고 깊이가 이름에 든 에이전트: 지키는 이름의 꼬리가 그 깊이일 때만 깊이를 보인다(옛 카드 = 모델 칸이 정확한 이름 통째 → 깊이 칸은 비움, 이름에 이미 들어 있다)
     const tail = (ad.actualOf && typeof sel.model === 'string' && sel.model && sel.modelActual.startsWith(`${sel.model}-`)) ? sel.modelActual.slice(sel.model.length + 1) : '';
     const keptEffort = !ad.actualOf ? effort : (a.efforts.includes(tail) ? tail : '');
-    return { agent, model: sel.model || model, modelLabel: sel.modelLabel || sel.modelActual, modelActual: sel.modelActual, keepActual: true, effort: keptEffort, permission, approval, sandbox, readOnly };
+    return { agent, model: sel.model || model, modelLabel: plainLabel(sel.modelLabel) || sel.modelActual, modelActual: sel.modelActual, keepActual: true, effort: keptEffort, permission, approval, sandbox, readOnly };
   }
   return { agent, model, modelLabel: modelInfo.label, modelActual, effort, permission, approval, sandbox, readOnly };
 }
@@ -75,7 +75,7 @@ export function assertExpected(sel, expectModel) {
   const e = new Error(`모델 목록이 방금 바뀌었습니다(고른 것: ${expectModel} → 지금: ${sel?.modelActual || '확인 못 함'}). 모델을 다시 확인하고 골라 주세요.`);
   e.code = 'MODEL_CHANGED'; throw e;
 }
-/** 재개 때 쓸 모델: 이 세션이 실제로 쓰던 정확한 이름이 지금 목록에 있으면 그 줄(예: 업데이트 뒤 「Fable 5.1 (이전)」) — 재개가 몰래 새 모델로 바뀌지 않게. */
+/** 재개 때 쓸 모델: 이 세션이 실제로 쓰던 정확한 이름이 지금 목록에 있으면 그 줄(예: 업데이트 뒤에도 「Fable 5.1」 줄) — 재개가 몰래 새 모델로 바뀌지 않게. */
 export function modelForResume(rec) {
   const list = adapterOrDefault(rec?.agent)?.table.models || [];
   if (rec?.modelActual) { const hit = list.find((m) => m.actual === rec.modelActual); if (hit) return hit.id; }
@@ -86,12 +86,17 @@ export function modelForResume(rec) {
  * 클로드 CLI 는 정확한 모델 이름을 그대로 받는다(2.1.272 에 claude-opus-5-5 를 넘겨도 동작, 2026-11-10 실측). 이름도 쓰던 이름 그대로.
  * 3차 검토 3번: 코덱스도 같다 — 목록에서 빠진 모델로 시작한 세션의 재개를 기본 모델로 몰래 바꾸지 않고 그 모델을 그대로 넘긴다(v2.101 까지의 재개와 같은 동작).
  * 그 모델을 코덱스가 더는 받지 않으면 곧 끝나고 카드 띠에 원인이 보인다(조용한 대체보다 정직).
+ * 2026-12-12(이름 뒤에 말을 붙이지 않는다): 옛 판이 대화 기록에 남긴 이름표의 꼬리는 떼고 이름만 쓴다(plainLabel).
  */
 export function keepResumeModel(sel, rec) {
   if (!rec?.modelActual || sel.modelActual === rec.modelActual || agentIdOf(rec.agent) !== agentIdOf(sel.agent)) return sel;
   if (!ACTUAL_NAME_RE.test(rec.modelActual) || !rec.modelActual.startsWith(actualPrefixOf(sel.agent))) return sel;
-  return { ...sel, model: rec.model, modelActual: rec.modelActual, modelLabel: rec.modelLabel || rec.modelActual, keepActual: true };
+  return { ...sel, model: rec.model, modelActual: rec.modelActual, modelLabel: plainLabel(rec.modelLabel) || rec.modelActual, keepActual: true };
 }
+// 옛 판(2026-12-12 전)의 창이 모델 이름 뒤에 붙이던 말 — 지금은 어디에도 붙이지 않는다. 이 줄은 옛 대화 기록에 남은 꼬리를 **떼어 내는** 데만 쓴다.
+const LEGACY_TAG = /\s*\((?:이전|구|옛날|이 PC 최신)\)\s*$/; // LEGACY_TAG — 붙이는 코드를 다시 만들지 않는다(verify:model-list 3절)
+/** 이름표에서 옛 꼬리를 뗀다: 「Opus 5 (…)」 → 「Opus 5」. 글자가 아니면 빈 글. */
+export const plainLabel = (label) => (typeof label === 'string' ? label.replace(LEGACY_TAG, '').trim() : '');
 /** 권한 표시용 짧은 말 */
 export function permLabel(s) {
   const ad = adapterOrDefault(s.agent);

@@ -18,22 +18,21 @@ export const isFast = () => true;
 /** 목록 뼈대(AGENTS.codex 그 자체 — models 배열은 daemon/models.mjs 가 제자리에서 바꾼다) */
 export const table = {
   label: 'Codex',
-  // 2026-09-22 GPT-6 Sol(복잡한 코딩·에이전트, 기본)·Luna(가볍고 대량) 출시, 5.6 계열은 코덱스가 "Older" 로 내림(Terra 후속 없음).
-  // 사고깊이는 코덱스 0.156.0 모델 메타데이터(models_cache.json, 2026-09-23 실측) 그대로: astra·sol·terra·5.6-sol = ultra 까지, luna 계열 = max 까지.
-  // 5.6 계열은 저장된 선택(localStorage iris.sel)과의 호환을 위해 "(구)" 표시로 남긴다. gpt-5.5 는 2026-10-14 은퇴라 넣지 않는다.
-  // 2026-10-27: GPT-6.1 Sol(최신 주력, 기본)·GPT-6.1 Terra 추가(코덱스 0.164.0 models_cache.json 실측, 둘 다 ultra 까지).
-  //   gpt-6-sol 은 코덱스가 "Previous generation" 으로 내려 "(이전)" 표시. Luna 는 6.1 판이 없어 gpt-6-luna 가 그대로 최신.
-  // 2026-12-11(사용자 규칙 "앞으로 계속 최신 모델이 나올 텐데"): 순서 · 꼬리표 · 기본 모델은 **코덱스가 주는 목록을 따른다**(daemon/models.mjs codexModelsFrom —
-  //   순서 = 코덱스의 priority, 설명이 "Previous generation" = 「(이전)」, "Legacy" = **목록에서 뺀다**, 기본 = 목록의 첫 모델).
-  //   아래 손 표는 코덱스에게서 목록을 얻지 못했을 때만 쓰는 예비다(코덱스 0.175.0 models_cache.json 실측 — GPT-6.2 Sol · Astra 추가, 6.1-sol · 6-astra 는 이전 세대).
-  //   옛 모델(Legacy — gpt-6-sol · 5.6 계열)은 손 표에도 두지 않는다. 그 모델로 연 대화의 재개는 쓰던 이름 그대로다(agents.mjs keepResumeModel).
+  // 🔴 아래는 **예비 목록**이다 — 코덱스에게서 목록을 얻지 못했을 때만 보인다. 실제 목록 · 순서 · 기본 모델은 코덱스가 주는 목록을 따른다
+  // (daemon/models.mjs codexModelsFrom — 순서 = 코덱스의 priority, 기본 = 목록의 첫 모델, 2026-12-11).
+  // 🔴 2026-12-12 사용자 규칙(모델 선택 목록의 세 규칙): 코덱스가 「목록에 보임」으로 표시한 모델을 **전부**, **이름 그대로** 보인다 —
+  //   창이 설명 글로 세대를 판단해 빼거나 이름 뒤에 말을 붙이지 않는다(2026-12-11 의 "옛 모델은 뺀다 · 앞 세대에 꼬리표"를 대체).
+  //   이름표 = 터미널에 넘기는 이름 그대로(`gpt-6.2-sol` — 사용자 선택). 검사 = npm run verify:model-list.
+  // 예비 목록 = 코덱스 0.175.0 이 2026-12-12 에 준 목록 그대로(여덟 모델 · 그 순서 · 사고깊이: luna 계열 = max 까지, 나머지 = ultra 까지).
   models: [
     { id: 'gpt-6.2-sol',   label: 'gpt-6.2-sol' },
     { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra' },
     { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra' },
-    { id: 'gpt-6.1-sol',   label: 'gpt-6.1-sol (이전)' },
-    { id: 'gpt-6-astra',   label: 'gpt-6-astra (이전)' },
-    { id: 'gpt-6-luna',    label: 'gpt-6-luna',  efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { id: 'gpt-6.1-sol',   label: 'gpt-6.1-sol' },
+    { id: 'gpt-6-astra',   label: 'gpt-6-astra' },
+    { id: 'gpt-6-sol',     label: 'gpt-6-sol' },
+    { id: 'gpt-6-luna',    label: 'gpt-6-luna',   efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { id: 'gpt-5.6-luna',  label: 'gpt-5.6-luna', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   ],
   efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
   default: { model: 'gpt-6.2-sol', effort: 'medium' },

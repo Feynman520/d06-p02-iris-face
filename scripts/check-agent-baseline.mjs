@@ -241,8 +241,9 @@ async function child(mode, tmp) {
   // 모델 목록은 이 검사가 가진 표본으로 바꾼다(그 PC CLI 에서 읽어 온 목록처럼 제자리 교체) — 손 표가 바뀌어도 이 검사는 그대로
   const FIX = {
     claude: [
-      { id: 'opus', label: 'Opus 5.5', actual: 'claude-opus-5-5' }, { id: 'claude-opus-5', label: 'Opus 5 (이전)', actual: 'claude-opus-5' },
-      { id: 'sonnet', label: 'Sonnet 5.5', actual: 'claude-sonnet-5-5' }, { id: 'fable', label: 'Fable (이 PC 최신)', actual: null }, { id: 'haiku', label: 'Haiku 5.5' },
+      // 2026-12-12(모델 선택 목록의 세 규칙): 이름 뒤에 말을 붙인 줄은 이제 만들어지지 않는다 — 표본도 이름 그대로(정확한 이름을 모르는 줄 = 넘기는 이름 「fable」)
+      { id: 'opus', label: 'Opus 5.5', actual: 'claude-opus-5-5' }, { id: 'claude-opus-5', label: 'Opus 5', actual: 'claude-opus-5' },
+      { id: 'sonnet', label: 'Sonnet 5.5', actual: 'claude-sonnet-5-5' }, { id: 'fable', label: 'fable', actual: null }, { id: 'haiku', label: 'Haiku 5.5' },
     ],
     codex: [
       { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol' }, { id: 'gpt-6-luna', label: 'gpt-6-luna', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'gpt-x-flat', label: 'gpt-x-flat', efforts: [] },
