@@ -9,6 +9,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
+import { freeMemoryMac } from './mac.mjs';
 
 export const SAMPLE_MS = 2000;
 export const KEEP = 900;              // 2초 × 900 = 30분
@@ -137,7 +138,7 @@ export class MemoryMonitor {
   constructor({ log = () => {}, broadcast = () => {}, sessions = () => [], sweeper = null, python = () => null, platform = process.platform, probe, osMem, execImpl = execFile, now = Date.now } = {}) {
     Object.assign(this, { log, broadcast, sessions, sweeper, python, platform, execImpl, now });
     this.probe = probe || new CommitProbe({ log, platform, now });
-    this.osMem = osMem || (() => ({ total: os.totalmem(), free: os.freemem() }));
+    this.osMem = osMem || (platform === 'darwin' ? (() => ({ total: os.totalmem(), free: freeMemoryMac() })) : (() => ({ total: os.totalmem(), free: os.freemem() })));
     this.buf = []; this.timer = null; this.topCache = null; this.topBusy = null; this.sweepBusy = null;
   }
   start() { this.probe.start(); this.tick(); this.timer = setInterval(() => { try { this.tick(); } catch (e) { this.log(`memory tick error: ${e.message}`); } }, SAMPLE_MS); this.timer.unref?.(); }

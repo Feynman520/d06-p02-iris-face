@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { zipRead, zipOpenFile, zipEntryData, zipEntryDataFile } from './zip.mjs';
 import { verifyManifest, OFFICIAL_PUBLIC_KEYS } from './modsign.mjs';
@@ -28,6 +28,15 @@ export const PART_SOURCE = {
   face: { api: GH('Feynman520/d06-p02-iris-face'), asset: '^iris-face-v.*\\.zip$' },
   package: { api: GH('Feynman520/d09-p03-iris-installer'), asset: '^IRIS-Setup_v.*\\.zip$' },
 };
+/** 맥 판의 구조판 묶음(2026-12-16) — 같은 릴리스에 윈도우 zip 과 나란히 실린다. 미러의 latest.json 에서는 mirrorKey 칸을 읽는다. */
+export const MAC_PACKAGE_SOURCE = { api: PART_SOURCE.package.api, asset: '^IRIS-Setup-mac-arm64_v.*\\.tar\\.gz$', mirrorKey: 'package-mac-arm64' };
+/** 맥 묶음(tar.gz)을 푼다. 서명 검증이 끝난 파일만 여기로 온다. 맥의 tar 는 폴더 밖으로 나가는 경로를 스스로 거절한다. */
+export function extractTarFile(file, dest, { run = spawnSync } = {}) {
+  fs.mkdirSync(dest, { recursive: true });
+  const r = run('/usr/bin/tar', ['-xzf', file, '-C', dest], { encoding: 'utf8', timeout: 10 * 60 * 1000 });
+  if (r.status !== 0) throw new Error(`묶음을 풀지 못했습니다: ${String(r.stderr || r.error?.message || r.status).slice(0, 200)}`);
+  return dest;
+}
 /** 부품별 내려받기 상한 — 구조판은 동봉 런타임까지 들어 있어 수백 MB 다. */
 export const PART_LIMITS = {
   face: { maxBytes: 64 * 1024 * 1024, zip: { maxEntryBytes: 32 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024, maxEntries: 20000 } },
@@ -174,6 +183,7 @@ export class Updater {
     this.file = path.join(this.stateDir, 'update.json');
     this.state = readJson(this.file) || {};
     if (typeof this.state.enabled !== 'boolean') this.state.enabled = true;
+    this.platform = opts.platform || process.platform;
     this.modeOverride = opts.mode || null;
     this.applying = null;
     this.timers = [];
@@ -189,7 +199,7 @@ export class Updater {
   /** 부품별 릴리스 주소·첨부 규칙. cowork 는 카탈로그에서(없으면 null = 확인하지 않음). */
   sources() {
     const cat = loadCatalog(this.catalogFile).find(c => c.name === COWORK_MODULE);
-    return { face: PART_SOURCE.face, cowork: cat ? { api: cat.release.api, asset: cat.release.asset, fallback: cat.fallback || null } : null, package: PART_SOURCE.package };
+    return { face: PART_SOURCE.face, cowork: cat ? { api: cat.release.api, asset: cat.release.asset, fallback: cat.fallback || null } : null, package: this.platform === 'darwin' ? MAC_PACKAGE_SOURCE : PART_SOURCE.package };
   }
 
   /** 새 판이 있는 부품(화면 표시용). 구조판·IRIS 창 둘 다 새 판이면 표시는 둘 다 한다. */
@@ -247,7 +257,7 @@ export class Updater {
     // 미러의 latest.json(릴리스 도구·mirror-upload 가 부품별로 적음)에서 같은 모양을 만든다. 내려받기·sha256·서명도 미러 주소.
     if (!assets.length && name) {
       const latest = await this.json(mirrorUrl('latest.json')).catch(() => null);
-      const m = latest && latest[name];
+      const m = latest && latest[src.mirrorKey || name];
       if (m && m.version && m.asset && m.url) {
         this.log?.(`update: ${name} using mirror latest.json → ${m.version}`);
         return {
@@ -394,7 +404,8 @@ export class Updater {
       this.broadcast({ type: 'update', phase: 'verify', part: name, received: got.bytes, total: got.bytes });
       // ⓓ 경로 탈출·중복은 푸는 자리에서. 수백 MB 라 파일에서 항목 하나씩 읽어 푼다(통째로 메모리에 올리지 않음).
       const out = path.join(dir, 'package'); mine.push(out);
-      extractZipFile(file, out, { limits: PART_LIMITS.package.zip });
+      if (this.platform !== 'win32' && /\.tar\.gz$/i.test(info.asset)) extractTarFile(file, out);
+      else extractZipFile(file, out, { limits: PART_LIMITS.package.zip });
       return { item: { kind: 'package', dir: out, version: info.version }, version: info.version };
     }
     const want = parseSha256File(shaText);
@@ -480,7 +491,7 @@ export class Updater {
   }
 
   /** 동봉 Node(없으면 PATH 의 node)로 적용기를 분리 실행. 데몬은 응답 뒤 스스로 끝난다(서버가 shutdown). */
-  nodeExe() { const bundled = path.join(this.root, '_agent', 'shared', 'tools', 'node', 'node.exe'); return fs.existsSync(bundled) ? bundled : 'node'; }
+  nodeExe() { const tools = path.join(this.root, '_agent', 'shared', 'tools', 'node'); const bundled = this.platform === 'win32' ? path.join(tools, 'node.exe') : path.join(tools, 'bin', 'node'); return fs.existsSync(bundled) ? bundled : 'node'; }
   updaterPath() { return path.join(this.root, '_agent', 'shared', 'tools', 'updater', 'apply.mjs'); }
   applyNow() {
     if (this.mode !== 'package') return { ok: false, reason: DEV_REASON };

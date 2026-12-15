@@ -192,3 +192,17 @@ export function isRunnableFile(file) {
   if (/\.[A-Za-z0-9]{1,8}$/.test(f)) return false;
   try { return (fs.statSync(f).mode & 0o111) !== 0; } catch { return false; }
 }
+
+// ───────────────────────── 메모리 ─────────────────────────
+/** 맥에서 "쓸 수 있는 메모리"(바이트). os.freemem() 은 완전히 빈 쪽만 세어 늘 꽉 찬 것처럼 보이므로,
+ *  바로 내줄 수 있는 쪽(비활성 · 추측 · 비울 수 있는 쪽)을 더한다. 재지 못하면 os.freemem(). */
+export function freeMemoryMac({ run = spawnSync } = {}) {
+  try {
+    const r = run('/usr/bin/vm_stat', [], { encoding: 'utf8', timeout: 2000 });
+    const out = String(r?.stdout || '');
+    const page = Number((/page size of (\d+) bytes/.exec(out) || [])[1]) || 16384;
+    const n = (label) => Number((new RegExp(label + ':\\s+(\\d+)').exec(out) || [])[1]) || 0;
+    const pages = n('Pages free') + n('Pages inactive') + n('Pages speculative') + n('Pages purgeable');
+    return pages > 0 ? Math.min(os.totalmem(), pages * page) : os.freemem();
+  } catch { return os.freemem(); }
+}
