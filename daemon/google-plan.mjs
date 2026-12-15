@@ -12,7 +12,7 @@ export function googlePlan(text,email){
 }
 
 export function readGooglePlan(file,env,email,signal){
-  if(process.platform!=='win32'||env.IRIS_FACE_STATE||!email||signal?.aborted)return null;
+  if((process.platform!=='win32'&&process.platform!=='darwin')||env.IRIS_FACE_STATE||!email||signal?.aborted)return null;
   return new Promise(resolve=>{
     let term,buf='',closed=false;
     function finish(plan=null){

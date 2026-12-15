@@ -10,7 +10,7 @@ import { claudeUsage,googleUsage } from './official-usage.mjs';
 import {readGooglePlan} from './google-plan.mjs';
 import {watchGoogleLogin} from './google-login.mjs';
 import {googleProfileEnv,prepareGoogleHome} from './google-home.mjs';
-import {directCommand,which} from './mac.mjs';
+import {directCommand,which,agyPathMac,realHomeMac} from './mac.mjs';
 export {claudeUsage};
 
 export const SERVICES = Object.freeze(['claude', 'codex', 'antigravity']);
@@ -18,7 +18,9 @@ export const profileId = id => typeof id==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]
 // 추가 로그인은 공식 프로그램 전용 폴더로 고정한다. 현재 대화의 설정이나 로그인 파일을 복사하지 않는다.
 export function profileEnv(agent,base,id,{create=false}={}){
   if(!profileId(id)||!SERVICES.includes(agent))throw Error('사용량을 확인할 계정을 찾지 못했습니다.');
-  const root=base.IRIS_FACE_STATE||base.LOCALAPPDATA||path.join(os.homedir(),'.local','share');
+  // 맥의 앱 자료 자리는 ~/Library/Application Support 다(윈도우의 LOCALAPPDATA 에 해당). 홈 폴더는 HOME 이 바뀐 환경에서도 진짜 자리로 읽는다.
+  const root=base.IRIS_FACE_STATE||base.LOCALAPPDATA||
+    (process.platform==='darwin'?path.join(realHomeMac(),'Library','Application Support'):path.join(os.homedir(),'.local','share'));
   if(!path.isAbsolute(root))throw Error('계정 폴더를 확인할 수 없습니다.');
   let dir=root;
   for(const part of ['IRIS','GateProfiles',agent,id]){
@@ -122,8 +124,10 @@ export function program(agent, args, env, tools=defaultToolsDir()) {
   const name = names[agent];
   if (process.platform !== 'win32') {
     // 설치 패키지가 놓은 공식 프로그램을 먼저 쓴다(명령 전달자를 거치면 계정 폴더가 기본 자리로 바뀐다). 없으면 PATH 에서 찾는다.
-    const bundled = agent === 'antigravity' ? null : path.join(tools,name,name);
-    return {file:bundled && isProgramFile(bundled) ? bundled : which(name,env)||name,args};
+    // 안티그래비티는 싣지 않는다 — 사용자가 공식 방법으로 설치한 자리(~/.local/bin/agy)를 먼저 본다.
+    if (agent === 'antigravity') return {file:agyPathMac(env)||name,args};
+    const bundled = path.join(tools,name,name);
+    return {file:isProgramFile(bundled) ? bundled : which(name,env)||name,args};
   }
   const bin = agent === 'antigravity' ? path.join(env.LOCALAPPDATA || path.join(os.homedir(),'AppData','Local'), 'agy','bin','agy.exe') : path.join(tools,name,name+'.cmd');
   if (fs.existsSync(bin)) {

@@ -14,7 +14,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { prepareGoogleHome, FILE_LOGIN_VAR } from '../google-home.mjs';
+import { prepareGoogleHome, FILE_LOGIN_VAR, HOME_VAR } from '../google-home.mjs';
+import { agyPathMac } from '../mac.mjs';
 import { prepare, cliHome } from './antigravity.setup.mjs';
 import { groupModels, mapLegacySel, actualOf as rowActual, EFFORT_ORDER, HAND_LIST } from './antigravity.models.mjs';
 import { assertOpen, isLocked } from './antigravity.lock.mjs';
@@ -34,6 +35,7 @@ const STATE = process.env.IRIS_FACE_STATE || path.join(FACE_ROOT, 'state');
 /** 공식 설치 자리의 실행 파일(없으면 null — PATH 의 agy 를 cmd.exe 로 찾는다) */
 export function agyExe() {
   if (process.env.IRIS_AGY_EXE) return process.env.IRIS_AGY_EXE; // 시험용
+  if (process.platform !== 'win32') return agyPathMac();
   const la = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const p = path.join(la, 'agy', 'bin', 'agy.exe');
   try { return fs.statSync(p).isFile() ? p : null; } catch { return null; }
@@ -109,10 +111,10 @@ export function preTrust(cwd, env) {
   if (!r.ok) { const e = new Error(`안티그래비티 안전 준비가 안 되어 세션을 열지 않았습니다 — ${r.why}`); e.code = 'AGY_NOT_READY'; throw e; }
   // 계정 폴더로 띄우는 세션(google-home.mjs): 방금 진짜 자리에 적은 폴더 신뢰 · 지침을 계정 폴더에 다시 맞추고,
   // 그 폴더에서 안전 훅이 보이는지 확인한다 — 보이지 않으면 열지 않는다(권한을 묻지 않는 세션을 안전 훅 없이 열지 않는다).
-  if (env?.[FILE_LOGIN_VAR] && env.USERPROFILE) {
+  if (env?.[FILE_LOGIN_VAR] && env[HOME_VAR]) {
     let why = '';
-    try { prepareGoogleHome(env.USERPROFILE, process.env); } catch (e) { why = String(e?.message || e); }
-    if (!why && !fs.existsSync(path.join(env.USERPROFILE, '.gemini', 'config', 'hooks.json'))) why = '계정 폴더에서 안전 훅을 찾지 못함';
+    try { prepareGoogleHome(env[HOME_VAR], process.env); } catch (e) { why = String(e?.message || e); }
+    if (!why && !fs.existsSync(path.join(env[HOME_VAR], '.gemini', 'config', 'hooks.json'))) why = '계정 폴더에서 안전 훅을 찾지 못함';
     if (why) { const e = new Error(`안티그래비티 안전 준비가 안 되어 세션을 열지 않았습니다 — ${why}`); e.code = 'AGY_NOT_READY'; throw e; }
   }
   if (env) delete env.CLOUD_CODE_URL;

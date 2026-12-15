@@ -20,11 +20,15 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 export const FILE_LOGIN_VAR = 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE';
+/** 홈 폴더를 정하는 환경 변수의 이름 — 윈도우 USERPROFILE, 맥 HOME(agy 1.5.31 은 맥에서 HOME 아래 .gemini 를 본다 — 2026-12-16 맥미니 확인) */
+export const HOME_VAR = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
 /** 계정이 달라도 같은 대화를 이어 가게 진짜 자리로 잇는 폴더(antigravity-cli 아래). 로그인 · 계정 상태가 들 수 있는 나머지는 계정마다 따로 둔다. */
 export const SHARED_CLI_DIRS = Object.freeze(['brain', 'conversations', 'annotations', 'implicit']);
 const INSTALL_STATE = Object.freeze(['jetski_state.pbtxt', 'installation_id']);
 const NOT_SHARED_GEMINI = /^(?:antigravity-cli|antigravity-unified-session)$/i;   // 뒤의 것 = 로그인 방식 표시(계정마다 다르다)
-const SKIP_TOP = /^(?:appdata|\.gemini|ntuser.*|desktop\.ini|thumbs\.db)$/i;
+// 맥의 Library 는 윈도우의 AppData 와 같은 자리다 — 계정 폴더가 그 아래에 있고(이으면 자기 자신을 품는다), 앱 자료는 계정끼리 나누지 않는다.
+const SKIP_TOP = process.platform === 'win32' ? /^(?:appdata|\.gemini|ntuser.*|desktop\.ini|thumbs\.db)$/i
+  : /^(?:library|\.gemini|\.trash|\.ds_store|\.cfusertextencoding|\.localized)$/i;
 const SKIP_FILE = /\.(?:tmp|lock)$|\.iris-bak-/i;
 const MAX_FILE = 4 * 1024 * 1024;
 
@@ -36,9 +40,12 @@ const isProfilePath = (p) => /[\\/]IRIS[\\/]GateProfiles[\\/]antigravity[\\/]/i.
 
 /** 진짜 홈 폴더(계정 폴더를 홈으로 받은 환경에서 다시 불려도 진짜 자리를 돌려준다) */
 export function realHome(base = process.env) {
-  const k = envKey(base, 'USERPROFILE');
+  const k = envKey(base, HOME_VAR);
   const given = k && base[k];
-  return given && path.isAbsolute(given) && !isProfilePath(given) ? given : os.homedir();
+  if (given && path.isAbsolute(given) && !isProfilePath(given)) return given;
+  // 맥의 os.homedir() 은 HOME 을 그대로 돌려준다 — 계정 폴더를 HOME 으로 받은 환경에서도 진짜 자리를 얻도록 사용자 정보에서 읽는다.
+  if (process.platform !== 'win32') { try { return os.userInfo().homedir; } catch {} }
+  return os.homedir();
 }
 /** 진짜 .gemini (시험은 IRIS_GEMINI_DIR 로 임시 폴더를 준다 — agents/antigravity.setup.mjs 와 같은 규칙) */
 export const realGemini = (base = process.env) => base.IRIS_GEMINI_DIR || path.join(realHome(base), '.gemini');
@@ -46,8 +53,8 @@ export const realGemini = (base = process.env) => base.IRIS_GEMINI_DIR || path.j
 /** 공식 프로그램을 그 계정으로 띄울 환경. clean = 중계기 · 유료 연결 값을 뺀 환경(official-cli.mjs subscriptionEnv 의 결과). */
 export function googleProfileEnv(clean, dir) {
   const env = { ...clean };
-  for (const k of Object.keys(env)) if (['USERPROFILE', FILE_LOGIN_VAR].includes(k.toUpperCase())) delete env[k];
-  env.USERPROFILE = dir;
+  for (const k of Object.keys(env)) if ([HOME_VAR, FILE_LOGIN_VAR].includes(k.toUpperCase())) delete env[k];
+  env[HOME_VAR] = dir;
   env[FILE_LOGIN_VAR] = '1';
   return env;
 }
@@ -164,7 +171,8 @@ export function prepareGoogleHome(dir, base = process.env, { mirror = !base.IRIS
   let mirrored = 0, guarded = false;
   if (mirror) {
     guarded = denyListing(dir, base);
-    if (guarded) {
+    // 맥은 거부를 걸지 않고 잇는다: 맥의 연결(심볼릭 링크)은 폴더를 통째로 지우는 도구가 따라 들어가지 않고 연결만 지운다(위 🔴 의 위험이 없다).
+    if (guarded || process.platform !== 'win32') {
       let top = []; try { top = fs.readdirSync(home); } catch {}
       for (const name of top) {
         if (SKIP_TOP.test(name)) continue;

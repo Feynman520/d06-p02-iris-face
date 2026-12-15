@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { soulRoot } from '../paths.mjs';
+import { soulRoot, pythonExe } from '../paths.mjs';
 import { isLocked, LOCKED_MESSAGE } from './antigravity.lock.mjs';
 
 /** ~/.gemini (시험은 IRIS_GEMINI_DIR 로 임시 폴더를 준다) */
@@ -114,6 +114,8 @@ export function ensureRules(root = soulRoot()) {
 
 // ───────── ③ 안전 훅 ─────────
 function findPython() {
+  // 맥: 설치 패키지가 놓은 파이썬(없으면 개발 도구의 것 — paths.mjs pythonExe). 훅은 sh 가 실행하므로 전체 경로로 적는다.
+  if (process.platform !== 'win32') return pythonExe() || 'python3';
   const la = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   for (const v of ['312', '313', '311', '314']) { const p = path.join(la, 'Programs', 'Python', `Python${v}`, 'python.exe'); try { if (fs.statSync(p).isFile()) return p; } catch {} }
   return 'python';
@@ -151,7 +153,9 @@ export function ensureHooks(root = soulRoot(), python) {
 /** 안전 가드 셋(다리 · 경로 가드 · 일괄 종료 가드)이 제자리에 있는가 */
 export function guardsPresent(root = soulRoot()) {
   const dir = path.join(root, '_agent', 'claude', 'scripts');
-  return ['agy-hook-bridge.py', 'guard-iris-path.py', 'block-blanket-kill.ps1'].filter((f) => !fs.existsSync(path.join(dir, f)));
+  // 맥의 일괄 종료 가드는 파이썬이다(설치 패키지의 mac/hooks). 나머지 둘은 이름이 같다.
+  const kill = process.platform === 'win32' ? 'block-blanket-kill.ps1' : 'block-blanket-kill.py';
+  return ['agy-hook-bridge.py', 'guard-iris-path.py', kill].filter((f) => !fs.existsSync(path.join(dir, f)));
 }
 /**
  * 세션을 띄우기 직전 한 번에. { ok, line, results } — ok=false 면 부르는 쪽이 세션을 띄우지 않는다(코덱스 코드 검토 2번:

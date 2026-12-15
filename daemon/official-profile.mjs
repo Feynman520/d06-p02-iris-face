@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { profileEnv } from './official-cli.mjs';
 import { soulRoot } from './paths.mjs';
-import { prepareGoogleHome } from './google-home.mjs';
+import { prepareGoogleHome, HOME_VAR } from './google-home.mjs';
 
 // 로그인 파일이나 상위 폴더 전체를 공유하지 않는다. 이 PC의 대화와 사용자가 설정한 도구만 이어 쓴다.
 const common={
@@ -37,7 +37,7 @@ export function conversationEnv(agent,base,profile){
   if(agent==='antigravity'){
     // 계정 폴더를 홈으로 준다. 대화 기록 · 지침 · 훅과 진짜 홈 폴더의 맨 위를 이어 붙인 것을 띄울 때마다 다시 맞춘다(google-home.mjs).
     const env=profileEnv(agent,base,profile);
-    try{prepareGoogleHome(env.USERPROFILE,base);}
+    try{prepareGoogleHome(env[HOME_VAR],base);}
     catch{throw Error('기존 대화나 도구 폴더의 위치가 다릅니다. 원본을 보존했습니다.');}
     return env;
   }

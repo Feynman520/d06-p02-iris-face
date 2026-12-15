@@ -35,4 +35,5 @@ export const officialMode = startup.mode==='official';
 export const requireClaudeConsent = startup.requireClaudeConsent===true;
 // 안티그래비티의 로그인을 계정마다 따로 두는가(google-home.mjs). 계정 폴더는 윈도우의 홈 폴더 환경 변수로 주므로 윈도우에서만 켠다.
 // 설정 파일에 "googleProfiles": false 를 적으면 옛 방식(공식 로그인 하나)으로 돈다 — 옛 방식의 검사와, 문제가 생긴 PC 에서 되돌리는 길.
-export const googleProfiles = process.platform==='win32' && startup.googleProfiles!==false;
+// 맥에서는 같은 일을 HOME 으로 한다(google-home.mjs HOME_VAR).
+export const googleProfiles = (process.platform==='win32' || process.platform==='darwin') && startup.googleProfiles!==false;

@@ -184,6 +184,16 @@ export function fillEnv(env, { home = os.homedir(), locale = systemLocale } = {}
   return env;
 }
 
+// ───────────────────────── 안티그래비티 ─────────────────────────
+/** 진짜 홈 폴더(HOME 을 계정 폴더로 바꿔 받은 환경에서도 같은 값) */
+export function realHomeMac() { try { return os.userInfo().homedir; } catch { return os.homedir(); } }
+/** 공식 설치 자리(~/.local/bin/agy — 공식 설치 스크립트의 기본 자리)의 실행 파일. 없으면 PATH 에서 찾고, 그래도 없으면 null. */
+export function agyPathMac(env = process.env) {
+  const p = path.join(realHomeMac(), '.local', 'bin', 'agy');
+  try { fs.accessSync(p, fs.constants.X_OK); if (fs.statSync(p).isFile()) return p; } catch {}
+  return which('agy', env) || null;
+}
+
 /** `open` 에 넘기면 실행돼 버리는 파일인가 — 실행 묶음·스크립트 확장자이거나, 확장자가 없는데 실행 권한이 있는 파일(터미널에서 실행된다). */
 const RUNNABLE_EXT = /\.(app|command|tool|sh|zsh|bash|pkg|mpkg|dmg|scpt|scptd|applescript|workflow|action|terminal|jar|py|rb|pl)$/i;
 export function isRunnableFile(file) {
