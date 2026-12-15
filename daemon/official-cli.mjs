@@ -42,12 +42,18 @@ export function profileEnv(agent,base,id,{create=false}={}){
 export const CODEX_OPTIONS = Object.freeze(['-c', 'model_provider=openai', '-c', 'forced_login_method=chatgpt']);
 const names = { claude:'claude', codex:'codex', antigravity:'agy' };
 const disallowed = /^(?:ANTHROPIC_(?:BASE_URL|API_KEY|AUTH_TOKEN|CUSTOM_HEADERS|FOUNDRY_.+)|CLAUDE_CODE_(?:OAUTH_(?:TOKEN(?:_FD)?|REFRESH_TOKEN|SCOPES)|USE_(?:BEDROCK|VERTEX|FOUNDRY|MANTLE)|API_KEY_HELPER_TTL_MS)|IRIS_LONGKEY_FILE|TEAMCLAUDE.*|OPENAI_(?:API_KEY|BASE_URL|API_BASE|API_HOST|ORGANIZATION|PROJECT)|CODEX_(?:API_KEY|ACCESS_TOKEN|HOME_OVERRIDE)|CHATGPT_BASE_URL|CLOUD_CODE_URL|GEMINI_API_KEY|GOOGLE_(?:API_KEY|GENAI_USE_VERTEXAI|CLOUD_PROJECT|CLOUD_LOCATION)|ANTIGRAVITY_API_KEY)$/i;
+const isProgramFile = (f) => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } };
 export function subscriptionEnv(base, tools=defaultToolsDir()) {
   const clean=Object.fromEntries(Object.entries(base).filter(([key]) => !disallowed.test(key)));
   // 옛 설치기의 명령 전달자는 중계기 주소를 다시 넣는다. 공식 프로그램이 든 폴더를 먼저 사용한다.
   const pk=Object.keys(clean).find(k=>k.toLowerCase()==='path');
   if(pk && process.platform==='win32' && (clean.CLAUDE_CONFIG_DIR || clean.CODEX_HOME)) {
     const folders=['claude','codex'].filter(k=>fs.existsSync(path.join(tools,k,k+'.cmd'))).map(k=>path.join(tools,k));
+    if (folders.length) clean[pk]=[...folders,...clean[pk].split(path.delimiter).filter(p=>!folders.includes(p))].join(path.delimiter);
+  }
+  // 맥도 같다: 명령 전달자(shims)는 설정 폴더를 기본 자리로 다시 적으므로, 계정 폴더를 받은 실행은 공식 프로그램이 든 폴더를 먼저 본다.
+  if(pk && process.platform!=='win32' && (clean.CLAUDE_CONFIG_DIR || clean.CODEX_HOME)) {
+    const folders=['claude','codex'].filter(k=>isProgramFile(path.join(tools,k,k))).map(k=>path.join(tools,k));
     if (folders.length) clean[pk]=[...folders,...clean[pk].split(path.delimiter).filter(p=>!folders.includes(p))].join(path.delimiter);
   }
   return clean;
@@ -114,7 +120,11 @@ export function codexUsage(value) {
 export function program(agent, args, env, tools=defaultToolsDir()) {
   if (!SERVICES.includes(agent)) throw new Error('지원하지 않는 서비스입니다.');
   const name = names[agent];
-  if (process.platform !== 'win32') return {file:which(name,env)||name,args};
+  if (process.platform !== 'win32') {
+    // 설치 패키지가 놓은 공식 프로그램을 먼저 쓴다(명령 전달자를 거치면 계정 폴더가 기본 자리로 바뀐다). 없으면 PATH 에서 찾는다.
+    const bundled = agent === 'antigravity' ? null : path.join(tools,name,name);
+    return {file:bundled && isProgramFile(bundled) ? bundled : which(name,env)||name,args};
+  }
   const bin = agent === 'antigravity' ? path.join(env.LOCALAPPDATA || path.join(os.homedir(),'AppData','Local'), 'agy','bin','agy.exe') : path.join(tools,name,name+'.cmd');
   if (fs.existsSync(bin)) {
     if (!bin.endsWith('.cmd')) return {file:bin,args};
