@@ -132,6 +132,19 @@ export async function killExactUnix(list, { timeoutMs = 10_000 } = {}) {
   return map.size ? map : null;
 }
 
+/**
+ * 그 PID 의 프로세스가 아직 돌고 있는가. 끝났지만 부모가 아직 거두지 않은 것(좀비)은 "없음"으로 본다 —
+ * 방금 끝낸 자식은 이벤트 루프가 한 번 돌기 전까지 좀비로 남아 신호 0 검사에는 살아 있는 것처럼 보이기 때문이다.
+ */
+export function aliveUnix(pid) {
+  try { process.kill(pid, 0); } catch (e) { return e?.code === 'EPERM'; }
+  try {
+    const r = spawnSync(PS_BIN, ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 });
+    const st = String(r.stdout || '').trim();
+    return st !== '' && !st.startsWith('Z');
+  } catch { return true; }
+}
+
 // ───────────────────────── 파일 · 폴더 · 주소 열기 ─────────────────────────
 const OPEN_BIN = '/usr/bin/open';
 /** 파일을 기본 앱으로, 폴더를 파인더로, 주소를 기본 브라우저로 연다(윈도우의 explorer.exe · `cmd /c start` 자리). */
@@ -169,4 +182,13 @@ export function fillEnv(env, { home = os.homedir(), locale = systemLocale } = {}
   env.PATH = cur.join(':');
   if (!env.LANG && !env.LC_ALL) env.LANG = typeof locale === 'function' ? locale() : locale;
   return env;
+}
+
+/** `open` 에 넘기면 실행돼 버리는 파일인가 — 실행 묶음·스크립트 확장자이거나, 확장자가 없는데 실행 권한이 있는 파일(터미널에서 실행된다). */
+const RUNNABLE_EXT = /\.(app|command|tool|sh|zsh|bash|pkg|mpkg|dmg|scpt|scptd|applescript|workflow|action|terminal|jar|py|rb|pl)$/i;
+export function isRunnableFile(file) {
+  const f = String(file || '');
+  if (RUNNABLE_EXT.test(f)) return true;
+  if (/\.[A-Za-z0-9]{1,8}$/.test(f)) return false;
+  try { return (fs.statSync(f).mode & 0o111) !== 0; } catch { return false; }
 }

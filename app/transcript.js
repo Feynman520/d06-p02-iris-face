@@ -76,7 +76,15 @@ function createTranscript() {
   // 문서(한/글·워드·엑셀·PPT)와 PDF: PDF는 그대로, 나머지는 데몬이 PDF로 변환해 대화 안에 넣는다.
   const DOC_RE = /(?:\/|file:\/\/\/)?[A-Za-z]:[\\/](?:[^\\/:*?"<>|\r\n`]+[\\/])*[^\\/:*?"<>|\r\n`]*?\.(?:hwpx?|docx?|rtf|odt|xlsx?|xlsm|ods|pptx?|odp|pdf)(?!\w)/gi;
   const LOCAL_URL_RE = /https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?[^\s"'<>)]*/g;
-  const normPath = (p) => p.replace(/^file:\/\/\//i, '').replace(/^\/([A-Za-z]:)/, '$1').replace(/\//g, '\\').trim();
+  const normPathWin = (p) => p.replace(/^file:\/\/\//i, '').replace(/^\/([A-Za-z]:)/, '$1').replace(/\//g, '\\').trim();
+  // 맥 경로(2026-12-16): /Users/… · /Volumes/… · /tmp/… 처럼 뿌리 폴더로 시작하는 것만 잡는다. 앞 글자를 보아 웹 주소 속의 /a.png 는 잡지 않는다.
+  // 윈도우에서는 위의 규칙 세 개와 normPathWin 을 그대로 쓴다.
+  const ON_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
+  const macPathRe = (ext) => new RegExp('(?<![\\w:/.~-])(?:file://)?/(?:Users|Volumes|tmp|private|var|opt)/(?:[^/:*?"<>|\\r\\n`]+/)*[^/:*?"<>|\\r\\n`]*?\\.(?:' + ext + ')(?!\\w)', 'gi');
+  const PATH_RE = ON_MAC
+    ? { img: macPathRe('png|jpe?g|gif|webp|svg|bmp'), html: macPathRe('html?'), doc: macPathRe('hwpx?|docx?|rtf|odt|xlsx?|xlsm|ods|pptx?|odp|pdf') }
+    : { img: IMG_RE, html: HTML_RE, doc: DOC_RE };
+  const normPath = ON_MAC ? (p) => p.replace(/^file:\/\//i, '').trim() : normPathWin;
   const docUrl = (p) => `/api/doc?path=${encodeURIComponent(p)}`;
   // 앱 자기 주소(데몬 127.0.0.1:3458 등, 도구 출력에 자주 찍힘)는 넣지 않는다 — 대화 안에 Face 화면이 재귀로 열리고(2026-09-10 실측 5개) 초점까지 가져간다.
   const isSelfUrl = (u) => { try { const x = new URL(u); return x.port === location.port && (x.hostname === '127.0.0.1' || x.hostname === 'localhost'); } catch { return false; } };
@@ -85,9 +93,9 @@ function createTranscript() {
   function embedsFor(text) {
     const out = []; const seen = new Set();
     const add = (kind, key, html) => { if (!seen.has(key)) { seen.add(key); out.push({ kind, html }); } };
-    for (const m of String(text || '').matchAll(IMG_RE)) { const p = normPath(m[0]); add('img', p.toLowerCase(), `<figure class="embed pic"><div class="pic-box"><img src="${fileUrl(p)}" alt="" loading="lazy" onload="if(this.naturalWidth<640)this.classList.add('small')" onerror="this.closest('figure').classList.add('broken')"></div><figcaption><code>${esc(p)}</code><button class="icon-btn small" data-open="${esc(p)}" title="새 창에서 열기">⧉</button></figcaption></figure>`); }
-    for (const m of String(text || '').matchAll(HTML_RE)) { const p = normPath(m[0]); add('html', p.toLowerCase(), `<figure class="embed frame"><iframe src="${fileUrl(p)}" ${born()} loading="lazy" sandbox="allow-scripts allow-same-origin" title="${esc(p)}"></iframe><figcaption><code>${esc(p)}</code><button class="icon-btn small" data-open="${esc(p)}" title="새 창에서 열기">⧉</button></figcaption></figure>`); }
-    for (const m of String(text || '').matchAll(DOC_RE)) {
+    for (const m of String(text || '').matchAll(PATH_RE.img)) { const p = normPath(m[0]); add('img', p.toLowerCase(), `<figure class="embed pic"><div class="pic-box"><img src="${fileUrl(p)}" alt="" loading="lazy" onload="if(this.naturalWidth<640)this.classList.add('small')" onerror="this.closest('figure').classList.add('broken')"></div><figcaption><code>${esc(p)}</code><button class="icon-btn small" data-open="${esc(p)}" title="새 창에서 열기">⧉</button></figcaption></figure>`); }
+    for (const m of String(text || '').matchAll(PATH_RE.html)) { const p = normPath(m[0]); add('html', p.toLowerCase(), `<figure class="embed frame"><iframe src="${fileUrl(p)}" ${born()} loading="lazy" sandbox="allow-scripts allow-same-origin" title="${esc(p)}"></iframe><figcaption><code>${esc(p)}</code><button class="icon-btn small" data-open="${esc(p)}" title="새 창에서 열기">⧉</button></figcaption></figure>`); }
+    for (const m of String(text || '').matchAll(PATH_RE.doc)) {
       const p = normPath(m[0]); const isPdf = /\.pdf$/i.test(p);
       const src = isPdf ? fileUrl(p) : docUrl(p);
       const note = isPdf ? '' : '<span class="doc-note">PDF 미리보기로 변환</span>';

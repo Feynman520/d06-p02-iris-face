@@ -19,7 +19,9 @@ import path from 'node:path';
 export const CLAUDE_START_NUDGES = Object.freeze({ hasCompletedClaudeInChromeOnboarding: true, fullscreenUpsellSeenCount: 3, hasSeenAutoDefaultNudge: true });
 
 export const claudeProjectKey =(cwd) => String(cwd).replace(/\\/g, '/').replace(/\/+$/, '');
-export const codexProjectKey = (cwd) => String(cwd).replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+export const codexProjectKey = (cwd) => (process.platform === 'win32'
+  ? String(cwd).replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+  : (String(cwd).replace(/\/+$/, '') || '/'));
 
 function writeAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

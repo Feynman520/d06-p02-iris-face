@@ -50,6 +50,8 @@ import { CLAUDE_CONFIG_DIR, CODEX_HOME } from './agents.mjs';
 import * as agyStatus from './agents/antigravity.status.mjs';
 import * as agyLock from './agents/antigravity.lock.mjs'; // 2026-11-27 화면 잠금 — 판정은 그 파일 한 곳
 import { taskkillTree, pidAlive } from './proctree.mjs';
+import { openWithSystem, isSystemPath, isRunnableFile } from './mac.mjs'; // 윈도우가 아닐 때만 쓰는 갈래(폴더 · 파일 열기, 시스템 자리 판정)
+const NOT_WIN = process.platform !== 'win32';
 
 const PORT = Number(process.env.IRIS_FACE_PORT) || 3458;          // 시험용 두 번째 데몬: IRIS_FACE_PORT=3459 IRIS_FACE_STATE=<폴더>
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -116,7 +118,7 @@ const WS_ROOT = findRoot(ROOT); const settings = new Settings(STATE);
 // 플래너(설계 docs\설계-플래너-2026-11-13.md): 장부는 앱 폴더 밖(영혼 폴더 _agent\planner, 시험 데몬은 STATE\planner). 쓰기 전에는 폴더를 만들지 않는다.
 // 여기서는 만들기만 하고 장부 파일은 건드리지 않는다 — 여는 것은 listen 뒤 planner.start().
 const planner = new Planner({ dir: plannerDir(), stateDir: STATE, settings, broadcast: (o) => broadcast(o), log: (m) => log(m),
-  openDir: (dir) => { spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref(); } }); // 설정의 「수첩 폴더 열기」 — windowsHide 를 주지 않는다(폴더 창이 안 보이게 된다, v2.92)
+  openDir: (dir) => { if (NOT_WIN) return void openWithSystem(dir); spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref(); } }); // 설정의 「수첩 폴더 열기」 — windowsHide 를 주지 않는다(폴더 창이 안 보이게 된다, v2.92)
 // 규칙 알림(아침 인사 · 시작 전 · 하루 끝 정리): AI 도 윈도우 예약도 쓰지 않고, 켜져 있는 동안 30초마다 장부와 시계를 견준다(listen 뒤 시작).
 const plannerRules = new PlannerRules({ planner, stateDir: STATE, log: (m) => log(m), ready: () => clients.size > 0 }); // 받을 창이 붙은 뒤에만 말한다(데몬이 창보다 먼저 뜬다)
 planner.rules = plannerRules;
@@ -533,9 +535,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/ontology/rebuild') { const o = await runOntology(WS_ROOT, { python: ontologyPython(WS_ROOT, pythonExe()), log }); return json(res, 200, { ontology: o, graph: ontologyGraph(WS_ROOT) }); }
       // 폴더 열기(튜토리얼 「폴더 열기」·온톨로지 노드): 영혼 폴더 안의 **폴더**만, explorer.exe 에 경로 하나만 넘긴다.
-      const dir = path.resolve(WS_ROOT, String(b.rel || ''));
+      const dir = path.resolve(WS_ROOT, NOT_WIN ? String(b.rel || '').replace(/\\/g, '/') : String(b.rel || ''));
       if (!(dir + path.sep).toLowerCase().startsWith((path.resolve(WS_ROOT) + path.sep).toLowerCase()) || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return json(res, 404, { error: '영혼 폴더 안의 폴더만 열 수 있습니다' });
       // windowsHide 를 주지 않는다 — explorer.exe 는 받은 SW_HIDE 를 새 폴더 창에 그대로 써서 창이 "열렸지만 안 보이는" 상태가 된다(2026-10-21 실측·사용자 신고, v2.92).
+      if (NOT_WIN) { try { openWithSystem(dir); log(`open-folder ${dir}`); return json(res, 200, { ok: true }); } catch (e) { return json(res, 500, { error: e.message }); } }
       try { spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref(); log(`open-folder ${dir}`); return json(res, 200, { ok: true }); }
       catch (e) { return json(res, 500, { error: e.message }); }
     }
@@ -703,14 +706,14 @@ const server = http.createServer(async (req, res) => {
       const raw = url.searchParams.get('path') || ''; const file = path.resolve(raw.replace(/^\/([A-Za-z]:)/, '$1'));
       const ext = path.extname(file).toLowerCase();
       const okExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.html', '.htm', '.pdf', '.txt', '.md', '.csv', '.json'];
-      if (!okExt.includes(ext) || /^[A-Za-z]:\\(windows|program files|program files \(x86\)|programdata)\\/i.test(file)) { log(`403 file ${file}`); return json(res, 403, { error: `열 수 없는 파일 종류이거나 시스템 폴더입니다: ${file}` }); }
+      if (!okExt.includes(ext) || /^[A-Za-z]:\\(windows|program files|program files \(x86\)|programdata)\\/i.test(file) || (NOT_WIN && isSystemPath(file))) { log(`403 file ${file}`); return json(res, 403, { error: `열 수 없는 파일 종류이거나 시스템 폴더입니다: ${file}` }); }
       if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { log(`404 file ${file}`); return json(res, 404, { error: `파일이 없습니다: ${file}` }); }
       return serveFile(res, file);
     }
     if (req.method === 'GET' && p === '/api/doc') {
       // 문서(한/글·워드·엑셀·PPT)를 PDF로 변환해 삽입용으로 서빙. 원본은 읽기 전용, 결과는 state/doc-cache 캐시.
       const raw = url.searchParams.get('path') || ''; const file = path.resolve(raw.replace(/^\/([A-Za-z]:)/, '$1'));
-      if (/^[A-Za-z]:\\(windows|program files|program files \(x86\)|programdata)\\/i.test(file)) { log(`403 doc ${file}`); return json(res, 403, { error: `시스템 폴더는 열 수 없습니다: ${file}` }); }
+      if (/^[A-Za-z]:\\(windows|program files|program files \(x86\)|programdata)\\/i.test(file) || (NOT_WIN && isSystemPath(file))) { log(`403 doc ${file}`); return json(res, 403, { error: `시스템 폴더는 열 수 없습니다: ${file}` }); }
       if (!isConvertible(file)) { log(`403 doc ext ${file}`); return json(res, 403, { error: `변환할 수 없는 문서 형식입니다: ${file}` }); }
       if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { log(`404 doc ${file}`); return json(res, 404, { error: `파일이 없습니다: ${file}` }); }
       try {
@@ -722,9 +725,10 @@ const server = http.createServer(async (req, res) => {
       // 원본 파일을 이 PC의 기본 앱(한/글·워드·엑셀 …)으로 연다. 브라우저가 못 여는 문서의 ⧉ 전용.
       // explorer.exe 에 경로 하나만 넘긴다(cmd.exe /c start 는 인용부호 재해석으로 한글·공백 경로가 깨질 수 있음).
       const b = await readBody(req); const file = path.resolve(String(b.path || '').replace(/^\/([A-Za-z]:)/, '$1'));
-      if (!/^[A-Za-z]:\\/.test(file) || /^[A-Za-z]:\\(windows|program files|program files \(x86\)|programdata)\\/i.test(file)) { log(`403 open ${file}`); return json(res, 403, { error: `시스템 폴더는 열 수 없습니다: ${file}` }); }
-      if (/\.(exe|bat|cmd|com|ps1|vbs|js|msi|scr|lnk)$/i.test(file)) { log(`403 open exec ${file}`); return json(res, 403, { error: `실행 파일은 열지 않습니다: ${file}` }); }
+      if ((NOT_WIN ? (!path.isAbsolute(file) || isSystemPath(file)) : !/^[A-Za-z]:\\/.test(file)) || /^[A-Za-z]:\\(windows|program files|program files \(x86\)|programdata)\\/i.test(file)) { log(`403 open ${file}`); return json(res, 403, { error: `시스템 폴더는 열 수 없습니다: ${file}` }); }
+      if (/\.(exe|bat|cmd|com|ps1|vbs|js|msi|scr|lnk)$/i.test(file) || (NOT_WIN && isRunnableFile(file))) { log(`403 open exec ${file}`); return json(res, 403, { error: `실행 파일은 열지 않습니다: ${file}` }); }
       if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { log(`404 open ${file}`); return json(res, 404, { error: `파일이 없습니다: ${file}` }); }
+      if (NOT_WIN) { try { openWithSystem(file); log(`open ${file}`); return json(res, 200, { ok: true }); } catch (e) { log(`500 open ${file}: ${e.message}`); return json(res, 500, { error: e.message }); } }
       try { spawn('explorer.exe', [file], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); log(`open ${file}`); return json(res, 200, { ok: true }); }
       catch (e) { log(`500 open ${file}: ${e.message}`); return json(res, 500, { error: e.message }); }
     }

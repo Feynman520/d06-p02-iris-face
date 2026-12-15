@@ -18,6 +18,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { PlannerError } from './planner-store.mjs';
 import { isDate, localDate, localTime, addDays, weekday, endOf, isPeriod, itemDone, occursOn } from './planner-core.mjs';
 import { findClaudeExe, childEnv, TITLE_MODEL, CODEX_TITLE_MODEL } from './titler.mjs';
+import { killTreeUnix, aliveUnix } from './mac.mjs';
 import { CODEX_OPTIONS, sessionProgram } from './official-cli.mjs';
 import { readTableSync, descendants } from './proctree.mjs';
 
@@ -259,8 +260,9 @@ export function killTree(pid, { deep = false, table = readTableSync } = {}) {
   // deep(전부 종료 때): 끝내기 전에 그 프로세스의 자손을 적어 둔다 — 부모만 사라지고 자손(CLI 가 띄운 것)이 남는 경우를 놓치지 않으려는 것.
   //   프로세스 표를 읽는 데 몇 초가 걸려 평소(시간 초과 · 출력 넘침)에는 하지 않는다 — 데몬이 그동안 멈추기 때문이다. 표를 못 읽으면 부모만 본다.
   let family = []; if (deep) { try { const t = table({ timeoutMs: 3000 }); if (t) family = descendants(t, pid).map((p) => p.pid); } catch { /* 표를 못 읽음 */ } }
-  try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch { /* 이미 끝남 */ }
-  const alive = (p) => { try { process.kill(p, 0); return true; } catch (e) { return e?.code === 'EPERM'; } }; // 신호 0 = 있는지만 본다(ESRCH = 없음)
+  if (process.platform !== 'win32') { try { killTreeUnix(pid); } catch { /* 이미 끝남 */ } }
+  else try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch { /* 이미 끝남 */ }
+  const alive = process.platform !== 'win32' ? aliveUnix : (p) => { try { process.kill(p, 0); return true; } catch (e) { return e?.code === 'EPERM'; } }; // 신호 0 = 있는지만 본다(ESRCH = 없음)
   return ![...new Set([pid, ...family])].some(alive);
 }
 

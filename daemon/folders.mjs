@@ -16,7 +16,7 @@ let graphCache = { mtime: 0, list: [], generated: null };
 let freshCache = { at: 0, value: null };
 
 const codesOf = (rel) => rel.split('\\').map(seg => (seg.match(/(?:^|〗)([RDPST]\d{2}(?:\.\d{2})?)/) || [])[1]).filter(Boolean);
-const entry = (rel, n = {}) => ({ path: path.join(IRIS, rel), rel, type: n.type, code: n.code, lifecycle: n.lifecycle || 'active', frozen: !!n.frozen, name: rel.split('\\').pop(), codes: codesOf(rel) });
+const entry = (rel, n = {}) => ({ path: path.join(IRIS, ...rel.split('\\')), rel, type: n.type, code: n.code, lifecycle: n.lifecycle || 'active', frozen: !!n.frozen, name: rel.split('\\').pop(), codes: codesOf(rel) });
 
 /** 디스크의 R → D(그룹 접두 포함) → P 폴더(이름 규칙 = 튜토리얼 parseFolder). 이 PC 폴더 635개 실측 11ms. */
 export function scanDisk(root = IRIS) {
@@ -24,7 +24,7 @@ export function scanDisk(root = IRIS) {
   const TYPE = { R: 'role', D: 'domain', P: 'project' };
   const out = [];
   const walk = (relDir, letter) => {
-    for (const n of dirs(path.join(root, relDir))) {
+    for (const n of dirs(path.join(root, ...relDir.split('\\')))) {
       const f = parseFolder(n); if (!f || f.letter !== letter || (letter === 'R' && f.group)) continue;
       const rel = relDir ? `${relDir}\\${n}` : n;
       out.push({ rel, type: TYPE[letter], code: f.code });

@@ -11,6 +11,7 @@ import { spawn, execFile } from 'node:child_process';
 import { isDate, isTime, addDays, localDate, localTime, endOf, isPeriod, occursOn, doneOn } from './planner-core.mjs';
 import { CODEX_OPTIONS } from './official-cli.mjs';
 import { findClaudeExe, childEnv, TITLE_MODEL, CODEX_TITLE_MODEL } from './titler.mjs';
+import { which as macWhich } from './mac.mjs';
 
 export const USES = ['calendar', 'reader'];
 export const VIEWS_MAX = 4;
@@ -157,6 +158,7 @@ export function readCodexStream(out) {
 }
 
 function findCodexExe(env) {
+  if (process.platform !== 'win32') return macWhich('codex', env);
   for (const d of String(env.PATH || env.Path || '').split(path.delimiter)) { if (!d) continue; const p = path.join(d, 'codex.exe'); try { if (fs.statSync(p).isFile()) return p; } catch { /* 없음 */ } }
   return null;
 }

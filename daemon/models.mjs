@@ -51,6 +51,7 @@ export function versionOf(id) {
 export const familyOf = (id) => (String(id).match(/^claude-([a-z]+)-\d/) || [])[1] || null;
 
 // ---------- 실행 파일 찾기 ----------
+import { which as macWhich } from './mac.mjs';
 /** .cmd 한 장에서 다음 단계 경로를 뽑는다: 따옴표 안 `%~dp0…` 를 그 파일 폴더로 풀어 실존하는 첫 경로. */
 export function nextFromCmd(cmdFile, read = (f) => fs.readFileSync(f, 'latin1'), exists = fs.existsSync) {
   let text = ''; try { text = read(cmdFile); } catch { return null; }
@@ -73,6 +74,13 @@ export function resolveClaudeBinary(opts = {}) { return resolveClaudeChain(opts)
 /** 같은 길을 따라가며 거친 .cmd 들도 돌려준다 — IRIS 업데이트 도구는 새 판을 새 폴더에 받고 전달 .cmd 만 바꾸므로
  *  ModelCatalog 가 그 .cmd 의 수정 시각을 보고 즉시 다시 따라간다(최대 10분 늦던 것을 세션 열 때마다로). */
 export function resolveClaudeChain({ env = process.env, where = defaultWhere, read, exists = fs.existsSync } = {}) {
+  // 맥: .cmd 를 따라갈 일이 없다 — PATH 의 claude 를 찾고, 그것이 링크이면 실제 파일도 함께 적어 새 판으로 바뀐 것을 알아챈다. (찾는 방법을 바꿔 끼운 시험은 윈도우 길 그대로)
+  if (process.platform !== 'win32' && where === defaultWhere && !read) {
+    const f = macWhich('claude', env);
+    if (!f) return { file: null, chain: [] };
+    let real = f; try { real = fs.realpathSync(f); } catch { /* 링크가 아님 */ }
+    return { file: f, chain: real === f ? [f] : [f, real] };
+  }
   const hits = where('claude', env);
   for (const first of hits) {
     let cur = first; const chain = [];

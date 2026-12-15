@@ -35,6 +35,12 @@ export function findClaudeExe() {
     const wrapper=toolPath('claude','claude.cmd');
     if(fs.existsSync(wrapper))return resolveClaudeBinary({where:()=>[wrapper]});
   }
+  if(process.platform!=='win32'){
+    // 맥: 설치 패키지가 놓는 자리(tools/claude/claude) → 공식 설치 자리(~/.local/bin) → PATH. 독에서 띄운 데몬의 PATH 는 기본값뿐이라 앞의 두 자리를 먼저 본다.
+    const mac=[toolPath('claude','claude'),path.join(os.homedir(),'.local','bin','claude')];
+    for(const d of (process.env.PATH||'').split(path.delimiter)) if(d) mac.push(path.join(d,'claude'));
+    return mac.find(f=>{try{return fs.statSync(f).isFile();}catch{return false;}})||null;
+  }
   const cands = [path.join(os.homedir(), '.local', 'bin', 'claude.exe')];
   for (const d of (process.env.PATH || '').split(path.delimiter)) if (d) cands.push(path.join(d, 'claude.exe'));
   return cands.find(f => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
