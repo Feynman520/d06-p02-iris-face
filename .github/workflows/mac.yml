@@ -1,0 +1,41 @@
+name: mac
+
+# Runs the window's checks on a GitHub macOS runner (scripts/verify-mac.mjs). Nothing is published.
+
+on:
+  push:
+    branches: [mac-port]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: This Mac
+        run: |
+          sw_vers
+          uname -m
+          node --version
+
+      - name: Dependencies
+        run: |
+          npm ci
+          # the terminal part ships its helper without the run permission on macOS
+          chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper
+
+      - name: Checks
+        run: node scripts/verify-mac.mjs

@@ -16,6 +16,7 @@
     "start": "node launch.mjs",
     "daemon": "node daemon/server.mjs",
     "app": "electron app/electron/main.cjs",
+    "mac:verify": "node scripts/verify-mac.mjs",
     "verify:untouched": "node scripts/hash-config.mjs",
     "verify:facenote": "node scripts/check-facenote.mjs",
     "verify:subagents": "node scripts/check-subagents.mjs",
