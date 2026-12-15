@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { loadToolCatalog, TOOL_CATALOG_FILE, extractSubtree, treeHash, treeHashDir, writeTreeAtomic, allowedMcpUrl } from './toolcatalog.mjs';
 import { parse as parseToml } from './vendor/smol-toml/parse.js';
+import { which } from './mac.mjs';
 
 export const MARKET = 'iris-catalog';
 const CMD_TIMEOUT_MS = 180_000;
@@ -48,7 +49,10 @@ export function cmdLine(exe, args) {
 export function makeRunner({ env = process.env, killTree = null } = {}) {
   return (exe, args, { timeoutMs = CMD_TIMEOUT_MS } = {}) => new Promise((resolve) => {
     let line; try { line = cmdLine(exe, args); } catch (err) { resolve({ code: -2, out: '', err: err.message }); return; }
-    const child = spawn('cmd.exe', ['/d', '/s', '/c', `"${line}"`], { env, windowsVerbatimArguments: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // 맥: cmd.exe 를 거치지 않고 그 프로그램을 바로 띄운다(인자는 배열 그대로 넘어가 셸이 다시 읽지 않는다). 윈도우 길은 그대로다.
+    const child = process.platform === 'win32'
+      ? spawn('cmd.exe', ['/d', '/s', '/c', `"${line}"`], { env, windowsVerbatimArguments: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      : spawn(which(String(exe), env) || String(exe), args.map(String), { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '', done = false;
     child.stdout.on('data', (d) => { out += d; if (out.length > 2e6) out = out.slice(-1e6); });
     child.stderr.on('data', (d) => { err += d; if (err.length > 2e6) err = err.slice(-1e6); });

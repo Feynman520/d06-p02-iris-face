@@ -310,6 +310,8 @@ export class HandoffFlow {
 
   /** 카드의 「설치 이어하기」 — 영혼 안 설치기 사본을 새 창으로 띄운다. 창(Face)은 그대로 둔다. */
   resume() {
+    // 맥에는 영혼 안 설치기 사본이 없다 — 설치 명령 한 줄을 다시 실행하면 끝난 단계는 건너뛰고 이어서 한다(설치 프로그램이 그렇게 짜여 있다).
+    if (process.platform !== 'win32') return { ok: false, reason: '맥에서는 홈페이지의 설치 명령 한 줄을 터미널에 다시 붙여 넣으면 남은 단계부터 이어서 설치합니다.' };
     const h = readHandoff(this.root);
     if (!h) return { ok: false, reason: '인수 문서를 읽지 못했습니다' };
     const t = resumeTarget(this.root, h);
