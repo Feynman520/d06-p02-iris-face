@@ -211,7 +211,7 @@ const items = tail.poll();
 eq(items.map((i) => i.kind), ['user', 'tool', 'tool', 'tool_result', 'assistant', 'unknown'], '항목 종류(모르는 종류 = unknown 하나 · 시스템 글 · 깨진 줄은 없음)');
 eq(items[0].text, '안녕 <b>', '사용자 글 = USER_REQUEST 안만');
 eq([items[1].name, items[1].detail, items[2].name, items[2].detail], ['Bash', 'git status', 'Read', 'C:\\x\\a.md'], '도구 이름 · 인수(한 겹 벗김)');
-eq([tail.model, tail.lastUsage], ['gemini-4-carbon-high', { in: 120, out: 7, total: 127 }], '모델 · 사용량(입력 = 입력 + 캐시)');
+eq([tail.model, tail.lastUsage], ['gemini-4-carbon-high', { in: 120, out: 7, total: 127, cacheRead: 20 }], '모델 · 사용량(입력에 캐시를 한 번만 더하고 캐시 읽기도 따로 표시)');
 eq(tail.turnState(), null, '차례 판정 = 모름(기록에 중단 표식 없음)');
 eq(tail.contextWindow(), 1048576, '맥락 창(Gemini)');
 eq(rec.userRequest('<USER_REQUEST>\na\n</USER_REQUEST>\n<USER_REQUEST>b</USER_REQUEST>'), 'a\n</USER_REQUEST>\n<USER_REQUEST>b', '본문에 같은 표가 또 있어도 첫 여는 표 ~ 마지막 닫는 표');
@@ -386,6 +386,58 @@ fs.mkdirSync(path.join(FAKE_LA, 'agy', 'bin'), { recursive: true }); fs.writeFil
 eq(st.parseModels('Fetching available models...\ngemini-4-carbon-high\tGemini 4 Carbon (High)\n\nbad line\ngpt-oss-120b-medium\tGPT-OSS 120B (Medium)\r\n'), [{ id: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' }, { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' }], '모델 목록 해석');
 eq(ad.titleCommand({}).skip ? 'skip' : 'run', 'skip', '제목 생성 = 하지 않음(첫 요청 제목)');
 eq([ad.subagentDirs(), ad.addSubagent(), ad.subagentDone(), ad.subagentEndedAt()], [[], false, false, null], '보조 작업 = 미지원(계약만)');
+
+// 같은 실행 파일이라도 계정마다 고를 수 있는 모델과 남은 한도가 다르다.
+{
+  const table={models:[],default:{model:'gemini-first',effort:''}};
+  const enabled=()=>table.models.filter(row=>!row.disabled).map(row=>row.id);
+  const answer=id=>({code:0,out:id+'\tExample\n',err:''});
+  const status=n=>({code:0,out:JSON.stringify({status:'SUCCESS',command:{data:{groups:[{name:'Carbon',buckets:[
+    {window:'weekly',remaining_fraction:n}]}]}}})});
+  let name='gemini-first',calls=0;
+  const immediate=async(_exe,args)=>args[0]==='models'?(++calls,answer(name)):status(name==='gemini-first' ? .9 : .2);
+  st._setRunner(immediate);
+  await st.refreshModels(table,{account:'first'});
+  await st.refreshModels(table,{account:'first'});
+  eq([enabled(),calls],[['gemini-first'],1],'모델 목록은 같은 계정에서만 재사용한다');
+  await st.refresh();
+  eq(st.brief().headline?.remaining,.9,'첫 계정의 사용량을 읽는다');
+  name='gemini-second';
+  await st.refreshModels(table,{account:'second'});
+  eq([enabled(),calls],[['gemini-second'],2],'같은 실행 파일로 계정을 바꾸면 목록을 다시 받는다');
+  eq(st.brief().headline,null,'다른 계정으로 바꾼 뒤 이전 사용량을 보여주지 않는다');
+  await st.refresh();
+  eq(st.brief().headline?.remaining,.2,'다른 계정의 사용량은 5분을 기다리지 않고 다시 읽는다');
+  if(typeof st.selectAccount==='function'){
+    let replyOld,usageOld;
+    st.selectAccount(table,'before');
+    st._setRunner((_exe,args)=>new Promise(resolve=>{if(args[0]==='models')replyOld=resolve;else usageOld=resolve;}));
+    const older=st.refreshModels(table),oldUsage=st.refresh();
+    await Promise.resolve();
+    st.selectAccount(table,'after');
+    eq(enabled(),[],'다른 계정에서 승인한 목록을 기다리는 동안 이전 목록을 사용하지 않는다');
+    st._setRunner(immediate);
+    name='gemini-third';
+    await st.refreshModels(table);
+    await st.refresh();
+    replyOld(answer('gemini-late'));
+    usageOld(status(.8));
+    await Promise.all([older,oldUsage]);
+    eq([enabled(),st.brief().headline?.remaining],[['gemini-third'],.2],'늦은 이전 응답은 최신 목록과 한도를 덮지 않는다');
+    const saved=()=>JSON.parse(fs.readFileSync(path.join(STATE,'agy-models.json'),'utf8'));
+    eq(saved().models.map(m=>m.id),['gemini-third'],'늦은 응답은 디스크에 쓰지 않는다');
+    st._setRunner(async()=>({code:1,out:'',err:'not ready'}));
+    st.selectAccount(table,'unknown');
+    await st.refreshModels(table);
+    eq(enabled(),[],'새 계정 확인에 실패해도 이전 계정의 저장 목록은 거절한다');
+    st.selectAccount(table,'after');
+    await st.refreshModels(table);
+    eq(enabled(),['gemini-third'],'같은 계정만 저장 목록을 사용할 수 있다');
+    st.selectAccount(table,null);
+    eq([st.current(),enabled()],[null,[]],'로그인 도중이나 계정 삭제 뒤에는 사용량과 이전 목록을 비운다');
+    st._setRunner(null);
+  }else ok(false,'계정 변경을 알리는 함수가 있어야 한다');
+}
 
 try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
 console.log(`${pass}/${pass + fail} PASS`);

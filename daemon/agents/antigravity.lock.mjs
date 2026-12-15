@@ -7,7 +7,7 @@
 //   읽는 때  처음 물을 때 한 번(데몬은 켜지자마자 묻는다 — server.mjs). 그 값을 끝까지 쓴다. 도는 중에 파일이 바뀌어도 따라가지 않는다(반영 = 다시 켤 때).
 //   시험     IRIS_FACE_STATE 가 정해져 있으면 그 폴더의 iris-keys.json 만 본다 — 진짜 영혼의 열쇠는 절대 보지 않는다. 환경 변수로 여는 길은 만들지 않는다.
 // 잠겨 있으면 하지 않는 것: 세션 열기 · 바꾸기 · 재개(antigravity.mjs preTrust, server.mjs agyGateReady) · agy 실행 · 한도 조회 · 모델 목록 갱신 ·
-//   중계기에 구글 상태 묻기 · ~/.gemini 에 지침 · 훅 · 신뢰 폴더 쓰기 · 상태 파일 쓰기 · 기록 폴더 만들기 · 전용 타이머. 검사 = npm run verify:agy-lock.
+//   구글 로그인 확인 · ~/.gemini 에 지침 · 훅 · 신뢰 폴더 쓰기 · 상태 파일 쓰기 · 기록 폴더 만들기 · 전용 타이머. 검사 = npm run verify:agy-lock.
 // 이 파일은 불러오는 것만으로 아무것도 읽지 않는다(antigravity.mjs 와 서로 불러오므로 맨 위에서 값을 쓰지 않는다 — 함수 안에서만).
 import fs from 'node:fs';
 import path from 'node:path';

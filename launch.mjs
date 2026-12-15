@@ -5,16 +5,13 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dashDir, soulRoot, readReceipt } from './daemon/paths.mjs';
+import { fileURLToPath } from 'node:url';
+import { soulRoot, readReceipt } from './daemon/paths.mjs';
 import { handoffExists } from './daemon/handoff.mjs';
-
-// 영수증 env(2026-09-20, v2.71): 설치기가 등록한 사용자 환경변수(TEAMCLAUDE_CONFIG·CLAUDE_CONFIG_DIR·CODEX_HOME)가 이 실행기의
-// env 에 없으면(환경변수 등록 직후의 같은 로그온 세션, 다른 사용자 계정의 바로가기 등) 영수증 값으로 채운다 — 없으면 ensure-proxy 가
-// 중계기를 ~\.config 의 빈 설정으로 띄워 계정 0 → 곧바로 종료 → 대시보드 "프록시에 연결할 수 없음".
+// 설치 폴더가 확인된 경우에만 공식 프로그램의 설정 위치를 이어받는다.
 try {
   const r = readReceipt()?.env;
-  if (r) for (const k of ['TEAMCLAUDE_CONFIG', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) if (r[k] && !process.env[k]) process.env[k] = r[k];
+  if (r) for (const k of ['CLAUDE_CONFIG_DIR','CODEX_HOME']) if (r[k] && !process.env[k]) process.env[k] = r[k];
 } catch {}
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -58,34 +55,6 @@ async function health() {
   try { const r = await fetch(URL_ + 'api/health'); return r.ok ? await r.json() : null; } catch { return null; }
 }
 
-// TeamClaude 프록시(3456)가 꺼져 있으면 관리 스크립트로 백그라운드 기동.
-// (세션들이 프록시 경유로 API를 쓰므로 Face보다 먼저 확인. 이미 떠 있으면 아무것도 건드리지 않는다.)
-// 대시보드 뷰어 서버(3457)는 프록시 기동 여부와 상관없이 항상 보장한다 — Face 창의 한도 서랍(Ctrl+D)이
-// 그 서버를 iframe으로 띄우므로. 브라우저 탭은 열지 않는다(서랍의 ⧉ 버튼으로 필요할 때만).
-// 도구가 없는 PC(공개 배포본)나 대시보드 폴더를 못 찾은 경우는 한 줄 알리고 건너뛴다(TeamClaude 는 선택 기능 — 2026-09-11 매듭 풀기).
-// 폴더 탐색 = daemon/paths.mjs dashDir()(TEAMCLAUDE_DASH_DIR → 공유 도구 → 옛 자리).
-const DASH_DIR = dashDir();
-const tcLog = (m) => { const line = `[iris-face] ${m}`; say(line); try { fs.appendFileSync(path.join(STATE, 'teamclaude-ensure.log'), `${new Date().toISOString()} ${line}\n`); } catch {} };
-const teamclaude = (async () => {
-  if (!DASH_DIR) { say('[iris-face] TeamClaude tools not found — proxy/dashboard skipped (optional; set TEAMCLAUDE_DASH_DIR to enable)'); return null; }
-  const mod = path.join(DASH_DIR, 'ensure-proxy.mjs');
-  if (!fs.existsSync(mod)) { tcLog(`ensure-proxy.mjs not in ${DASH_DIR} — proxy start skipped`); return null; }
-  let r = null;
-  try {
-    const { ensureTeamClaude } = await import(pathToFileURL(mod).href);
-    r = await ensureTeamClaude({ log: tcLog });
-    tcLog(r.message.replace(/\r?\n/g, ' | '));
-  } catch (e) { tcLog(`teamclaude check failed: ${e.message}`); }
-  try {
-    const dmod = path.join(DASH_DIR, 'ensure-dash.mjs');
-    if (fs.existsSync(dmod)) {
-      const { ensureDash } = await import(pathToFileURL(dmod).href);
-      const d = await ensureDash({ log: tcLog });
-      tcLog(`dashboard: ${d.message}`);
-    }
-  } catch (e) { tcLog(`dashboard check failed: ${e.message}`); }
-  return r;
-})();
 
 let h = await health();
 if (!h) {
@@ -155,5 +124,4 @@ else if (!process.argv.includes('--browser') && fs.existsSync(ELECTRON)) {
   spawn('cmd.exe', ['/c', 'start', '', URL_], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
 }
 say(`[iris-face] ${URL_}`);
-await teamclaude; // 프록시 기동(회귀 검사 포함, 최대 90초)이 끝날 때까지 실행기는 기다린다 — 창은 이미 떠 있다
 say('[iris-face] launcher done');

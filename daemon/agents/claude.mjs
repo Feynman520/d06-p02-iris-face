@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { soulRoot } from '../paths.mjs';
 import { normCwd } from '../recordutil.mjs';
 import { preTrust as trustBeforeSpawn } from '../trust.mjs';
-import { applyLongKey } from '../auth.mjs';
 
 export const id = 'claude';
 const FACE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -84,8 +83,6 @@ export function buildCommand(s, cwd, { resumeId } = {}) {
 // ───────────────────────── 세션을 띄우기 직전 ─────────────────────────
 /** 폴더 신뢰 물음 선답: 이 폴더의 "Do you trust…" 를 미리 "예"로 적어 둔다(env = 자식에게 줄 환경 — 설정 폴더는 거기 것이 먼저). 절대 던지지 않는다. */
 export const preTrust = (cwd, env) => trustBeforeSpawn({ agent: id, cwd, env, fallback: { claudeConfigDir: CLAUDE_CONFIG_DIR } });
-/** 1년 열쇠가 살아 있으면 자식 환경에 넣는다(돌려주는 값에 열쇠는 없다) */
-export const sessionKey = (env) => applyLongKey(env, { configDir: CLAUDE_CONFIG_DIR });
 
 // ───────────────────────── 보조 작업(서브에이전트) ─────────────────────────
 //   <기록파일 폴더>\<세션id>\subagents\agent-<id>.jsonl + agent-<id>.meta.json(description·model·agentType·toolUseId)
@@ -183,4 +180,141 @@ function readRecordCwd(file) {
     }
     return null;
   } finally { fs.closeSync(fd); }
+}
+
+// ───────────────────────── 계정이 바뀐 뒤 이어 열기(2026-12-14) ─────────────────────────
+// 클로드코드(2.1.346 실측)는 기록에 그 대화를 시작한 계정(session-owner)을 적는다. 다른 계정으로 `--resume` 하면 뜨자마자 두 번 묻는다:
+//   ① "This session belongs to another account" — ❯ Exit Claude Code / Change login / Copy to <메일> and continue   (처음 위치 = Exit)
+//   ② "Copy this session to <메일>?"            — Continue / ❯ Go Back                                              (처음 위치 = Go Back)
+// ②에서 Continue 를 고르면 **새 대화 번호**의 기록 파일이 곧바로 생기고(옛 대화의 사본 — 줄마다 forkedFrom.sessionId = 옛 번호), 그 뒤의 글은 새 파일에만 쓰인다.
+// 창이 옛 파일만 보고 있으면 대화 화면에 새 글이 하나도 나오지 않는다(2026-12-14 사용자 신고: "터미널에는 출력이 됐는데 대화에서는 기록에 아직 안 보입니다").
+// 실행 옵션(--fork-session · --session-id)으로는 이 물음을 없앨 수 없고 새 번호도 정할 수 없었다(같은 날 실측).
+//   accountCopyPrompt = 그 두 화면을 알아본다(sessions.mjs 가 "사용자가 대시보드에서 고른 계정"일 때만 대신 답한다)
+//   watchAccountCopy  = 이어 연 뒤 생긴 사본을 찾아 카드를 새 번호로 옮긴다
+//   adoptAccountCopy  = 이미 어긋난 카드(옛 번호를 기억하는 카드)를 다시 열기 직전에 바로잡는다
+// 검사 = npm run verify:account-copy
+const HEAD_BYTES = 256 * 1024;
+const COPY_FAST_MS = 1500, COPY_SLOW_MS = 10_000, COPY_FAST_FOR_MS = 3 * 60_000;
+
+/**
+ * 화면 맨 아래가 "다른 계정의 대화" 물음인가. 맨 아랫줄(안내줄)부터 줄 순서가 정확히 맞을 때만 알아본다 —
+ * 대화 본문에 같은 낱말이 인용돼 있어도(이 물음을 설명하는 답 등) 걸리지 않게.
+ * @param {string[]} lines 화면의 빈 줄을 뺀 줄들(sessions.mjs screenText 를 줄로 나눈 것)
+ * @returns {{stage:1|2, email:string, move:number}|null} move = 목표 선택지까지 옮길 칸 수(양수 = 아래 · 음수 = 위 · 0 = 이미 그 자리)
+ */
+export function accountCopyPrompt(lines) {
+  const L = (lines || []).map(l => String(l).replace(/\s+$/, '')).filter(l => l.trim());
+  const n = L.length; if (n < 5) return null;
+  const opt = (k) => (L[n + k] || '').replace(/^\s*❯?\s*/, '');
+  const on = (ks) => { const hit = ks.filter(k => /^\s*❯/.test(L[n + k] || '')); return hit.length === 1 ? hit[0] : null; };
+  const hint = opt(-1);
+  if (/^enter to confirm\s+\S\s+esc to exit$/i.test(hint)) {
+    const copy = opt(-2).match(/^Copy to (\S+@\S+) and continue$/);
+    if (!copy || opt(-3) !== 'Change login' || opt(-4) !== 'Exit Claude Code') return null;
+    const logged = opt(-5).match(/^Logged in as\s+(\S+@\S+)$/);
+    if (!logged || logged[1] !== copy[1] || !/^Started as\s/.test(opt(-6)) || opt(-7) !== 'This session belongs to another account') return null;
+    const cur = on([-4, -3, -2]); if (cur == null) return null;
+    return { stage: 1, email: copy[1], move: -2 - cur };
+  }
+  if (/^enter to confirm\s+\S\s+esc to cancel$/i.test(hint)) {
+    if (opt(-2) !== 'Go Back' || opt(-3) !== 'Continue') return null;
+    const title = L.slice(Math.max(0, n - 9), n - 3).map(l => l.trim().match(/^Copy this session to (\S+@\S+)\?$/)).find(Boolean);
+    if (!title) return null;
+    const cur = on([-3, -2]); if (cur == null) return null;
+    return { stage: 2, email: title[1], move: -3 - cur };
+  }
+  return null;
+}
+
+function readHead(file) {
+  let fd; try { fd = fs.openSync(file, 'r'); } catch { return null; }
+  try { const buf = Buffer.alloc(HEAD_BYTES); const n = fs.readSync(fd, buf, 0, buf.length, 0); return buf.subarray(0, n).toString('utf8'); }
+  catch { return null; } finally { fs.closeSync(fd); }
+}
+/** 기록 머리에서 읽는다: 맨 처음 적힌 주인 계정(owner) · 이 기록이 갈라져 나온 옛 대화 번호들(from, 소문자) */
+export function recordLineage(file) {
+  const text = readHead(file); if (text == null) return null;
+  let owner = null; const from = new Set();
+  for (const line of text.split('\n')) {
+    if (!line.includes('"session-owner"') && !line.includes('"forkedFrom"') && !line.includes('"derived-from"')) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; } // 잘린 마지막 줄
+    if (o.type === 'session-owner') { if (owner == null && typeof o.accountUuid === 'string') owner = o.accountUuid; continue; }
+    if (typeof o.forkedFrom?.sessionId === 'string') from.add(o.forkedFrom.sessionId.toLowerCase());
+    if (o.type === 'derived-from') for (const s of o.sessions || []) if (typeof s?.id === 'string') from.add(s.id.toLowerCase());
+    if (owner != null && from.size) break; // 사본은 머리 몇 줄에서 다 알 수 있다
+  }
+  return { owner, from };
+}
+/**
+ * oldFile 의 대화를 다른 계정으로 이어 가려고 클로드코드가 만든 사본을 같은 폴더에서 찾는다.
+ * 조건 = 번호 꼴 이름 · known 에 없음 · 옛 기록보다(since 를 주면 그 시각보다) 나중에 생김 · 머리에 "옛 번호에서 갈라짐" 표시 ·
+ *        주인 계정이 옛 기록과 다름(같은 계정이 만든 사본 = 사용자가 `--fork-session` 으로 따로 연 다른 대화) · 옛 기록보다 나중까지 쓰임.
+ * newest=false(이어 연 직후) → 후보가 정확히 하나일 때만 · newest=true(다시 열기 직전) → 가장 나중까지 쓰인 것.
+ * seen = 사본이 아님을 이미 확인한 파일 이름(지켜보는 동안 같은 파일을 다시 읽지 않으려고)
+ * @returns {{file:string, sessionId:string}|null}
+ */
+export function findAccountCopy({ oldFile, known = new Set(), since = 0, newest = false, seen = null }) {
+  const dir = path.dirname(oldFile), oldId = path.basename(oldFile, '.jsonl').toLowerCase();
+  let names, oldSt; try { names = fs.readdirSync(dir); oldSt = fs.statSync(oldFile); } catch { return null; }
+  let oldOwner; // 후보가 나왔을 때 한 번만 읽는다
+  const hits = [];
+  for (const f of names) {
+    if (!UUID_JSONL.test(f)) continue;
+    const full = path.join(dir, f), key = full.toLowerCase(), sid = f.slice(0, -'.jsonl'.length);
+    if (sid.toLowerCase() === oldId || known.has(key) || seen?.has(key)) continue;
+    let st; try { st = fs.statSync(full); } catch { continue; }
+    if (!st.isFile()) continue;
+    if ((st.birthtimeMs || st.mtimeMs) < Math.max(since, oldSt.birthtimeMs || 0) - 2000) { seen?.add(key); continue; } // 옛 기록보다 · 이어 열기보다 먼저 있던 기록
+    const settled = Date.now() - st.mtimeMs > 15_000; // 방금 생겨 아직 쓰는 중인 파일은 다음에 다시 본다
+    const lin = st.size ? recordLineage(full) : null;
+    if (!lin || !lin.from.has(oldId)) { if (settled) seen?.add(key); continue; }
+    if (oldOwner === undefined) oldOwner = recordLineage(oldFile)?.owner ?? null;
+    if (!lin.owner || !oldOwner || lin.owner === oldOwner) { if (settled) seen?.add(key); continue; }
+    if (st.mtimeMs < oldSt.mtimeMs - 5000) continue;
+    hits.push({ file: full, sessionId: sid, mtime: st.mtimeMs });
+  }
+  if (!hits.length || (!newest && hits.length !== 1)) return null;
+  const pick = hits.sort((a, b) => b.mtime - a.mtime)[0];
+  return { file: pick.file, sessionId: pick.sessionId };
+}
+/** 다른 카드가 보고 있는 기록 · 이 카드가 지나온 기록(되돌아가지 않게) */
+function takenRecords(sm, rec) {
+  return new Set([...sm.sessions.values()].flatMap(r => [r === rec ? null : r.recordPath, ...(r.previous || []).map(p => p.recordPath)]).filter(Boolean).map(p => p.toLowerCase()));
+}
+function followCopy(sm, id, rec, found, why) {
+  const was = rec.sessionId;
+  rec.previous = [...(rec.previous || []), { agent: rec.agent, sessionId: rec.sessionId, recordPath: rec.recordPath, until: new Date().toISOString(), reason: 'account-copy' }];
+  rec.sessionId = found.sessionId; rec.recordPath = found.file; rec.resumeCmd = `claude --resume ${found.sessionId}`;
+  sm.hooks.onLog?.(`${id} claude continued this conversation in a copy for another account → following ${found.sessionId} (was ${was}; ${why})`);
+}
+/**
+ * 이어 연(--resume) 뒤에 부른다: 클로드코드가 다른 계정용 사본을 만들면 카드를 그 사본으로 옮긴다(서버는 recordPath 가 바뀌면 그 파일을 처음부터 다시 읽는다).
+ * 묻는 화면에 사용자가 한참 뒤에 답할 수도 있으므로 시간 제한을 두지 않는다 — 처음 3분은 1.5초, 그 뒤로는 10초마다 폴더의 새 파일만 본다.
+ * 그만두는 때 = 사본을 찾음 · 세션이 끝남 · 다시 이어 엶(프로세스가 바뀜 — 그때 새로 지켜본다) · 다른 길로 기록이 바뀜.
+ */
+export function watchAccountCopy(sm, id, rec) {
+  const since = Date.now(), expected = rec.recordPath, pid = rec.pid, seen = new Set();
+  if (!expected) return;
+  const tick = () => {
+    if (sm.sessions.get(id) !== rec || !sm.live.has(id) || rec.recordPath !== expected || rec.pid !== pid) return;
+    let found = null; try { found = findAccountCopy({ oldFile: expected, known: takenRecords(sm, rec), since, seen }); } catch { /* 폴더를 잠깐 못 읽음 — 다음에 다시 */ }
+    if (found) { followCopy(sm, id, rec, found, 'after resume'); sm.save(); sm.hooks.onList?.(); return; }
+    const t = setTimeout(tick, Date.now() - since < COPY_FAST_FOR_MS ? COPY_FAST_MS : COPY_SLOW_MS); t.unref?.();
+  };
+  const t = setTimeout(tick, 800); t.unref?.();
+}
+/**
+ * 다시 열기(--resume) 직전에 부른다: 카드가 기억하는 대화가 이미 다른 계정용 사본으로 이어졌으면(이 장치가 없던 판에서 계정을 바꾼 카드 ·
+ * 창 밖 터미널에서 이어 간 대화) 그 사본으로 옮긴다. 사본이 다시 사본으로 이어졌으면 끝까지 따라간다.
+ * @returns {number} 옮긴 횟수
+ */
+export function adoptAccountCopy(sm, id, rec) {
+  let moved = 0;
+  for (; moved < 8 && rec.recordPath && rec.sessionId; moved++) {
+    let found = null; try { found = findAccountCopy({ oldFile: rec.recordPath, known: takenRecords(sm, rec), newest: true }); } catch {}
+    if (!found) break;
+    followCopy(sm, id, rec, found, 'before resume');
+  }
+  if (moved) sm.save();
+  return moved;
 }

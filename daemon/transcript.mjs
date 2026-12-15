@@ -19,6 +19,7 @@ export class TranscriptTail {
   /** @param {{sub?:boolean}} [opts] sub=true 면 서브에이전트 기록(isSidechain 줄을 버리지 않는다 — subagents.mjs, 2026-09-11) */
   constructor(file, agent, opts = {}) {
     this.file = file; this.agent = agent; this.sub = !!opts.sub;
+    this.inherit = opts.inherit;
     this.offset = 0; this.partial = ''; this.items = []; this.seq = 0;
     this.unknown = 0; this.sidechain = new Set(); this.model = null; this.lastUsage = null; this.window = null;
     this.aiTitle = null;   // 클로드코드가 기록에 적는 세션 제목(ai-title) — 가장 최근 값
@@ -68,14 +69,15 @@ export class TranscriptTail {
   poll() {
     if (!fs.existsSync(this.file)) return [];
     const size = fs.statSync(this.file).size;
-    if (size < this.offset) { this.offset = 0; this.partial = ''; this.items = []; this.reset = true; this.aiTitle = null; this.firstUser = null; }
+    if (size < this.offset) { this.offset = 0; this.partial = ''; this.items = []; this.reset = true; this.aiTitle = null; this.firstUser = null; this.effort = null; this.effortAt = 0; this.lastUsage = null; }
     if (size === this.offset) return [];
     const fd = fs.openSync(this.file, 'r');
     let chunk;
     try { const buf = Buffer.alloc(size - this.offset); fs.readSync(fd, buf, 0, buf.length, this.offset); chunk = buf.toString('utf8'); }
     finally { fs.closeSync(fd); }
+    const prefix = !this.offset && this.inherit ? this.inherit() : '';
     this.offset = size;
-    const text = this.partial + chunk;
+    const text = prefix + this.partial + chunk;
     const lines = text.split('\n');
     this.partial = lines.pop() || '';
     const out = [];

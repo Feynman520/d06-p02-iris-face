@@ -72,20 +72,6 @@ export function buildCommand(s, cwd, { resumeId } = {}) {
 // ───────────────────────── 세션을 띄우기 직전 · 재개 전 · 확인 카드 ─────────────────────────
 /** 폴더 신뢰 물음 선답: config.toml 에 이 폴더의 신뢰 표를 덧붙인다(env = 자식에게 줄 환경 — 설정 폴더는 거기 것이 먼저). 절대 던지지 않는다. */
 export const preTrust = (cwd, env) => trustBeforeSpawn({ agent: id, cwd, env, fallback: { codexHome: CODEX_HOME } });
-/**
- * 코덱스 재개 전: 이 대화를 만든 연결 이름이 지금 설정과 다르면(설치 패키지 2.0.49 의 openai → iris 등) 맞춘다.
- * 지금 연결이 이 PC 중계기일 때만 맞추고(원본 백업 + history.jsonl), 아니면 이유만 남겨 곧 끝날 때 화면에 보인다.
- * (sm = SessionManager — alignCodex · codexHome 은 시험이 가짜로 바꿔 끼울 수 있게 거기 달려 있다) @returns 곧 끝났을 때 카드에 보일 이유(없으면 null)
- */
-export function beforeResume(sm, sid, rec, faceVersion) {
-  let preReason = null;
-  try {
-    const a = sm.alignCodex({ codexHome: sm.codexHome, threadId: rec.sessionId, faceVersion, log: (m) => sm.hooks.onLog?.(`${sid} ${m}`) });
-    if (a && a.action !== 'none') rec.compat = { action: a.action, from: a.from, to: a.to, at: new Date().toISOString(), ...(a.backup ? { backup: a.backup } : {}) };
-    if (a && (a.action === 'blocked' || a.action === 'error')) preReason = a.reason || null;
-  } catch (e) { sm.hooks.onLog?.(`${sid} codex-compat skipped: ${e?.message || e}`); }
-  return preReason;
-}
 /** 코덱스 대화상자(번호·글자 선택지)는 숫자만 눌러서는 확정되지 않고 Enter 가 따라야 한다("Update available" 자동 응답과 같은 규칙,
  *  2026-09-19 데스크탑 실측: 훅 신뢰 물음의 「2」 클릭 무반응). 코덱스 세션의 한 글자 키에 Enter 를 붙인다(write 가 160ms 뒤에 나눠 보냄). */
 export function promptKeys(prompt) {

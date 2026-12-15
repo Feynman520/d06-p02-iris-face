@@ -1,0 +1,234 @@
+/* 공통 확인창은 대시보드 바깥에 있다. 이 목록의 모양만 바꾼다. */
+#dlg .ig-points {
+  list-style:square; padding:0 0 0 1.15em; margin:0;
+  white-space:normal; word-break:keep-all; overflow-wrap:anywhere;
+}
+#dlg .ig-points li { padding-left:.25em; line-height:1.55 }
+#dlg .ig-points li + li { margin-top:7px }
+#dlg .ig-points li::marker { color:var(--iris); font-size:.9em }
+#dlg .dlg-box:has(.ig-points) .dlg-title { min-width:0; overflow-wrap:anywhere; word-break:keep-all }
+/* IRIS Gate의 계기판 스타일을 기존 서랍 안에서만 적용한다. */
+/* ── 계기판 테마(기본) ── */
+#gate-dashboard{--g:#0F141B;--panel:#161D26;--line:#243040;--ink:#E6EBF0;--mute:#8A96A3;--dim:#5B6773;--track:#1F2A37;
+ --bar:#5B8DEF;--bar-mid:#7FA6F5;--warn:#E8A33D;--crit:#E5484D;--amber:#F0B35B;--good:#3FB68B;
+ --f-ui:"Noto Sans KR","Segoe UI Variable Text",system-ui,sans-serif;--f-num:Bahnschrift,"Segoe UI Variable Display",sans-serif;--f-mono:"Cascadia Mono",Consolas,monospace;
+ --radius:6px;--hd-bg:#0C1016;--grp-bg:#121820;--cell:none;
+ --p-claude:#F0655A;--p-codex:#5B8DEF;--badge-ink:#0F141B}
+/* ── 계기판 변형: 흑연 ── */
+#gate-dashboard[data-theme=graphite]{--g:#121212;--panel:#1A1A1A;--line:#2B2B2B;--ink:#ECECEC;--mute:#9C9C9C;--dim:#666;--track:#262626;--hd-bg:#0E0E0E;--grp-bg:#151515;
+ --warn:#F4A261;--crit:#E76F51;--amber:#F4A261;--good:#80ED99;--p-claude:#F26D5B;--p-codex:#6FA8FF;--badge-ink:#121212}
+/* ── 계기판 변형: 숲 ── */
+#gate-dashboard[data-theme=forest]{--g:#0E1512;--panel:#14201A;--line:#223129;--ink:#E3EDE7;--mute:#8FA59A;--dim:#5C6F66;--track:#1B2A23;--hd-bg:#0A100D;--grp-bg:#111A15;
+ --warn:#FBBF24;--crit:#F87171;--amber:#FBBF24;--good:#4ADE80;--p-claude:#F87171;--p-codex:#60A5FA;--badge-ink:#0E1512}
+/* ── 계기판 변형: 밝은 ── */
+#gate-dashboard[data-theme=light]{--g:#F4F6F8;--panel:#FFFFFF;--line:#DDE3EA;--ink:#1B2430;--mute:#5B6B7B;--dim:#8A97A5;--track:#E6EBF0;--hd-bg:#FFFFFF;--grp-bg:#F0F3F6;
+ --warn:#D97706;--crit:#DC2626;--amber:#D97706;--good:#16A34A;--p-claude:#DC2626;--p-codex:#2563EB;--badge-ink:#FFFFFF}
+/* ── 터미널 테마 ── */
+#gate-dashboard[data-theme=term]{--g:#141210;--panel:#141210;--line:#2A2722;--ink:#D8D4C8;--mute:#8E887A;--dim:#5A554B;--track:#221F1A;
+ --bar:#C98A00;--bar-mid:#E0A010;--warn:#FFB000;--crit:#FF6B57;--amber:#FFB000;--good:#8FD18B;
+ --f-ui:"Cascadia Code","Cascadia Mono",Consolas,"Noto Sans KR",monospace;--f-num:"Cascadia Code","Cascadia Mono",Consolas,monospace;--f-mono:"Cascadia Code","Cascadia Mono",Consolas,monospace;
+ --radius:0;--hd-bg:#141210;--grp-bg:#141210;--cell:repeating-linear-gradient(90deg,transparent 0 calc(5% - 1px),var(--g) calc(5% - 1px) 5%);
+ --p-claude:#FF6B57;--p-codex:#6FA8FF;--badge-ink:#141210}
+
+#gate-dashboard {
+  flex: 1; min-height: 0; overflow: auto; container: gate / inline-size;
+  background: var(--g); color: var(--ink); font: 14px/1.5 var(--f-ui);
+  font-variant-numeric: tabular-nums; letter-spacing: normal;
+}
+#gate-dashboard .num { font-family:var(--f-num) }
+#gate-dashboard .mono { font-family:var(--f-mono) }
+#gate-dashboard header { display:flex; align-items:center; gap:26px; padding:12px 28px; border-bottom:1px solid var(--line); background:var(--hd-bg); position:sticky; top:0; z-index:5 }
+#gate-dashboard header h1 { margin:0; font:600 18px/1 var(--f-num); letter-spacing:.04em }
+#gate-dashboard header .stat { display:flex; flex-direction:column; gap:2px; line-height:1.1 }
+#gate-dashboard header .stat b { font:500 16px/1 var(--f-num) }
+#gate-dashboard header .stat span { color:var(--mute); font-size:11px }
+#gate-dashboard header .right { margin-left:auto; display:flex; align-items:center; gap:14px; color:var(--mute); font-size:12px }
+#gate-dashboard .dot { width:8px; height:8px; border-radius:50%; background:var(--good); box-shadow:0 0 0 3px rgba(63,182,139,.18) }
+#gate-dashboard .dot.off { background:var(--crit); box-shadow:0 0 0 3px rgba(229,72,77,.2) }
+#gate-dashboard .banner { margin:14px 28px 0; padding:10px 14px; border:1px solid var(--crit); color:var(--crit); border-radius:var(--radius); font-size:13px }
+#gate-dashboard .ig-grid { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(460px,1fr); gap:18px; padding:18px 28px 32px; align-items:start }
+#gate-dashboard section { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; position:relative }
+#gate-dashboard section h2 { margin:0; padding:10px 16px; font:500 12px/1 var(--f-ui); color:var(--mute); letter-spacing:.06em; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:12px }
+#gate-dashboard section h2 em { font-style:normal; color:var(--dim); font-weight:400 }
+#gate-dashboard[data-theme=term] section h2 { color:var(--amber); border-bottom-style:dotted }
+#gate-dashboard .rows { display:flex; flex-direction:column }
+#gate-dashboard .row { display:grid; grid-template-columns:clamp(158px,28%,210px) minmax(0,1fr) 110px; gap:14px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line) }
+#gate-dashboard .row.working { animation:ig-work 4s ease-in-out infinite }
+#gate-dashboard .row.working .who b { color:var(--amber) }
+#gate-dashboard .mk { display:inline-block; font-size:10px; font-weight:600; letter-spacing:.04em; padding:1px 6px; border-radius:3px; margin-left:6px; vertical-align:1px; background:var(--amber); color:var(--badge-ink) }
+#gate-dashboard .mk.last { background:transparent; color:var(--mute); border:1px solid var(--line); font-weight:500 }
+#gate-dashboard .ops { display:flex; align-items:center; justify-content:flex-end; gap:7px }
+#gate-dashboard .ops .selected { display:inline-flex; align-items:center; gap:3px; color:color-mix(in srgb,var(--good) 72%,var(--ink)); font-size:12px; font-weight:600; white-space:nowrap }
+#gate-dashboard .selected svg { stroke-width:2.4 }
+#gate-dashboard .ops button, #gate-dashboard .tools button { font:inherit; font-size:11px; color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:var(--radius); padding:3px 7px; cursor:pointer; white-space:nowrap }
+#gate-dashboard .ops button { display:inline-flex; width:32px; height:32px; padding:0; flex:none; justify-content:center; align-items:center }
+#gate-dashboard .ops button.sign-in { color:color-mix(in srgb,var(--warn) 76%,var(--ink)); background:color-mix(in srgb,var(--warn) 8%,transparent) }
+#gate-dashboard .ops button.danger { color:var(--mute) }
+#gate-dashboard :is(.ops,.tools) button:enabled:hover { border-color:var(--amber); background:color-mix(in srgb,var(--amber) 10%,transparent) }
+#gate-dashboard :is(.ops,.tools) button:focus-visible { outline:2px solid var(--amber); outline-offset:2px }
+#gate-dashboard .ops button.danger:enabled:hover { border-color:var(--crit); color:var(--crit); background:color-mix(in srgb,var(--crit) 8%,transparent) }
+#gate-dashboard .ops button:disabled { opacity:.4; cursor:default }
+#gate-dashboard .tools { display:flex; gap:6px; align-items:center }
+#gate-dashboard .row:last-child { border-bottom:0 }
+#gate-dashboard .row.grp { padding:9px 16px; background:var(--grp-bg); grid-template-columns:auto 1fr; gap:12px; align-items:baseline }
+#gate-dashboard .row.grp b { font:700 17px/1 var(--f-num); letter-spacing:.08em; color:var(--ink) }
+#gate-dashboard .row.grp.anthropic b { color:var(--p-claude) }
+#gate-dashboard .row.grp.codex b { color:var(--p-codex) }
+#gate-dashboard .row.grp.google b { color:var(--p-google,#34A853) }
+#gate-dashboard .row.grp span { color:var(--dim); font-size:11px }
+#gate-dashboard .row.grp { border-left:3px solid var(--p-claude) }
+#gate-dashboard .row.grp.codex { border-left-color:var(--p-codex) }
+#gate-dashboard .row.grp.google { border-left-color:var(--p-google,#34A853) }
+#gate-dashboard .who { display:flex; flex-direction:column; line-height:1.25; min-width:0 }
+#gate-dashboard .who b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#gate-dashboard .who span { color:var(--mute); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#gate-dashboard .who b { display:flex; align-items:center; margin-bottom:3px }
+#gate-dashboard .who .name { font:inherit; color:inherit; min-width:0 }
+#gate-dashboard .who .mk { flex:none }
+/* 지금 사용 중인 계정 = 이름 앞의 노란 왕관(2026-12-14 사용자 지정). 작업 중이라 이름이 주황으로 바뀌어도 왕관은 노란색 그대로다. */
+#gate-dashboard .who .crown { flex:none; display:inline-flex; align-items:center; margin-right:5px; color:#f2b90f; overflow:visible }
+#gate-dashboard .who .crown svg { width:15px; height:15px; fill:currentColor; fill-opacity:.9 }
+#gate-dashboard .who i { font-style:normal; color:var(--good) }
+#gate-dashboard .gauge { display:flex; flex-direction:column; gap:4px; min-width:0 }
+#gate-dashboard .gauge .lab { display:flex; flex:1; align-items:flex-end; justify-content:space-between; font-size:11px; color:var(--mute); gap:6px }
+#gate-dashboard .gauge .lab span { min-width:0; word-break:keep-all; overflow-wrap:anywhere }
+#gate-dashboard .gauge .lab b { color:var(--ink); font-weight:500; font-family:var(--f-num); font-size:12px }
+#gate-dashboard .gauge .rst { font-size:11px; color:var(--mute); word-break:keep-all; overflow-wrap:anywhere }
+#gate-dashboard .gauge .rst b { color:var(--mute); font-weight:500 }
+#gate-dashboard .track { position:relative; height:6px; background:var(--track); border-radius:3px }
+/* 서비스와 관계없이 남은 비율에 맞춰 색을 쓴다. 0%일 때도 숫자의 색으로 구별할 수 있다. */
+#gate-dashboard { --quota-ok:#40CB82; --quota-warn:#F4D33F; --quota-bad:#FF666C }
+#gate-dashboard[data-theme=light] { --quota-ok:#10824A; --quota-warn:#D6AD00; --quota-bad:#D32536 }
+#gate-dashboard .fill { height:100%; border-radius:3px }
+#gate-dashboard .fill.ok { background:var(--quota-ok) }
+#gate-dashboard .fill.warn { background:var(--quota-warn) }
+#gate-dashboard .fill.bad { background:var(--quota-bad) }
+#gate-dashboard .gauge.warn .lab b { color:var(--quota-warn) }
+#gate-dashboard[data-theme=light] .gauge.warn .lab b { color:#806200 }
+#gate-dashboard .gauge.bad .lab b { color:var(--quota-bad); font-weight:650 }
+#gate-dashboard .track:after { content:""; position:absolute; inset:0; background:var(--cell); pointer-events:none }
+#gate-dashboard .tick { position:absolute; top:-3px; bottom:-3px; width:1px; background:var(--dim) }
+#gate-dashboard .gauge.none { opacity:.4 }
+#gate-dashboard .gauge.none .track { background:repeating-linear-gradient(90deg,var(--track) 0 6px,transparent 6px 10px) }
+#gate-dashboard .ig-activity { display:flex; flex-direction:column; gap:18px; min-width:0; overflow:hidden }
+#gate-dashboard #ig-requests { flex:1 1 0; min-height:120px; display:flex; flex-direction:column }
+#gate-dashboard #ig-requests .tbl { flex:1; overflow:auto; min-height:0 }
+#gate-dashboard #ig-requests h2, #gate-dashboard #ig-tokens { flex:none }
+#gate-dashboard .ig-activity>section:not(#ig-requests):not(#ig-processing) { flex:none }
+#gate-dashboard .ig-activity>#ig-processing { flex:0 1 auto; min-height:84px; display:flex; flex-direction:column }
+#gate-dashboard #ig-processing h2 { flex:none }
+#gate-dashboard #ig-act { overflow:auto; min-height:0 }
+#gate-dashboard .lcol { display:flex; flex-direction:column; gap:18px; min-width:0 }
+#gate-dashboard .act { padding:12px 16px; display:flex; align-items:center; gap:14px; border-bottom:1px solid var(--line) }
+#gate-dashboard .act:last-child { border-bottom:0 }
+#gate-dashboard .spin { width:14px; height:14px; border-radius:50%; border:2px solid var(--track); border-top-color:var(--amber); animation:ig-spin 1s linear infinite; flex:none }
+#gate-dashboard .act .t { flex:1; min-width:0 }
+#gate-dashboard .act .t b { font-weight:500 }
+#gate-dashboard .act .t span { display:block; color:var(--mute); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#gate-dashboard .act .el { font:500 22px/1 var(--f-num); color:var(--amber); white-space:nowrap }
+#gate-dashboard .act .el small { font-size:12px; color:var(--mute) }
+#gate-dashboard .act.idle { color:var(--mute) }
+#gate-dashboard .tbl { overflow-x:auto }
+#gate-dashboard table { width:100%; border-collapse:collapse; font-size:12.5px }
+#gate-dashboard th { font-weight:500; color:var(--dim); font-size:11px; text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap }
+#gate-dashboard td { padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap }
+#gate-dashboard td:first-child, #gate-dashboard th:first-child { padding-left:14px }
+#gate-dashboard td:last-child, #gate-dashboard th:last-child { padding-right:14px }
+#gate-dashboard tr:last-child td { border-bottom:0 }
+#gate-dashboard td.mute, #gate-dashboard th.mute { color:var(--mute) }
+#gate-dashboard td.r, #gate-dashboard th.r { text-align:right }
+#gate-dashboard tr.bad td { color:var(--crit) }
+#gate-dashboard .badge, #gate-dashboard .prov { display:inline-block; font:600 10px/1.5 var(--f-ui); letter-spacing:.05em; padding:1px 6px; border-radius:3px; color:var(--badge-ink); vertical-align:1px }
+#gate-dashboard .badge { margin-right:8px }
+#gate-dashboard .badge.anthropic, #gate-dashboard .prov.anthropic { background:var(--p-claude) }
+#gate-dashboard .badge.codex, #gate-dashboard .prov.codex { background:var(--p-codex) }
+#gate-dashboard .badge.google, #gate-dashboard .prov.google { background:var(--p-google,#34A853) }
+#gate-dashboard select.tg { font:inherit; font-size:12px; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:4px 8px; cursor:pointer }
+#gate-dashboard select.tg:focus-visible { outline:none; border-color:var(--amber) }
+#gate-dashboard .eff { font-family:var(--f-mono); font-size:11.5px; color:var(--mute) }
+#gate-dashboard .stw { color:var(--mute); font-size:11.5px; margin-left:6px }
+#gate-dashboard tr.bad .stw { color:var(--crit) }
+#gate-dashboard .tok { display:grid; grid-template-columns:repeat(4,1fr) }
+#gate-dashboard .tok div { padding:12px 16px; border-right:1px solid var(--line) }
+#gate-dashboard .tok div:last-child { border-right:0 }
+#gate-dashboard .tok b { display:block; font:500 18px/1.1 var(--f-num) }
+#gate-dashboard .tok span { font-size:11px; color:var(--mute) }
+#gate-dashboard .empty { padding:14px 16px; color:var(--dim); font-size:13px }
+#gate-dashboard footer { padding:0 28px 24px; color:var(--dim); font-size:11px }
+
+@keyframes ig-work { 0%,100% { background:transparent } 50% { background:color-mix(in srgb,var(--amber) 16%,transparent) } }
+@keyframes ig-spin { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) {
+  #gate-dashboard .row.working { animation:none; background:color-mix(in srgb,var(--amber) 10%,transparent) }
+  #gate-dashboard .spin { animation:none }
+}
+
+/* 좁은 창에서는 대화 목록을 접거나 펼쳐도 실제 서랍의 너비에 맞춰 재배치한다. */
+#gate-dashboard header, #gate-dashboard header .right, #gate-dashboard .tools { flex-wrap:wrap }
+#gate-dashboard header { gap:10px 22px }
+#gate-dashboard header .right { gap:10px; min-width:0 }
+#gate-dashboard header .tools button { padding:5px 9px; min-height:31px; line-height:1.4; font-size:12px }
+#gate-dashboard header button[data-action="refresh"] { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-width:116px; font-weight:600; border-color:color-mix(in srgb,var(--bar) 60%,var(--line)); background:color-mix(in srgb,var(--bar) 15%,transparent) }
+@media (prefers-reduced-motion:no-preference) {
+  #gate-dashboard header button[data-action="refresh"]:disabled:not([data-gate-busy]) svg { animation:ig-spin 1.2s linear infinite }
+}
+#gate-dashboard .who .plan { color:color-mix(in srgb,var(--ink) 75%,var(--mute)); font-size:12px; font-weight:500; overflow-wrap:anywhere; white-space:normal }
+#gate-dashboard .who .usage-time { color:var(--mute); margin-top:3px; font-variant-numeric:tabular-nums; white-space:normal; word-break:keep-all }
+#gate-dashboard .who .usage-time.warn { color:color-mix(in srgb,var(--warn) 70%,var(--ink)) }
+#gate-dashboard header h1, #gate-dashboard .stat { white-space:nowrap }
+#gate-dashboard .banner:empty { display:none }
+#gate-dashboard .banner.busy { border-color:var(--line); color:var(--mute) }
+#gate-dashboard .ig-activity { contain:size; align-self:stretch; min-height:350px }
+#gate-dashboard .act .t b { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#gate-dashboard .row { scroll-margin-top:100px }
+#gate-dashboard .gauges { grid-column:2; display:grid; gap:10px 14px; min-width:0; grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr)) }
+#gate-dashboard .gauges:has(> :nth-child(4)) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+#gate-dashboard .gauges.cached .fill { opacity:.65 }
+#gate-dashboard .gauge .lab b { flex:none; white-space:nowrap }
+#gate-dashboard .gauge .rst b { white-space:nowrap }
+#gate-dashboard .tools button:disabled, #dash-reload:disabled { opacity:.5; cursor:default }
+#gate-dashboard .mk.last.checking { color:var(--warn); border-color:var(--warn) }
+#gate-dashboard .mk.last.relogin { color:color-mix(in srgb,var(--warn) 75%,var(--ink)); border-color:color-mix(in srgb,var(--warn) 45%,var(--line)) }
+#gate-dashboard .row.note { grid-template-columns:minmax(0,1fr) auto; color:var(--mute); font-size:12px; word-break:keep-all; overflow-wrap:anywhere }
+#gate-dashboard .row.note.warn { color:var(--warn) }
+#gate-dashboard .row.note.error { color:var(--crit) }
+#gate-dashboard .row.note button { color:var(--ink) }
+#gate-dashboard .row.note span { min-width:0 }
+#gate-dashboard .row.note.plan-choice { grid-template-columns:minmax(0,1fr); gap:8px; border-left:3px solid var(--amber); color:var(--ink); background:color-mix(in srgb,var(--amber) 10%,transparent) }
+#gate-dashboard .plan-choice .tools button { max-width:100%; min-height:32px; padding:6px 10px; font-size:12px; white-space:normal; overflow-wrap:anywhere }
+#gate-dashboard .plan-choice button[data-action="select-plan"] { border-color:var(--amber) }
+#gate-dashboard td.model, #gate-dashboard td.account { max-width:165px; text-overflow:ellipsis; overflow:hidden }
+#gate-dashboard .tok b { overflow-wrap:anywhere }
+#gate-dashboard .tok span { white-space:nowrap }
+#gate-dashboard.stale .ig-grid { opacity:.6; filter:saturate(.5) }
+@container gate (max-width:1100px) {
+  #gate-dashboard .ig-grid { grid-template-columns:minmax(0,1fr) }
+  #gate-dashboard .ig-activity { contain:none; min-height:0 }
+  #gate-dashboard #ig-requests { flex:auto; max-height:360px }
+  #gate-dashboard #ig-processing { max-height:260px }
+  #gate-dashboard header .right { margin-left:0; width:100% }
+  #gate-dashboard header .tools { order:1; flex:1 1 auto; justify-content:flex-end }
+}
+@container gate (max-width:760px) {
+  #gate-dashboard header { padding:10px 14px; gap:10px 18px }
+  #gate-dashboard header .right { gap:8px; width:100% }
+  #gate-dashboard header .tools { width:100%; justify-content:flex-start }
+  #gate-dashboard header .tools button { font-size:11px; padding:5px 7px }
+  #gate-dashboard .ig-grid { padding:12px 14px 20px; gap:12px }
+  #gate-dashboard .banner { margin:10px 14px 0 }
+  #gate-dashboard footer { padding:0 14px 16px }
+  #gate-dashboard .row:not(.grp,.note) { grid-template-columns:minmax(142px,27%) minmax(0,1fr) 108px; gap:9px; padding:10px 12px }
+  #gate-dashboard .gauges { gap:10px }
+  #gate-dashboard .row { scroll-margin-top:146px }
+}
+@container gate (max-width:560px) {
+  #gate-dashboard header { position:static }
+  #gate-dashboard header .right { justify-content:space-between }
+  #gate-dashboard .tools { order:1; width:100% }
+  #gate-dashboard .row:not(.grp,.note) { grid-template-columns:minmax(0,1fr) auto }
+  #gate-dashboard .ops { grid-column:2; grid-row:1 }
+  #gate-dashboard .gauges { grid-row:2; grid-column:1/-1 }
+  #gate-dashboard .tok { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #gate-dashboard .tok div { padding:9px 12px }
+  #gate-dashboard .row { scroll-margin-top:0 }
+}

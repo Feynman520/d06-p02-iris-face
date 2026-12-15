@@ -21,17 +21,11 @@ const d = spawn(process.execPath, [path.join(ROOT, 'daemon', 'server.mjs')], { c
   env: { ...process.env, IRIS_ROOT: soul, IRIS_FACE_PORT: String(PORT), IRIS_FACE_STATE: state, IRIS_FACE_MODULES: mods, IRIS_FACE_AUTO_RESUME: '0', IRIS_FACE_UPDATE_CHECK: '0', IRIS_AGENTS_HOME: tmp, CLAUDE_CONFIG_DIR: path.join(soul, '_agent', 'claude'), CODEX_HOME: path.join(soul, '_agent', 'codex') } });
 
 // 가짜 계정 상태: 정상 · 만료(갱신 단추) · 곧 만료가 한 화면에 보이게
-const AUTH = { available: true, info: { checkedAt: new Date().toISOString(), items: [
-  { id: 'iris', group: 'iris', label: 'IRIS 창', name: 'iris', provider: 'claude', level: 'ok', daysLeft: 300, longKey: true },
-  { id: 'c1', group: 'relay', label: 'claude-1', name: 'claude-1', provider: 'claude', level: 'expired', daysLeft: 0 },
-  { id: 'c2', group: 'relay', label: 'claude-2', name: 'claude-2', provider: 'claude', level: 'ok', daysLeft: 24 },
-  { id: 'x1', group: 'relay', label: 'codex-1', name: 'codex-1', provider: 'codex', level: 'soon', daysLeft: 2 }] } };
 const SHOTS = [
   // height = 찍을 자리의 위에서부터 몇 px 까지(설명과 상관없는 아래쪽 — 잠긴 기능의 카드 · 말풍선 — 은 싣지 않는다)
   // 1번 주제 「IRIS 화면 한눈에」의 그림(screen)은 튜토리얼의 사용법 그림과 같은 것이다 — scripts/capture-tutorial-usage.mjs 로 찍은 PNG 를 screen.png 라는 이름으로 같은 폴더에 둔다
   { name: 'tools', prep: async (p) => { await p.evaluate(() => Settings.show('tools')); await sleep(1500); }, target: '#settings', height: 560 },
   // 업데이트·정보 화면은 아직 싣지 않는다: 시험 데몬은 개발 폴더에서 돌아 "개발 폴더에서 실행 중 — git pull 로 갱신"이 찍힌다(설치한 사람이 보는 모습이 아니다). 설치본의 모습을 가짜로 넣을 수 있게 된 뒤에 더한다.
-  { name: 'account', prep: async (p) => { await p.evaluate(() => Settings.show('account')); await sleep(900); await p.evaluate((a) => Settings.setAuth(a), AUTH); await sleep(400); }, target: '#settings', height: 570 },
 ];
 let browser, fail = 0;
 try {

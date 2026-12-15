@@ -20,6 +20,7 @@
     people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 13.7a5.5 5.5 0 0 1 3.5 5.3"/>',
     // 모듈 계약 v2(2026-12-11): 한 모듈이 헤더에 보기 둘을 따로 낼 때 쓰는 사람 · 로봇, 설치 전의 합친 아이콘
     person: '<circle cx="12" cy="8.5" r="3.4"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/>',
+    'person-minus': '<circle cx="8.5" cy="7.5" r="3.5"/><path d="M2.5 19.5a6 6 0 0 1 12 0M15.5 10.5h6"/>',
     robot: '<rect x="5" y="7.5" width="14" height="11" rx="3"/><path d="M12 4.6v2.9M3 12.2v2.6M21 12.2v2.6M9.6 15.6h4.8"/><circle cx="12" cy="3.6" r="1"/><circle cx="9.4" cy="11.8" r="1" fill="currentColor" stroke="none"/><circle cx="14.6" cy="11.8" r="1" fill="currentColor" stroke="none"/>',
     'person-robot': '<circle cx="6.5" cy="8" r="2.6"/><path d="M3 18.5a3.5 3.5 0 0 1 7 0M17 6v2.5"/><rect x="13" y="8.5" width="8" height="9" rx="2"/><path d="M15.5 12h.01M18.5 12h.01"/>',
     stop: '<circle cx="12" cy="12" r="8.5"/><rect x="9" y="9" width="6" height="6" rx="1"/>', // 대화의 "중단됨" 줄(v2.80)
@@ -28,7 +29,7 @@
     palette: '<circle cx="12" cy="12" r="8.5"/><circle cx="8.5" cy="10" r="1" fill="currentColor"/><circle cx="12" cy="7.5" r="1" fill="currentColor"/><circle cx="15.5" cy="10" r="1" fill="currentColor"/><path d="M12 20.5c-1.5 0-2-1-2-2s.8-2 2-2h1.5a3 3 0 0 0 3-3"/>', // 설정 목차 「디자인」(v2.87)
     terminal: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/>', // 설정 목차 「세션 기본값」(v2.87)
     refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>', // 설정 목차 「업데이트·정보」(v2.87)
-    key: '<circle cx="8" cy="15" r="3.5"/><path d="m10.5 12.5 8-8M16 7l2.5 2.5M14 9l2 2"/>', // 설정 → 계정·보안 「IRIS 열쇠」(v2.88)
+    key: '<circle cx="8" cy="15" r="3.5"/><path d="m10.5 12.5 8-8M16 7l2.5 2.5M14 9l2 2"/>', // 대시보드의 「로그인」 단추
     pin: '<path d="M12 20.5s6-5.2 6-10.3a6 6 0 0 0-12 0c0 5.1 6 10.3 6 10.3z"/><circle cx="12" cy="10" r="2.2"/>',
     note: '<path d="M5 6h14M5 11h14M5 16h9"/>',
     pencil: '<path d="M4.5 19.5h3.8L18.6 9.2a2.2 2.2 0 0 0-3.1-3.1L5.2 16.4z"/><path d="m14 7.6 3.1 3.1"/>', // 이름 바꾸기 연필(v2.86)
@@ -37,6 +38,7 @@
     search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>', // 설정 온톨로지·도구 검색칸(v2.90)
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>', // 복사(v2.102 온톨로지 인터뷰 프롬프트)
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', // 복사됨(v2.102)
+    crown: '<path d="M4.5 16.5 3 7.5l5.2 4L12 5l3.8 6.5 5.2-4-1.5 9z"/><path d="M5 20h14"/>', // 계정 대시보드 「지금 사용 중인 계정」(2026-12-14) — 색 · 채움은 official-gate.css
     // 플래너(2026-11-22): 판 · 말풍선의 단추
     bulb: '<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/>', // 아이리스 제안
     today: '<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4"/><circle cx="12" cy="14" r="2.3" fill="currentColor" stroke="none"/>', // 오늘 보기
@@ -46,11 +48,10 @@
     'dock-right': '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/>', // 플래너를 오른쪽 칸으로 붙이기
     'dock-float': '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><rect x="11.5" y="11" width="6.5" height="5.5" rx="1.2" fill="currentColor" stroke="none"/>', // 다시 작게 띄우기
     'arrow-right': '<path d="M5 12h14m0 0-5-5m5 5-5 5"/>', // 세션 열기 · 결과 보기
-    pulse: '<path d="M3 12.5h4.2l2.3-6 4 11 2.3-5H21"/>', // 설정 목차 「IRIS Doctor」(심박선)
-    // IRIS Doctor 창 · 업데이트 칸(2026-11-26 디자인 개선): 결론 도장 · 항목 아이콘 · 뱃지 · 영역 머리줄
+    pulse: '<path d="M3 12.5h4.2l2.3-6 4 11 2.3-5H21"/>',
     plus: '<path d="M12 5.5v13M5.5 12h13"/>',
-    swap: '<path d="M4.5 8.5h14m0 0-3-3m3 3-3 3M19.5 15.5h-14m0 0 3-3m-3 3 3 3"/>', // Doctor 계정 띠 「바꾸기」
-    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', // Doctor 창 「먼저 계정을 연결해 주세요」 도장
+    swap: '<path d="M4.5 8.5h14m0 0-3-3m3 3-3 3M19.5 15.5h-14m0 0 3-3m-3 3 3 3"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     alert: '<path d="M12 8.5v4.5M12 16.4v.2"/><path d="M10.3 3.9 2.6 17.2a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
     help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.8 2.1c-.8.5-1.4 1-1.4 1.9M12 16.6v.2"/>',
     window: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.2h18M6.8 6.9h.1M9.8 6.9h.1"/>',

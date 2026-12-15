@@ -9,6 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { isDate, isTime, addDays, localDate, localTime, endOf, isPeriod, occursOn, doneOn } from './planner-core.mjs';
+import { CODEX_OPTIONS } from './official-cli.mjs';
 import { findClaudeExe, childEnv, TITLE_MODEL, CODEX_TITLE_MODEL } from './titler.mjs';
 
 export const USES = ['calendar', 'reader'];
@@ -182,7 +183,8 @@ function runOnce(file, args, input, { env, cwd, timeoutMs, onSpawn }) {
 export async function readWithClaude({ system, prompt, env = childEnv(), exe = undefined, timeoutMs = READER_TIMEOUT_MS, onSpawn = null }) {
   const file = exe === undefined ? findClaudeExe() : exe;
   if (!file) return { ok: false, why: 'no-program' };
-  const r = await runOnce(file, ['-p', '--model', TITLE_MODEL, '--effort', 'low', '--system-prompt', system, '--tools', '', '--strict-mcp-config',
+  const script=/\.m?js$/i.test(file);
+  const r = await runOnce(script?process.execPath:file, [...(script?[file]:[]),'-p', '--model', TITLE_MODEL, '--effort', 'low', '--system-prompt', system, '--tools', '', '--strict-mcp-config',
     '--disable-slash-commands', '--no-session-persistence', '--safe-mode', '--output-format', 'stream-json', '--verbose'], prompt, { env, cwd: os.tmpdir(), timeoutMs, onSpawn });
   return r.why ? { ok: false, why: r.why } : readClaudeStream(r.out);
 }
@@ -201,9 +203,9 @@ async function codexBase(exe, env) {
 }
 /**
  * 코덱스로 한 번 읽힌다: 쓸 모델 한 줄의 도구 설정을 비운 모델 목록 파일을 건네고(지침은 그 파일의 기본 지침 칸), 사용자 설정은 읽지 않게 한다.
- * 확인한 판이 아니면 읽지 않는다(no-program). relayPort = 이 PC 의 중계기(사용자 설정을 읽지 않으므로 다시 건넨다).
+ * 공식 프로그램에서 사용자의 구독 로그인만 사용한다.
  */
-export async function readWithCodex({ system, prompt, env = childEnv(), exe = undefined, timeoutMs = READER_TIMEOUT_MS, onSpawn = null, relayPort = Number(process.env.IRIS_RELAY_PORT || 3456) }) {
+export async function readWithCodex({ system, prompt, env = childEnv(), exe = undefined, timeoutMs = READER_TIMEOUT_MS, onSpawn = null }) {
   const file = exe === undefined ? findCodexExe(env) : exe;
   if (!file) return { ok: false, why: 'no-program' };
   const base = await codexBase(file, env);
@@ -214,12 +216,11 @@ export async function readWithCodex({ system, prompt, env = childEnv(), exe = un
       base_instructions: system, model_messages: null, include_apps_usage_instructions: false, include_plugin_usage_instructions: false, include_skills_usage_instructions: false };
     delete blank.multi_agent_version; delete blank.multi_agent_reasoning_effort;
     const catalog = path.join(dir, 'catalog.json'); fs.writeFileSync(catalog, JSON.stringify({ models: [blank] }));
-    const gate = `model_providers.gate={name="OpenAI",base_url="http://127.0.0.1:${relayPort}/backend-api/codex",wire_api="responses",requires_openai_auth=true,supports_websockets=false}`;
     const r = await runOnce(file, ['exec', '--skip-git-repo-check', '-s', 'read-only', '--ephemeral', '--json', '--ignore-user-config', '--ignore-rules', ...CODEX_OFF.flatMap((f) => ['--disable', f]),
       '-c', `model_catalog_json="${catalog.replace(/\\/g, '/')}"`,
       '-c', 'include_permissions_instructions=false', '-c', 'include_environment_context=false', '-c', 'include_collaboration_mode_instructions=false', '-c', 'include_apps_instructions=false',
       '-c', 'tools.experimental_request_user_input.enabled=false', '-c', 'tools.update_plan.enabled=false', '-c', 'skills.include_instructions=false', '-c', 'web_search="disabled"',
-      '-c', 'model_provider="gate"', '-c', gate, '-m', CODEX_TITLE_MODEL, '-c', 'model_reasoning_effort="low"', '-'], prompt, { env, cwd: dir, timeoutMs, onSpawn });
+      ...CODEX_OPTIONS, '-m', CODEX_TITLE_MODEL, '-c', 'model_reasoning_effort="low"', '-'], prompt, { env, cwd: dir, timeoutMs, onSpawn });
     return r.why ? { ok: false, why: r.why } : readCodexStream(r.out);
   } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* 남으면 임시 폴더 청소가 지운다 */ } }
 }

@@ -154,10 +154,10 @@ const at = (date, time) => new Date(+date.slice(0, 4), +date.slice(5, 7) - 1, +d
   const host = fs.readFileSync(new URL('../daemon/modules.mjs', import.meta.url), 'utf8');
   ok(!/cowork|messenger/i.test(src) && !/cowork|messenger/i.test(host.replace(/\/\/.*$/gm, '')), '정적: 창구 · 모듈 관리 코드에 특정 모듈 이름이 없다');
   const imports = [...src.matchAll(/from '(\.\/[^']+)'/g)].map((m) => m[1]).sort().join(',');
-  ok(imports === './planner-core.mjs,./titler.mjs', `정적: 창구가 불러오는 본체 파일은 날짜 계산 · 숨은 호출 환경뿐(${imports}) — 세션 · 대화 기록을 불러오지 않는다`);
+  ok(imports === './official-cli.mjs,./planner-core.mjs,./titler.mjs', `본체의 날짜 계산과 공식 프로그램 실행 기능만 사용한다(${imports})`);
   ok(/'--tools', ''/.test(src) && /'--strict-mcp-config'/.test(src) && /'--no-session-persistence'/.test(src) && /'--safe-mode'/.test(src), '정적: 클로드 읽기 = 도구 없음 · MCP 없음 · 기록 안 남김 · 안전 모드');
   ok(/'--ignore-user-config'/.test(src) && /'--ephemeral'/.test(src) && /'read-only'/.test(src) && /shell_tool/.test(src) && /web_search="disabled"/.test(src), '정적: 코덱스 읽기 = 사용자 설정 안 읽음 · 기록 안 남김 · 읽기 전용 · 셸 끔 · 웹 검색 끔');
-  ok(!/api\.anthropic\.com|api\.openai\.com/.test(src) && /127\.0\.0\.1:\$\{relayPort\}/.test(src), '정적: 코덱스 읽기는 이 PC 의 중계기로만 나간다(바깥 주소 직접 연결 없음)');
+  ok(!/api\.anthropic\.com|api\.openai\.com|relayPort|3456/.test(src) && /\.\.\.CODEX_OPTIONS, '-m'/.test(src), '코덱스는 공식 프로그램의 구독 계정으로만 읽는다');
 }
 
 // ---- 7) 시험 데몬(3476 · 임시 상태 · 임시 모듈 폴더): 동의 주소 · 달력 창구가 실제로 이어지는가. 진짜 데몬(3458) · 진짜 장부 · 모델 접촉 0 ----

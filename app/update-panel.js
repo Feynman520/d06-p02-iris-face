@@ -4,7 +4,6 @@
 //  · 누르면 새 대화가 열리고(아이리스가 설명한다) 무대 오른쪽에 이 칸이 붙는다. 대화를 열지 못해도 칸은 그대로 쓴다.
 //  · 고를 수 있는 것 셋 = 영역 상자 셋(같은 날 밤 사용자 선택 = 시안 「가-1」 · 이름도 사용자가 정함):
 //      「수정 사항」 새 판으로 바꿀 것(체크) · 「신규 추가」 새로 생기는 기능(스위치) · 「나만의 IRIS」 내가 고친 파일(내 것 유지 / 새 판으로).
-//    맨 아래 「이렇게 됩니다」가 고른 것을 문장으로 다시 말한다. 시안 = docs\시안-Doctor 창과 업데이트 칸 개선-v2-2026-11-26.html
 //  · 글은 쓰는 사람의 말로(전체 묶음 = 설치 패키지). 영역은 고를 것이 없어도 사라지지 않는다 — "없습니다" · "알 수 없습니다"라고 적는다.
 //  · 이 칸은 데몬에만 말한다: GET /api/update/review · POST /api/update/stage(새 판 받아 놓기 — 설치 아님) · POST /api/update/choose(고른 것 받기).
 //    설치는 지금의 확인 카드(「지금 적용 / 나중에」)에서 사용자가 누른다. 「전부 업데이트」 = 지금까지의 길 그대로.
@@ -12,7 +11,7 @@
 window.UpdatePanel = (() => {
   const $ = (s) => document.querySelector(s);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  let open = false, wired = false, rv = null, loadErr = false, staging = false, stageErr = '', busy = false, health = null, chatNote = '', token = 0;
+  let open = false, wired = false, rv = null, loadErr = false, staging = false, stageErr = '', busy = false, chatNote = '', token = 0;
   const sel = { parts: new Set(), features: {}, files: {} };
   const seen = { parts: new Set(), features: new Set(), files: new Map() }; // 처음 값을 이미 채운 항목 — 사용자가 고른 값은 다시 읽어도 되돌리지 않는다
   let backupNote = '';
@@ -53,15 +52,6 @@ window.UpdatePanel = (() => {
   function head() {
     $('#up-ver').textContent = rv && !loadErr && rv.parts.length ? `새 판 ${rv.parts.length}가지` : '';
     const h = $('#up-health'); h.textContent = '';
-    // 지금 상태(IRIS Doctor 가 있는 PC 에서만 살펴본다)
-    if (health?.state === 'done') {
-      // 고장이 없다고 곧 "정상"은 아니다 — 확인할 것(확인 · 확인 못 함)이 남아 있으면 그렇다고 말한다
-      const doctorBtn = () => { if (!window.DoctorView?.available()) return; const b = el('button', 'up-lnk', 'IRIS Doctor'); b.type = 'button'; b.dataset.doctor = 'update-panel'; h.append(b); };
-      if (health.bad) { h.append(pill('bad', 'alert', `고장 ${health.bad}건 — 먼저 고치는 것이 좋습니다`)); doctorBtn(); }
-      else if (health.other) { h.append(pill('', 'alert', `고장은 없음 · 확인할 것 ${health.other}가지`)); doctorBtn(); }
-      else h.append(pill('ok', 'check', '지금 상태 정상'));
-    } else if (health?.state === 'running') h.append(pill('', 'refresh', '지금 상태를 살펴보는 중'));
-    else if (health?.state === 'failed') h.append(pill('', 'help', '지금 상태를 살펴보지 못했습니다'));
     // 새 판을 받았는가(받고 서명 검증까지 — 설치 아님)
     if (rv && !loadErr && rv.mode === 'package' && rv.parts.length) {
       const a = rv.applying;
@@ -188,13 +178,6 @@ window.UpdatePanel = (() => {
     if (!r?.ok && r?.why !== 'busy') stageErr = r?.reason || '잠시 뒤 다시 열어 주세요';
     render();
   }
-  async function checkHealth() {
-    if (!window.DoctorView?.available()) { health = null; return; }
-    health = { state: 'running' }; render();
-    try { const res = await fetch('/api/doctor/checkup', { method: 'POST' }); const j = await res.json().catch(() => null); health = j?.ok && Array.isArray(j.findings) ? { state: 'done', bad: j.findings.filter((f) => f.state === 'bad').length, other: j.findings.filter((f) => f.state === 'warn' || f.state === 'unknown').length } : { state: 'failed' }; }
-    catch { health = { state: 'failed' }; }
-    render();
-  }
   /** 고른 것을 보낸다 → 창이 닫히는 부품이 있으면 지금의 확인 카드(누르는 것은 사용자) */
   async function go() {
     if (busy || !rv) return; busy = true; render();
@@ -236,7 +219,7 @@ window.UpdatePanel = (() => {
   function show() {
     wire();
     if (!open) { open = true; $('#up-panel').hidden = false; const st = $('#stage'); st.classList.add('up-docked'); }
-    chatNote = ''; backupNote = ''; render(); load(); checkHealth();
+    chatNote = ''; backupNote = ''; render(); load();
   }
   function close() { if (!open) return; open = false; $('#up-panel').hidden = true; $('#stage').classList.remove('up-docked'); }
   /** 업데이트 단추: 칸을 열고, 아이리스가 설명할 새 대화를 연다(대화를 못 열어도 칸은 쓴다) */

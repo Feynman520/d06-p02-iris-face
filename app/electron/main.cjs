@@ -8,6 +8,7 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, dialog, shell, ipcMain } = 
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const { codexWindowHandler } = require('./codex-window.cjs');
 const { initialSize, refit, watchDisplays } = require('./winsize.cjs'); // 창 크기를 화면 작업 영역 안으로(이유 · 규칙은 winsize.cjs 머리말)
 const { screen } = require('electron'); // 화면 정보(작업 영역 · 화면 사건) — winsize 는 Electron 을 모르므로 여기서 불러 넘긴다
 
@@ -38,7 +39,7 @@ if (PORT !== 3458) app.setPath('userData', path.join(USER_DATA, `port-${PORT}`))
 // 윈도 OS 알림(작업 완료, 2026-09-11)은 앱 사용자 모델 ID가 있어야 앱 이름으로 뜬다(없으면 'electron.app.Electron')
 const AUMID = 'IRIS-Face';
 app.setAppUserModelId(AUMID);
-// 시작 메뉴·작업표시줄 고정에서 눌렀을 때(바로가기 인자 --launch): 창만 띄우면 중계기·대시보드 준비를 건너뛰므로
+// 시작 메뉴와 작업 표시줄에서도 같은 실행기로 창을 연다.
 // 바탕화면 바로가기와 같은 실행기(launch-hidden.vbs → launch.mjs)에 넘기고 이 프로세스는 바로 끝낸다.
 const LAUNCHER_VBS = path.join(ROOT, 'launch-hidden.vbs');
 if (process.argv.includes('--launch') && fs.existsSync(LAUNCHER_VBS)) {
@@ -137,6 +138,8 @@ function createWindow() {
   Menu.setApplicationMenu(menu);
 }
 function showWindow() { if (!win) createWindow(); win.show(); win.focus(); }
+// 사용자가 계정 추가를 누른 최상위 IRIS 창만 허용한다. 페이지가 열 주소를 지정할 수 없다.
+ipcMain.handle('iris:connect-codex', codexWindowHandler(URL_, () => win, address => shell.openExternal(address)));
 // 사용자가 방금 이 창을 눌렀을 때만 페이지가 부르므로, 앞창 자리를 되찾는(steal) 것이 곧 사용자의 뜻이다(윈도의 앞창 잠금 우회).
 ipcMain.handle('iris:refocus', () => { if (!win || win.isDestroyed()) return false; try { win.show(); win.focus(); app.focus({ steal: true }); win.webContents.focus(); } catch {} return true; });
 // 무대 실측(2026-09-13, v2.51): 프로세스별 CPU%(한 코어 = 100, 지난 호출 이후 평균; 첫 호출은 0) — 페이지의 stars.js calibrate() 가 GPU 프로세스+렌더러의 추가 부담을 잰다

@@ -5,9 +5,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { SessionManager } from './sessions.mjs';
+import { CHOICE_NOTE } from './facenote.mjs';
 import { autoResumeState } from './auto-resume.mjs'; // 「끊긴 세션 이어 열기」 판정(환경 변수 → 설정 → 켬) — 시작할 때의 자동 재개와 /api/health 가 함께 쓴다
 import { titleFromPrompt } from './title.mjs';
 import { AGENTS, setModelRefresher } from './agents.mjs';
@@ -16,21 +17,20 @@ import { ModelCatalog, codexVersion, refreshCodexModels } from './models.mjs';
 import { TranscriptTail } from './transcript.mjs';
 import { SubagentWatcher } from './subagents.mjs';
 import { listFolders, checkFresh, RecentFolders } from './folders.mjs';
-import { readLimits } from './limits.mjs';
 import { findRoot, rootName, Settings } from './workspace.mjs';
-import { dashDir, dashPort, sweeperPath, pythonExe, plannerDir, agentUpdaterPlace } from './paths.mjs';
+import { sweeperPath, pythonExe, plannerDir, agentUpdaterPlace } from './paths.mjs';
 import { AgentUpdateKick } from './agentkick.mjs';
 import { Planner } from './planner.mjs';
 import { PlannerRules } from './planner-rules.mjs';
-import { PlannerTalk } from './planner-talk.mjs';
+import { PlannerTalk, runAgent } from './planner-talk.mjs';
 import { PlannerCli } from './planner-cli.mjs';
 import { PlannerCheck } from './planner-check.mjs';
 import { MemoryMonitor } from './memory.mjs';
 import { toPdf, isConvertible } from './doc2pdf.mjs';
 import { Voice } from './voice.mjs';
-import { activeAgentsMap, sleepingAgents, agentStatus, wake, SleepWatcher, KNOWN_AGENTS } from './wake.mjs';
+import { activeAgentsMap, sleepingAgents, agentStatus } from './wake.mjs';
 import { ModuleHost, NAME_RE } from './modules.mjs';
-import { ModuleCalendar, ModuleReader, USES } from './module-bridge.mjs';
+import { ModuleCalendar, ModuleReader, USES, readWithClaude, readWithCodex } from './module-bridge.mjs';
 import { inspectZip, installZip, removeModule } from './modinstall.mjs';
 import { loadCatalog, mergeCatalog, fetchReleaseZip, renamedMap } from './catalog.mjs';
 import { Updater } from './update.mjs';
@@ -38,18 +38,16 @@ import { appInfo as feedbackInfo, sendFeedback, FALLBACK_URL as FEEDBACK_FALLBAC
 import { Checkin, checkinDir } from './checkin.mjs'; // 하루 한 번 새 판 · 공지 확인(보내는 것 = 무작위 설치 번호 + 판 번호뿐)
 import { Finalizer } from './finalize.mjs';
 import { SetupProgress } from './progress.mjs';
-import { HandoffFlow, relayReady } from './handoff.mjs';
+import { HandoffFlow } from './handoff.mjs';
 import { planStructure, createStructure, runOntology, ontologyPython, ontologyGraph, listTools, listExisting } from './tutorial.mjs';
-import { AuthWatch } from './auth.mjs';
-import { DoctorGate } from './doctor.mjs';
+import { makeGate } from './official-runtime.mjs';
+import { inheritedRecords } from './official-records.mjs';
 import { UpdateChat } from './update-chat.mjs';
 import { startSweep } from './upload-keep.mjs'; // 첨부 보관 30일 — 첨부 폴더를 시작할 때 한 번 · 하루 한 번 정리
 import { ToolManager, makeRunner } from './toolinstall.mjs';
 import { childEnv } from './sessions.mjs';
 import { CLAUDE_CONFIG_DIR, CODEX_HOME } from './agents.mjs';
 import * as agyStatus from './agents/antigravity.status.mjs';
-import * as agyGate from './agents/antigravity.gate.mjs'; // 2026-11-23 중계기 길 판정
-import { connection as agyConnection } from './agents/antigravity.mjs';
 import * as agyLock from './agents/antigravity.lock.mjs'; // 2026-11-27 화면 잠금 — 판정은 그 파일 한 곳
 import { taskkillTree, pidAlive } from './proctree.mjs';
 
@@ -66,7 +64,7 @@ const LOG_FILE = path.join(STATE, 'daemon.log');
 fs.mkdirSync(STATE, { recursive: true });
 const log = (msg) => fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${msg}\n`, 'utf8');
 // 🔴 안티그래비티 화면 잠금(2026-11-27 사용자 결정 — agents/antigravity.lock.mjs): 켜질 때 한 번 정하고 끝까지 쓴다(도는 중에 열쇠 파일이 바뀌어도 따라가지 않는다).
-// 잠겨 있으면 아래의 안티그래비티 전용 일(상태 · 모델 갱신 타이머, 중계기에 구글 상태 묻기, 자동 재개)을 시작조차 하지 않는다. 클로드 · 코덱스의 일은 그대로다.
+// 잠겨 있으면 아래의 안티그래비티 전용 일(상태 · 모델 갱신 타이머, 구글 로그인 확인, 자동 재개)을 시작조차 하지 않는다. 클로드 · 코덱스의 일은 그대로다.
 const AGY_LOCKED = agyLock.isLocked();
 
 // ---- sessions + ws fan-out ----
@@ -76,7 +74,11 @@ const broadcast = (obj) => { for (const c of clients) send(c, obj); };
 const publicList = () => sm.list().map(r => ({ ...r }));
 const sm = new SessionManager(STATE, {
   onOutput: (id, data) => { for (const c of clients) if (c.attached === id) send(c, { type: 'output', id, data }); },
-  onStatus: (id, status, extra) => { finalizer?.touch(); broadcast({ type: 'status', id, status, ...(extra || {}) }); }, // extra.done = 작업 완료 전환(화면 알림, 2026-09-11) · touch = 마무리 자동 실행의 "조용한 시간" 측정(v2.60)
+  onStatus: (id,status,extra) => {
+    finalizer?.touch();
+    broadcast({type:'status',id,status,...(extra||{})});
+    if(extra?.done)noteUsage(sm.get(id)?.agent,true);
+  },
   onActivity: (id, text) => { for (const c of clients) if (c.attached === id) send(c, { type: 'activity', id, text }); },
   onPrompt: (id, prompt) => broadcast({ type: 'prompt', id, prompt }), // 확인 카드(v2.43): 노란불의 질문·선택지, null = 카드 내림. 세션 목록(publicList)에도 rec.prompt 로 실린다.
   onList: () => broadcast({ type: 'sessions', list: publicList() }),
@@ -85,10 +87,30 @@ const sm = new SessionManager(STATE, {
   onDrop: (id, info) => broadcast({ type: 'drop', id, resumed: !!info?.resumed, busy: !!info?.busy, why: info?.why || '' }),
   autoResume: () => autoResumeState(settings.get()).enabled, // 끊긴 카드를 스스로 이어 열지 = 「끊긴 세션 이어 열기」와 같은 스위치
   sessionEnv: (env, { id }) => { try { updateChat.applyEnv(env, id); } catch {} return plannerCli.applyEnv(env, id); }, // + 대화형 업데이트 명령(iris-update)의 열쇠 — 플래너가 꺼져 있어도 준다(update-chat.mjs) // 세션용 플래너 명령의 열쇠 · 명령 폴더(planner-cli.mjs, 플래너가 꺼져 있으면 아무것도 안 함)
-  noteExtra: () => plannerCli.note(),
+  noteExtra: () => [CHOICE_NOTE, plannerCli.note()].filter(Boolean).join(' '),
   // v2.73: 대화 기록의 차례가 열려 있는가(transcript.mjs turnState) — 화면 글자 판정의 교차 확인(sessions.mjs idleCheck). 기록이 없으면 null.
   turnOpen: (id) => { const tl = tails.get(id); if (!tl) return null; const s = tl.turnState(); return s == null ? null : s === 'open'; },
 });
+let onGateChange = () => {};
+const official = makeGate({locked: AGY_LOCKED, env: childEnv, sm, broadcast,
+  onChange: view => { try { onGateChange(view); } catch { log('models: 계정 변경 직후 목록을 확인하지 못했습니다.'); } },
+  onCopy: id => tails.delete(id), busy: agent => sm.list().some(r => r.agent === agent && (allBg()[r.id]?.length || allSubs()[r.id]?.some?.(s=>s.status==='running'))) });
+sm.hooks.official = official;
+// 모든 창이 같은 조회 결과를 받는다. 대화의 토큰 수는 조회 시점만 앞당긴다.
+let usageTimer=null;
+function noteUsage(agent,done=false) {
+  if (!official.gate.slots.has(agent) || shuttingDown) return;
+  official.gate.noteActivity(agent,{done});
+  checkUsage(agent);
+}
+function checkUsage(agent,{opening=false}={}) {
+  if(shuttingDown)return;
+  const visible=[...clients].some(c=>c.gateVisible);
+  const busy=new Set(sm.list().filter(r=>r.status==='busy' && sm.live.has(r.id)).map(r=>r.agent));
+  for (const a of (agent?[agent]:official.gate.slots.keys())) {
+    official.gate.pollUsage(a,{visible,opening,eager:busy.has(a)}).catch(()=>log('gate: 계정 사용량을 확인하지 못했습니다.'));
+  }
+}
 const recent = new RecentFolders(STATE);
 const WS_ROOT = findRoot(ROOT); const settings = new Settings(STATE);
 // 플래너(설계 docs\설계-플래너-2026-11-13.md): 장부는 앱 폴더 밖(영혼 폴더 _agent\planner, 시험 데몬은 STATE\planner). 쓰기 전에는 폴더를 만들지 않는다.
@@ -99,7 +121,15 @@ const planner = new Planner({ dir: plannerDir(), stateDir: STATE, settings, broa
 const plannerRules = new PlannerRules({ planner, stateDir: STATE, log: (m) => log(m), ready: () => clients.size > 0 }); // 받을 창이 붙은 뒤에만 말한다(데몬이 창보다 먼저 뜬다)
 planner.rules = plannerRules;
 // 아이리스에게 말하기: 말할 때만 숨은 AI 를 한 번 부른다(제목 생성기와 같은 길). 지금 쓸 수 있는 에이전트를 클로드 → 코덱스 순서로.
-const plannerTalk = new PlannerTalk({ planner, stateDir: STATE, log: (m) => log(m), ready: () => clients.size > 0, agents: () => { const on = activeAgentsMap(AGENTS); return ['claude', 'codex'].filter((a) => on[a]); } });
+const plannerTalk = new PlannerTalk({ planner, stateDir: STATE, log: (m) => log(m), ready: () => clients.size > 0,
+  agents: () => {
+    const on = activeAgentsMap(AGENTS);
+    const available=['claude','codex'].filter(a=>on[a]);
+    const slots=official.gate.view();
+    return available.filter(a=>slots[a].selected).slice(0,1);
+  },
+  run: opts => official.run(opts.agent,env=>runAgent({...opts,env})).catch(()=>({ok:false,reason:'no-agent',ms:0})),
+});
 planner.talkSvc = plannerTalk;
 // 세션용 명령 iris-planner 의 창구: 다른 세션이 플래너에 넣는 길(사용자가 시킨 것 = 바로 + 되돌리기, 세션의 판단 = 제안). 숨은 AI 를 부르지 않는다.
 const plannerCli = new PlannerCli({ planner, port: PORT, session: (id) => sm.get(id) || null, log: (m) => log(m) });
@@ -123,62 +153,62 @@ var finalizer = new Finalizer({ root: WS_ROOT, sm, stateDir: STATE, log, broadca
 const setupProgress = new SetupProgress({ root: WS_ROOT, broadcast, log });
 // 인수 문서(설치 패키지 v2, P02 Task 21): `_agent\setup\handoff.json` 이 있으면 첫 실행을 여기서 가른다 —
 // ready 면 주도 에이전트에 firstMessage 를 그대로 보내고, 아니면 안내 카드 + 「설치 이어하기」. 없으면(1.x) 아무 일도 하지 않는다.
-// v2.90: ready 면 첫 세션을 자동으로 열지 않고 튜토리얼(화면)을 띄운다. relayReady 는 튜토리얼 「첫 대화 해 보기」·새 세션 전 확인에 쓴다(GET /api/relay/ready).
 const handoff = new HandoffFlow({ root: WS_ROOT, stateDir: STATE, sm, log, broadcast });
 const voice = new Voice(STATE, settings, log);   // 🎤 로컬 위스퍼 워커(자식 PID 하나) — 시작 때 모델 미리 올림
-// 에이전트 자가 치유·계정 감시(v2.76): 시작 때 한 번 + 15초마다 — 프로그램이 있는 잠든/빠진 에이전트를 켜고,
-// 계정 수·프로그램 없음이 바뀌면 화면에 알린다. 영수증이 없는 PC(이 개발 PC 포함)에서는 무동작.
 const agentsMsg = (status = agentStatus()) => ({ type: 'agents', agents: activeAgentsMap(AGENTS), sleeping: status.sleeping, status });
-// 안티그래비티(중계기 밖) 상태는 위 상태 객체에 섞지 않고 따로 보낸다(클로드 · 코덱스가 받는 모양 그대로 — 코덱스 코드 검토 1번, 2026-11-23).
-// 시작 때 한 번 + 1분마다 로그인 · 한도를 읽고, 판정이 바뀌면 { type: 'agy' } 로 알린다(세션 시작은 기다리지 않는다).
-// 중계기 길이면 한도는 중계기가 읽어 둔 값을 가져올 뿐이다(agy 를 띄우는 것은 켤 때 한 번 · 6시간마다 · agy 가 업데이트됐을 때 — antigravity.status.mjs, 2026-11-23 밤).
-// 중계기 길(gate)의 첫 판정 — 끊긴 안티그래비티 세션의 자동 재개는 이것을 기다린다(아래 auto-resume). 그 밖에는 기다리는 곳이 없다.
-let agyGateFirst = Promise.resolve();
-// 사용자가 안티그래비티 세션을 열 · 바꿀 · 재개할 때: 미리 읽어 둔 판정이 '통과 · 1분 안'이 아니면 그 자리에서 한 번 다시 묻는다(비동기, 최대 약 3초 —
-// 그 요청만 기다리고 데몬은 멈추지 않는다). 중계기를 막 다시 켠 직후에도 옛 실패 판정으로 거절하지 않게(코덱스 재검토 F-2). 다른 에이전트는 기다리지 않는다.
-// 🔴 화면 잠금의 둘째 문턱(첫째 = 어댑터 preTrust): 잠겨 있으면 중계기에 묻기 전에 · 지금 프로세스를 끄기 전에 거절한다(code AGY_LOCKED → 400 + 「곧 열립니다」).
+// 잠긴 에이전트는 계정이나 사용량을 조회하기 전에 거절한다.
 const agyGateReady = async (agent) => {
   if (agent === 'antigravity') agyLock.assertOpen();
-  if (agent !== 'antigravity' || agyConnection !== 'gate') return;
-  if (agyGate.current()?.ok && agyGate.fresh()) return;
-  await agyGate.refresh().catch(() => {});
 };
-// 잠겨 있으면 이 묶음 전체(시작 3초 뒤 · 매분의 상태 · 모델 갱신, 시작 즉시와 5초/15초의 중계기 판정)를 걸지 않는다 — 타이머 0 · agy 실행 0 · 조회 0.
 // 화면은 GET /api/antigravity/status 와 hello 의 agy 로 처음부터 state = locked 를 받는다.
+let syncAgy = () => {};
 if (!AGY_LOCKED) {
-  let prevState = null;
-  const tickAgy = () => {
-    // 모델 목록은 상태(중계기 판정 포함)를 읽은 뒤에 묻는다 — 중계기 길의 판정이 먼저 있어야 목록도 그 길로 묻는다(2026-11-23)
-    agyStatus.refresh().then((r) => { if (r?.state !== prevState) { prevState = r?.state; log(`antigravity status: ${r?.state}${r?.detail ? ` (${r.detail})` : ''}`); } broadcast({ type: 'agy', status: agyStatus.brief() }); }).catch(() => {})
-      .then(() => agyStatus.refreshModels(AGENTS.antigravity, { log })).then((ch) => { if (ch) broadcast(agentsMsg()); }).catch(() => {});
+  let generation = 0;
+  const tickAgy = async () => {
+    if (official.gate.view().antigravity?.state !== 'ok') return;
+    const started = generation;
+    const current = () => started === generation && official.gate.view().antigravity?.state === 'ok';
+    try {
+      // 고른 계정의 환경으로 묻는다(계정마다 폴더 — google-home.mjs). 환경을 만들지 못하면 묻지 않는다(다른 계정의 목록을 입히지 않는다).
+      let agyEnv; try { agyEnv = official.forModels('antigravity'); } catch { return; }
+      const changed = await agyStatus.refreshModels(AGENTS.antigravity, {log, env: agyEnv});
+      if (changed && current()) broadcast(agentsMsg());
+    } catch { log('models: 안티그래비티의 계정 상태나 모델 목록을 확인하지 못했습니다.'); }
+  };
+  syncAgy = s => {
+    const account = s?.state === 'ok' && !s.pending ? s.selected : null;
+    const switched=agyStatus.selectAccount(AGENTS.antigravity, account);
+    if (switched) generation++;
+    const overview=official.gate.slots.get('antigravity').overview;
+    const updated=agyStatus.acceptUsage(overview, account);
+    if (switched || updated) broadcast({ type: 'agy', status: agyStatus.brief() });
+    if (switched) broadcast(agentsMsg());
+    if (account && (switched || updated)) void tickAgy();
   };
   setTimeout(tickAgy, 3000).unref?.();
-  // 중계기 판정(2026-11-23 코덱스 코드 검토 F-1 · F-2): 세션을 띄울 때 기다리지 않도록 15초마다 미리 읽어 둔다(127.0.0.1 짧은 요청 하나) —
-  // 중계기가 꺼졌다 켜져도 15초 안에 따라온다. 시작 직후 한 번 바로.
-  if (AGENTS.antigravity && agyConnection === 'gate') {
-    agyGateFirst = agyGate.refresh().catch(() => {});
-    // 통과면 15초, 막힘 · 모름이면 5초 뒤 다시(중계기를 다시 켜면 몇 초 안에 따라오게 — 코덱스 재검토 F-2). 127.0.0.1 짧은 요청 하나.
-    const loop = () => setTimeout(() => { agyGate.refresh().catch(() => {}).finally(loop); }, agyGate.current()?.ok ? 15_000 : 5_000).unref();
-    agyGateFirst.finally(loop);
-  }
-  // 1분마다 부른다(2026-11-23 중계기 길) — 한도 · 모델은 각자의 저장 시간(5분 · 6시간) 안이면 다시 묻지 않으므로 agy 를 더 자주 띄우지 않는다.
-  // 중계기를 못 쓰는 판정만 50초 뒤 다시 보아, 중계기를 다시 켜면 1분 안에 단추가 살아난다.
   // 2026-12-08: 모델 목록을 못 읽었으면 1분마다 다시 띄우지 않고 10 → 20 → 40 → 60분 간격으로 다시 묻는다(상태가 정상으로 돌아오거나 agy 가 업데이트되면 바로).
   setInterval(tickAgy, 60_000).unref();
 }
-const sleepWatcher = new SleepWatcher({
-  log: (m) => log(`wake: ${m}`),
-  onChange: (status) => broadcast(agentsMsg(status)),
-});
-sleepWatcher.start();
 // 🔴 모델 이름 = 실제 모델(v2.102, 2026-11-10 사용자 지정): 그 PC 의 claude 실행 파일·코덱스 모델 목록에서 선택 칸을 만든다.
 // 시작 때 한 번(실행 파일이 그대로면 저장해 둔 결과, 처음·업데이트 뒤엔 0.3~2초 읽기) + 세션 만들기 직전(normalize) + 10분마다.
 // 2026-12-08: 클로드 이름의 출처 = CLI 에게 직접 묻기(약 1초 · 모델 호출 0) + 실행 파일 읽기(예비). 잘 읽었어도 6시간마다, 못 읽었으면 30분마다 다시 묻는다(models.mjs 머리말).
 // 🔴 2026-12-12(모델 선택 목록의 세 규칙): 목록 = 그 PC 의 CLI 가 내놓는 모델 전부 · 이름 그대로 · 새 모델은 저절로(검사 = verify:model-list).
 // 코덱스 판이 바뀌면 코덱스에게 목록을 한 번 새로 받아 오게 한다(codexVersion · refreshCodexModels) — 시험 데몬(IRIS_FACE_STATE)은 하지 않는다
 // (코덱스가 자기 목록 파일을 다시 쓰는 일이라, 검사가 진짜 코덱스의 파일 · 바깥 망을 건드리지 않게).
-const models = new ModelCatalog({ AGENTS, env: () => childEnv(), codexHome: CODEX_HOME, cacheFile: path.join(STATE, 'model-scan.json'), log: (m) => log(m),
+const models = new ModelCatalog({ AGENTS, env: official.forModels, codexHome: env => env.CODEX_HOME||CODEX_HOME, cacheFile: path.join(STATE, 'model-scan.json'), log: (m) => log(m),
   ...(process.env.IRIS_FACE_STATE ? {} : { codexVersion, refreshCodex: refreshCodexModels }) });
+// 계정 전환은 즉시 반영한다. 같은 차례에 온 알림은 마지막으로 확인된 선택으로 한 번만 처리한다.
+let modelsQueued = false;
+onGateChange = view => {
+  syncAgy(view.antigravity);
+  if (modelsQueued) return;
+  modelsQueued = true;
+  setImmediate(() => {
+    modelsQueued = false;
+    try { if (models.syncAccounts(official.gate.view())) broadcast(agentsMsg()); }
+    catch { log('models: 선택한 계정의 모델 목록을 다시 읽지 못했습니다.'); }
+  });
+};
 setModelRefresher(() => { if (models.refresh()) broadcast(agentsMsg()); });
 try { models.refresh({ force: true }); log(`models: claude=${models.info().claude.source} ${AGENTS.claude.models.map((m) => `${m.id}=${m.label}`).join(', ')}`); } catch (e) { log(`models init error: ${e?.message || e}`); }
 setInterval(() => { try { if (models.refresh()) broadcast(agentsMsg()); } catch {} }, 10 * 60_000).unref();
@@ -192,7 +222,13 @@ const MODULES_DIR = process.env.IRIS_FACE_MODULES || path.join(ROOT, 'modules');
 // 계약 v2 의 두 창구(2026-12-11): 달력 = 플래너 장부(읽기 + 일정 하나 넣기) · 읽는 아이리스 = 도구 없는 숨은 호출 한 번.
 // 모듈이 module.json 에 쓴다고 적었고 사용자가 설정 → 확장 모듈에서 켠 것만 답한다(동의 = settings.moduleGrants — 아래 grants 주소로만 바뀐다).
 // 시험 데몬(IRIS_FACE_STATE 가 정해짐)은 읽는 아이리스를 부르지 않는다 — 검사가 진짜 모델에 닿지 않게.
-const moduleReader = new ModuleReader({ log, agents: () => { if (process.env.IRIS_FACE_STATE) return []; const on = activeAgentsMap(AGENTS); return ['claude', 'codex'].filter((a) => on[a]); } });
+const moduleReader = new ModuleReader({ log,
+  agents: () => process.env.IRIS_FACE_STATE ? [] : plannerTalk.agents(),
+  readers:{
+    claude:opts=>official.run('claude',env=>readWithClaude({...opts,env})).catch(()=>({ok:false,why:'unavailable'})),
+    codex:opts=>official.run('codex',env=>readWithCodex({...opts,env})).catch(()=>({ok:false,why:'unavailable'})),
+  },
+});
 const moduleGrants = () => { const g = settings.get()?.moduleGrants; return g && typeof g === 'object' && !Array.isArray(g) ? g : {}; };
 const mods = new ModuleHost({
   dir: MODULES_DIR, faceVersion: VERSION, log,
@@ -201,33 +237,16 @@ const mods = new ModuleHost({
   onChange: () => broadcast({ type: 'modules', list: uiModules() }),
   onNotify: (n) => { log(`module notify ${n.module}: ${n.title}`); broadcast({ type: 'module-notify', ...n }); },
   theme: () => ({ id: settings.get()?.theme || 'indigo', mode: 'dark' }),
-  denyPorts: [PORT, dashPort()].filter(Boolean), // 모듈이 panel로 본체·대시보드 자기 포트를 내놓는 것 거부(F5)
+  denyPorts: [PORT, 3456, 3457], // 전환 도중에도 모듈에서 이전 로컬 서비스에 접근하지 않는다.
 });
 // 화면(헤더 버튼·설정)에 주는 모듈 목록 = 공식 카탈로그 + 설치 여부 + 콘센트 상태(v2.56, 2026-09-13: 헤더는 미설치 모듈도 항상 보인다).
 // 카탈로그는 저장소 안 정적 파일이라 바깥 연결이 없다(verify:nomodule). 설치된 것만 보려면 GET /api/modules(원본 mods.list()).
 const uiModules = () => mergeCatalog(loadCatalog(), mods.list());
 
-// ---- TeamClaude 대시보드 뷰어 서버(3457) 보장 — 한도 서랍을 열 때 화면이 부른다(POST /api/dash/ensure) ----
-// 도구 폴더가 없는 PC(공개 배포본)면 alive:false 로 답하고 아무것도 띄우지 않는다. 브라우저는 열지 않는다.
-// 폴더 탐색은 paths.mjs dashDir()(TEAMCLAUDE_DASH_DIR → 공유 도구 → 옛 자리) 한 곳.
-const dashBase = dashDir();
-const DASH_ENSURE = dashBase ? path.join(dashBase, 'ensure-dash.mjs') : null;
-const DASH_AVAILABLE = !!(DASH_ENSURE && fs.existsSync(DASH_ENSURE));
-async function ensureDash() {
-  if (!DASH_AVAILABLE) return { alive: false, port: null, started: false, message: 'dashboard tool not installed' };
-  try { const { ensureDash } = await import(pathToFileURL(DASH_ENSURE).href); return await ensureDash({ log: (m) => log(`dash: ${m}`) }); }
-  catch (e) { return { alive: false, port: null, started: false, message: `dashboard ensure failed: ${e.message}` }; }
-}
-// 선택 기능 표 — 화면이 /api/health.features 로 읽어 없는 기능(배터리·Ctrl+D 서랍·🎤)을 숨기거나 안내만 한다(2026-09-11 매듭 풀기).
-// voice 는 데몬 시작 뒤 probe 가 끝나기 전엔 null(확인 중) → 화면은 null 을 "있음"으로 보고, /api/voice/status 로 다시 확인한다.
-// ---- 로그인 열쇠 만료 감시(v2.84): 도구(iris-auth)가 있을 때만. 30분마다 점검 + 곧 만료면 윈도 알림(도구가 띄움) + 화면 방송 {type:'auth'}. ----
-// 화면 잠금(2026-11-27): 잠겨 있으면 감시에서 구글(Antigravity) 계정만 처음부터 뺀다 — 판정 도구에 `--skip-provider=google` 을 넘겨 윈도 알림 · 상태 파일 · 출력에서 빠지고,
-// 받은 결과에서도 한 겹 더 뺀다(옛 도구 대비). 화면의 계정 줄 · 톱니 점 · 알림에 나오지 않는다. 클로드 · 코덱스 항목과 감시 주기는 그대로다.
-const auth = new AuthWatch({ log: (m) => log(m), broadcast: (o) => broadcast(o), ensureDash, skipProviders: AGY_LOCKED ? ['google'] : [] });
-// ---- IRIS Doctor 입구(선택 기능): 바깥 Doctor 를 여는 손잡이 + 복구에 쓸 계정의 상태 요약. Doctor 가 없으면 화면이 묶음을 숨긴다. 상주시키는 것은 없다(화면이 물을 때만 읽는다). ----
-// 창 안 계정 연결(2026-12-04): 클로드는 IRIS 의 1년 열쇠를 Doctor 가 가져다 쓴다 — 쓸 열쇠가 없거나 다른 계정으로 바꿀 때만 열쇠 발급 도구를 먼저 돌린다(도구가 없는 PC 에서는 그 길만 없다).
-const doctor = new DoctorGate({ log: (m) => log(m), keys: auth.available ? { issue: (o) => auth.issue(o), cancel: () => auth.cancelIssue() } : null });
-const features = () => ({ doctor: doctor.public(), auth: auth.available, memory: memory.features(), dashboard: DASH_AVAILABLE, dashPort: dashPort(), voice: voice.status().available, python: !!voice.py, modules: uiModules(), update: { mode: updater.mode, enabled: updater.enabled } });
+const features = () => ({
+  memory: memory.features(), officialGate: true, accountUsage: true, voice: voice.status().available, python: !!voice.py,
+  modules: uiModules(), update: { mode: updater.mode, enabled: updater.enabled }
+});
 
 // ---- 업데이트(설계 2·3·4절, v2.58): 하루 1회 릴리스 확인 → 사용자가 누르면 받기·검증 → IRIS Cowork는 이 자리, IRIS 창·구조판은 적용기에 넘김. ----
 // 데몬은 자기 파일을 바꾸지 않는다. 화면에 줄 진행은 웹소켓 {type:'update', …} 방송.
@@ -260,20 +279,28 @@ const noteUpdate = (fn) => { try { fn(); } catch {} }; // 기록을 남기지 �
 const POLL_FAST_MS = 300, POLL_SLOW_MS = 1500, HOT_AFTER_SEND_MS = 15000;
 const tails = new Map();
 const hotUntil = new Map(); // 세션 id → 이 시각까지는 빠르게 읽는다(요청 전송 직후)
-const tailMeta = (tl) => ({ model: tl.model, usage: tl.lastUsage, unknown: tl.unknown, window: tl.contextWindow() });
+const tailMeta = (tl) => ({ model: tl.model, effort: tl.effort, effortAt: tl.effortAt, usage: tl.lastUsage, unknown: tl.unknown, window: tl.contextWindow() });
 function tailFor(rec) {
   if (!rec?.recordPath) return null;
   let tl = tails.get(rec.id);
-  if (!tl || tl.file !== rec.recordPath) { tl = new TranscriptTail(rec.recordPath, rec.agent); tails.set(rec.id, tl); }
+  if (!tl || tl.file !== rec.recordPath) {
+    const inherit = rec.originalConversation && rec.agent === 'codex' ? () => inheritedRecords(sm.codexHome,rec) : undefined;
+    tl = new TranscriptTail(rec.recordPath, rec.agent, {inherit}); tails.set(rec.id, tl);
+  }
   return tl;
 }
 function pumpTail(rec) {
   const tl = tailFor(rec); if (!tl) return null;
+  const firstRead = tl.polledAt == null;
   tl.polledAt = Date.now();
+  const previousAt = tl.effortAt, previousEffort = tl.effort, previousUsage = tl.lastUsage;
   let items; try { items = tl.poll(); } catch { return tl; }
+  if (!firstRead && previousUsage!==tl.lastUsage && tl.lastUsage && !tl.reset) noteUsage(rec.agent);
   syncTitle(rec, tl);
   if (tl.reset) { tl.reset = false; broadcast({ type: 'transcript', id: rec.id, reset: true, items: tl.items, meta: tailMeta(tl) }); return tl; }
-  if (items.length) for (const c of clients) if (c.attached === rec.id) send(c, { type: 'transcript', id: rec.id, items, meta: tailMeta(tl) });
+  // 답글 뒤에 사용량 한 줄만 늦게 기록돼도 현재 대화의 대시보드를 갱신한다.
+  if (items.length || previousAt !== tl.effortAt || previousEffort !== tl.effort || previousUsage !== tl.lastUsage)
+    for (const c of clients) if (c.attached === rec.id) send(c, { type: 'transcript', id: rec.id, items, meta: tailMeta(tl) });
   return tl;
 }
 // 작업목록 이름: 클로드 ai-title이 있으면 그것(ai), 없고 이름도 없으면 기록의 첫 요청문(first) — 이름이 바뀌면 sm.setTitle이 목록을 방송한다
@@ -436,23 +463,29 @@ const server = http.createServer(async (req, res) => {
     // v2.76: 버튼 옆 안내의 재료 — 에이전트별 계정 수(null = 판단 안 함)·프로그램 없음·잠든 목록.
     if (req.method === 'GET' && p === '/api/agents/status') return json(res, 200, agentStatus());
     if (req.method === 'GET' && p === '/api/antigravity/status') return json(res, 200, agyStatus.current() || { state: 'unknown' });
-    if (req.method === 'GET' && p === '/api/limits') return json(res, 200, await readLimits({ skip: AGY_LOCKED ? ['google'] : [] })); // 헤더 배터리 셋의 판정은 limits.mjs 한 곳 — 잠긴 PC 에서는 구글 값을 셈하지도 싣지도 않는다
+    if ((p === '/api/gate' || p.startsWith('/api/gate/'))) {
+      if (!sameOrigin(req) || !pageCall(req) || req.headers['x-iris-gate'] !== '1') return json(res, 403, {error:'forbidden origin'});
+      res.setHeader('Cache-Control','no-store');
+      if (req.method==='GET' && p==='/api/gate') return json(res,200,official.gate.view());
+      if (req.method==='POST') {
+        // 데스크톱 창의 전용 호출이다. 웹 페이지가 보낸 요청에는 로그인 주소를 반환하지 않는다.
+        const desktop=req.headers['x-iris-codex-window']==='1';
+        if(desktop && (req.headers['sec-fetch-site'] || req.headers.origin!=='http://127.0.0.1:'+PORT))
+          return json(res,403,{error:'forbidden origin'});
+        return json(res,200,await official.action(p.slice('/api/gate/'.length),await readBody(req),{desktop}));
+      }
+      return json(res,405,{error:'허용하지 않는 요청입니다.'});
+    }
+    if (req.method==='GET' && p==='/api/limits') {
+      res.setHeader('Cache-Control','no-store');
+      return json(res,200,official.limits());
+    }
     // 메모리 계기판(v2.78): 최근 30분 기록 · 많이 차지하는 것(펼쳤을 때만, 8초 캐시) · 잔여물 미리보기(종료 안 함, 같은 출처만)
     if (req.method === 'GET' && p === '/api/memory') return json(res, 200, memory.history());
     if (req.method === 'GET' && p === '/api/memory/top') return json(res, 200, await memory.top());
     if (req.method === 'POST' && p === '/api/memory/sweep-preview') {
       if (!sameOrigin(req)) return json(res, 403, { error: 'forbidden origin' });
       return json(res, 200, await memory.sweepPreview());
-    }
-    if (req.method === 'POST' && p === '/api/dash/ensure') { const d = await ensureDash(); log(`dash ensure: ${d.message}`); return json(res, d.alive ? 200 : 503, d); }
-    if (req.method === 'POST' && p === '/api/wake') {
-      // 잠든 에이전트 수동으로 깨우기(installer Task 17) — 대시보드에서 relay 로그인 뒤 다시 시도할 때도 쓸 수 있는 멱등 경로.
-      const b = await readBody(req);
-      const agent = String(b.agent || '');
-      if (!KNOWN_AGENTS.includes(agent)) return json(res, 400, { error: `알 수 없는 에이전트: ${agent}` });
-      const { active } = wake(agent, { log: (m) => log(`wake: ${m}`) });
-      broadcast(agentsMsg());
-      return json(res, 200, { ok: true, active });
     }
     // ---- 모듈(계약 v1): 목록 · zip 설치 · 제거 · 재시작. 본체는 모듈 이름을 모른다 — 전부 module.json 에서 온다. ----
     if (req.method === 'GET' && p === '/api/modules') return json(res, 200, { list: mods.list(), dir: MODULES_DIR });
@@ -506,10 +539,10 @@ const server = http.createServer(async (req, res) => {
       try { spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref(); log(`open-folder ${dir}`); return json(res, 200, { ok: true }); }
       catch (e) { return json(res, 500, { error: e.message }); }
     }
-    if (req.method === 'GET' && p === '/api/relay/ready') {
+    if (req.method === 'GET' && p === '/api/agents/ready') {
       const agent = url.searchParams.get('agent') === 'codex' ? 'codex' : 'claude';
-      if (!dashDir()) return json(res, 200, { ready: true, relay: false }); // 중계기 도구가 없는 설치 — 확인할 것이 없다
-      return json(res, 200, { ready: await relayReady(agent), relay: true, agent });
+      try { await official.gate.verify(agent); return json(res,200,{ready:true,agent}); }
+      catch { return json(res,200,{ready:false,agent}); }
     }
     if (req.method === 'GET' && p === '/api/ontology/graph') return json(res, 200, ontologyGraph(WS_ROOT));
     // 판 B: 설치된 도구(출처 base·iris·manual 붙임) + 엄선 목록 상태. 설치·제거는 같은 출처만, 한 번에 하나(엔진 큐).
@@ -534,66 +567,6 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/handoff/dismiss') { handoff.dismiss(); return json(res, 200, { ok: true, ...handoff.info() }); }
       const r = handoff.resume();
       return json(res, r.ok ? 200 : 400, r);
-    }
-    // ---- 인증(v2.84): 열쇠 만료 상태·다시 확인·갱신. 쓰기는 같은 출처만. ----
-    // ?fresh=1(2026-11-25) = 설정의 계정 · 보안을 열 때: 사본이 1분보다 오래됐으면 다시 읽고 답한다(30분 주기만 기다리지 않게). 읽기만 — 바깥에 묻지 않는다.
-    if (req.method === 'GET' && p === '/api/auth') {
-      if (auth.available && !auth.info) await auth.refresh();
-      else if (auth.available && url.searchParams.get('fresh') === '1') await auth.refreshIfStale(60_000).catch(() => {});
-      return json(res, 200, auth.public());
-    }
-    if (p.startsWith('/api/auth/') && req.method === 'POST') {
-      if (!sameOrigin(req)) { log(`403 auth ${p}: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
-      if (p === '/api/auth/refresh') { await auth.refresh(); return json(res, 200, auth.public()); }
-      if (p === '/api/auth/renew') { const b = await readBody(req); const r = await auth.renew(String(b.id || '')); return json(res, r.ok ? 200 : 400, { ...r, auth: auth.public() }); }
-    }
-    // ---- IRIS Doctor 입구: 상태 요약 읽기(열쇠 없음 · 계정 이름은 실음 — 2026-12-03 창의 계정 띠, 그래서 읽기도 같은 출처만) · 열기(같은 출처만). Doctor 가 없으면 404. 상태를 읽지 못해도 열기는 된다. ----
-    if (p === '/api/doctor' || p === '/api/doctor/open' || p === '/api/doctor/checkup' || p === '/api/doctor/records' || p === '/api/doctor/connect' || p === '/api/doctor/connect/cancel' || p === '/api/doctor/connect/reopen' || p === '/api/doctor/treat' || p === '/api/doctor/treat/answer' || p === '/api/doctor/treat/stop') {
-      const d = doctor.public();
-      if (!d.available) return json(res, 404, { error: 'not found' });
-      // 창 안 치료(2026-12-04): 상태 읽기는 같은 출처만(계획 · 결과의 글이 실린다) · 시작 · 답 · 멈추기는 **화면에서 누른 호출만**(pageCall — 대화의 에이전트가 주소를 직접 불러 치료를 시작하거나 계획에 대신 답하지 못하게).
-      // 적어 준 증상 · 계획 · 결과의 글은 로그에 싣지 않는다(로그에는 낱말만 — daemon/doctor.mjs).
-      if (p.startsWith('/api/doctor/treat')) {
-        if (req.method === 'GET' && p === '/api/doctor/treat') {
-          if (!sameOrigin(req)) { log(`403 doctor treat status: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
-          return json(res, 200, await doctor.treatStatus());
-        }
-        if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
-        if (!sameOrigin(req) || !pageCall(req)) { log(`403 doctor treat: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { ok: false, why: 'forbidden' }); }
-        if (p === '/api/doctor/treat/stop') return json(res, 200, await doctor.treatStop());
-        const b = await readBody(req).catch(() => ({}));
-        if (p === '/api/doctor/treat/answer') return json(res, 200, await doctor.treatAnswer(b?.answer === 'yes' ? 'yes' : b?.answer === 'no' ? 'no' : ''));
-        return json(res, 200, await doctor.treatStart(typeof b?.symptom === 'string' ? b.symptom : null));
-      }
-      // 창 안 계정 연결(2026-12-04): 상태 읽기는 같은 출처만 · 시작 · 취소 · 다시 열기는 **화면에서 누른 호출만**(pageCall — 출처 표시 없는 로컬 호출이 브라우저 로그인을 띄우지 못하게).
-      // 주고받는 것은 상태 낱말 · 까닭 낱말 · 남은 초뿐이다(열쇠 · 계정 이름 · 로그인 주소 없음).
-      if (p.startsWith('/api/doctor/connect')) {
-        if (req.method === 'GET' && p === '/api/doctor/connect') {
-          if (!sameOrigin(req)) { log(`403 doctor connect status: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
-          return json(res, 200, await doctor.connectStatus());
-        }
-        if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
-        if (!sameOrigin(req) || !pageCall(req)) { log(`403 doctor connect: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { ok: false, why: 'forbidden' }); }
-        if (p === '/api/doctor/connect/cancel') return json(res, 200, await doctor.connectCancel());
-        if (p === '/api/doctor/connect/reopen') return json(res, 200, await doctor.connectReopen());
-        const b = await readBody(req).catch(() => ({}));
-        return json(res, 200, await doctor.connect(String(b?.service || ''), { mode: b?.mode === 'verify' ? 'verify' : 'link', issue: b?.issue === 'key' || b?.issue === 'private' ? b.issue : null }));
-      }
-      // 검진(읽기만 — Doctor 가 검진표를 이 PC 의 기록에 남긴다) · 기록 읽기. 검진은 누를 때만 돈다.
-      if (req.method === 'GET' && p === '/api/doctor/records') return json(res, 200, await doctor.records());
-      if (req.method === 'POST' && p === '/api/doctor/checkup') {
-        if (!sameOrigin(req)) { log(`403 doctor checkup: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
-        return json(res, 200, await doctor.checkup({ fresh: url.searchParams.get('fresh') === '1' }));
-      }
-      if (req.method === 'GET' && p === '/api/doctor') {
-        // 답에 계정 이름이 실린다 — 다른 사이트의 페이지가 부른 것이면 주지 않는다(로그에는 출처만, 이름은 적지 않는다)
-        if (!sameOrigin(req)) { log(`403 doctor status: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
-        return json(res, 200, { ...d, link: await doctor.status({ fresh: url.searchParams.get('fresh') === '1' }) });
-      }
-      if (req.method === 'POST' && p === '/api/doctor/open') {
-        if (!sameOrigin(req)) { log(`403 doctor open: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
-        return json(res, 200, await doctor.open());
-      }
     }
     // ---- 의견 보내기(v2.105): 정보 줄 읽기는 바깥 연결 없음. 보내기는 같은 출처만 + 누를 때만 바깥(IRIS 공용 DB) 연결. ----
     if (req.method === 'GET' && p === '/api/feedback') return json(res, 200, { info: feedbackInfo(updater.installed()), fallback: FEEDBACK_FALLBACK });
@@ -644,20 +617,6 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/update/check') { try { const info = await updater.check(); noteUpdate(() => updateChat.noteChecked(info)); return json(res, 200, info); } catch (e) { noteUpdate(() => updateChat.note('checked', { via: 'screen', ok: false, reason: e.message })); log(`502 update check: ${String(e.message).slice(0, 200)}`); return json(res, 502, { error: e.message }); } }
       if (p === '/api/update/settings') { const b = await readBody(req); return json(res, 200, updater.setEnabled(b.enabled !== false)); }
       if (p === '/api/update/apply') { const r = await updater.apply(); const out = { ...r, info: updater.info() }; noteUpdate(() => updateChat.noteDownload(out)); return json(res, r.ok ? 200 : 400, out); }
-      // 비밀 금고(v2.62): 보관된 복구 문구를 엔진의 화면 창으로만 보여 준다. 문구는 데몬·응답·로그를 거치지 않는다(STA PowerShell 5.1 필요).
-      if (p === '/api/vault/reveal') {
-        if (!sameOrigin(req)) return json(res, 403, { error: 'forbidden origin' });
-        const script = path.join(WS_ROOT, '_agent', 'setup', 'secrets-vault.ps1');
-        if (!fs.existsSync(script)) return json(res, 404, { error: 'secrets-vault.ps1 없음(세팅 전이거나 가이드 v13 이전)' });
-        const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-        const r = await new Promise((resolve) => {
-          const child = spawn(ps, ['-STA', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Action', 'ShowRecovery', '-SoulRoot', WS_ROOT], { env: applyReceiptEnv({ ...process.env }), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
-          let err = ''; child.stderr.on('data', (d) => { err += d.toString('utf8'); if (err.length > 4000) err = err.slice(-2000); });
-          child.on('close', (code) => resolve({ code, err })); child.on('error', (e) => resolve({ code: -1, err: e.message }));
-        });
-        log(`vault reveal exit=${r.code}`);
-        return json(res, r.code === 0 ? 200 : 400, r.code === 0 ? { ok: true } : { error: (r.err.split(/\r?\n/).find((l) => /복구문구|봉투|STA|error/i.test(l)) || r.err.trim().split(/\r?\n/).pop() || `exit ${r.code}`).slice(0, 300) });
-      }
       if (p === '/api/update/apply-now') {
         // 적용은 **화면에서 사용자가 누른 것**만 받는다(2026-11-26 — 대화형 업데이트를 넣으며 조임). 지금까지는 출처 표시가 없는 로컬 호출도 받았다 —
         // 이 창구를 부르는 것은 화면의 확인 카드 하나뿐이고(브라우저는 같은 출처의 POST 에 Origin · Sec-Fetch-Site 를 늘 싣는다), 대화의 에이전트가 주소를 직접 불러 사용자 확인을 건너뛰는 길을 막는다.
@@ -701,6 +660,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/sessions') {
       const body = await readBody(req);
       await agyGateReady(body.agent);
+      await official.sessions.prepare(body.agent || 'claude');
       const rec = sm.create(body);
       recent.touch(rec.cwd);
       log(`create ${rec.id} pid=${rec.pid} ${rec.cmdline} cwd=${rec.cwd}`);
@@ -799,7 +759,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && !action) return json(res, 200, { ...sm.get(id) });
       if (req.method === 'GET' && action === 'transcript') { const tl = pumpTail(sm.get(id)); return json(res, 200, tl ? { items: tl.items, meta: tailMeta(tl) } : { items: [], meta: null, pending: true }); }
       if (req.method === 'GET' && action === 'buffer') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end(sm.buffer(id)); }
-      if (req.method === 'POST' && action === 'send') { const b = await readBody(req); const text = String(b.text || '').trim(); if (!text) return json(res, 400, { error: 'empty' }); sm.send(id, text); hotUntil.set(id, Date.now() + HOT_AFTER_SEND_MS); log(`send ${id} ${text.length}c status=${sm.get(id)?.status}`); return json(res, 200, { ok: true }); }
+      if (req.method === 'POST' && action === 'send') { const b = await readBody(req); const text = String(b.text || '').trim(); if (!text) return json(res, 400, { error: 'empty' }); await official.sessions.send(id, text); hotUntil.set(id, Date.now() + HOT_AFTER_SEND_MS); log(`send ${id} ${text.length}c status=${sm.get(id)?.status}`); return json(res, 200, { ok: true }); }
       if (req.method === 'POST' && action === 'input') { const b = await readBody(req); sm.write(id, String(b.data ?? '')); return json(res, 200, { ok: true }); }
       if (req.method === 'POST' && action === 'resize') { const b = await readBody(req); sm.resize(id, Number(b.cols), Number(b.rows)); return json(res, 200, { ok: true }); }
       if (req.method === 'POST' && action === 'switch') {
@@ -808,6 +768,7 @@ const server = http.createServer(async (req, res) => {
         const toOtherAgent = sm.checkSwitch(id, b.agent);
         const before = sm.get(id); const beforeCmd = before.cmdline;
         await agyGateReady(b.agent || before.agent); // 거절 검사(checkSwitch) 뒤 · 지금 세션을 끄기 전(2026-11-23)
+        await official.sessions.prepare(b.agent || before.agent, toOtherAgent ? null : before, b);
         await sm.releaseDropHold(id); // 끊김 처리가 프로그램을 남긴 채 멈춘 카드만: 남은 프로그램을 확인 · 정리한 뒤에 연다(안 되면 여기서 멈춘다 · 그 밖의 카드는 곧바로 지나간다)
         let rec;
         if (toOtherAgent) {
@@ -826,7 +787,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ...rec });
       }
       // 죽은 카드 그 자리에서 재개(화면 "여기서 재개" 버튼, 2026-09-11 v2.42). 살아 있는 세션이면 400.
-      if (req.method === 'POST' && action === 'resume') { const b = await readBody(req); await sm.releaseDropHold(id); await agyGateReady(sm.get(id)?.agent); const rec = sm.resume(id, { prompt: String(b.text || '') }); log(`resume ${id} pid=${rec.pid} [${rec.cmdline}]`); broadcast({ type: 'sessions', list: publicList() }); return json(res, 200, { ...rec }); }
+      if (req.method === 'POST' && action === 'resume') { const b = await readBody(req); await agyGateReady(sm.get(id)?.agent); await sm.releaseDropHold(id); await official.sessions.prepare(sm.get(id)?.agent, sm.get(id), b); const rec = sm.resume(id, { prompt: String(b.text || '') }); log(`resume ${id} pid=${rec.pid} [${rec.cmdline}]`); broadcast({ type: 'sessions', list: publicList() }); return json(res, 200, { ...rec }); }
       if (req.method === 'POST' && action === 'forget') { sm.forget(id); log(`forget ${id}`); return json(res, 200, { ok: true }); }
       if (req.method === 'DELETE' && !action) { const rec = sm.close(id); log(`close ${id} pid=${rec.pid}`); return json(res, 200, { ok: true }); }
     }
@@ -838,7 +799,10 @@ const server = http.createServer(async (req, res) => {
     }
     log(`404 ${req.method} ${p}${url.search}`);
     json(res, 404, { error: `not found: ${req.method} ${p}` });
-  } catch (e) { log(`400 ${req.method} ${p}: ${e.message}`); json(res, 400, { error: e.message }); }
+  } catch (e) {
+    if(e.code==='GATE_COPY')return json(res,409,{error:e.message,sourceId:e.sourceId,revision:e.revision,confirmCopy:true});
+    if(e.code==='IRIS_GATE')return json(res,409,{error:e.message,gateReason:e.gateReason});
+    log(`400 ${req.method} ${p}: ${e.message}`); json(res, 400, { error: e.message }); }
 });
 
 // ---- websocket ----
@@ -846,7 +810,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 wss.on('connection', (ws) => {
   clients.add(ws); ws.attached = null; ws.attachedSub = null;
   // 적용기가 남긴 결과는 첫 화면에 한 번만 실어 보낸다(v2.58) — 새로고침마다 같은 토스트가 다시 뜨지 않게.
-  send(ws, { type: 'hello', version: VERSION, sessions: publicList(), subs: allSubs(), bg: allBg(), modules: uiModules(), update: updater.info(), updateResult, setup: setupProgress.info(), handoff: handoff.info(), mem: memory.latest(), auth: auth.public(), planner: planner.hello(), agy: agyStatus.brief(), checkin: checkin.brief() }); // checkin = 새 판 · 공지 확인의 요약(알렸는가 · 스위치 · 보내는 PC 인가 · 보일 공지 수 — 설치 번호 없음) · agy(2026-11-27) = 안티그래비티 판정 — 잠겨 있으면 처음부터 state = locked
+  send(ws, { type: 'hello', version: VERSION, sessions: publicList(), subs: allSubs(), bg: allBg(), modules: uiModules(), update: updater.info(), updateResult, setup: setupProgress.info(), handoff: handoff.info(), mem: memory.latest(), planner: planner.hello(), agy: agyStatus.brief(), checkin: checkin.brief() }); // checkin = 새 판 · 공지 확인의 요약(알렸는가 · 스위치 · 보내는 PC 인가 · 보일 공지 수 — 설치 번호 없음) · agy(2026-11-27) = 안티그래비티 판정 — 잠겨 있으면 처음부터 state = locked
   if (updateResult) updateResult = null;
   // 화면 잠금: 잠겨 있으면 주기 방송(1분마다의 { type: 'agy' })이 없으므로 붙자마자 한 번 보낸다 — 화면이 받는 첫 agy 방송부터 state = locked
   if (AGY_LOCKED) send(ws, { type: 'agy', status: agyStatus.brief() });
@@ -855,6 +819,12 @@ wss.on('connection', (ws) => {
     try {
       if (msg.type === 'attach') { ws.attached = msg.id; ws.attachedSub = null; send(ws, { type: 'replay', id: msg.id, data: sm.buffer(msg.id), session: sm.get(msg.id) || null }); const rec = sm.get(msg.id); if (rec) { try { pumpSubs(rec, true); } catch {} send(ws, { type: 'subagents', id: msg.id, list: subsList(msg.id) }); } }
       else if (msg.type === 'detach') { ws.attached = null; ws.attachedSub = null; }
+      else if (msg.type === 'gateVisible') {
+        // 같은 대시보드를 여러 창에서 열어도 첫 창만 조회 시점을 앞당긴다.
+        const opening=msg.visible===true && ![...clients].some(c=>c.gateVisible);
+        ws.gateVisible=msg.visible===true;
+        if(opening)checkUsage(undefined,{opening:true});
+      }
       // 보조 작업 서랍: 이 보조(key)의 기록을 실시간으로 받는다. key 없음 = 서랍 닫음. 첫 응답은 전체 기록(reset).
       else if (msg.type === 'attachSub') {
         ws.attachedSub = msg.key || null; if (!ws.attachedSub) return;
@@ -876,6 +846,7 @@ const SHUTDOWN_SESSIONS_MS = 20_000;
 let shuttingDown = null;
 function shutdown() {
   if (shuttingDown) return shuttingDown;
+  clearInterval(usageTimer);
   log('shutdown: start (all sessions by PID tree)');
   try { broadcast({ type: 'shutdown', phase: 'start' }); } catch {}
   let plannerHidden = null; // 플래너의 숨은 호출을 끝내려 했으면 { pid, gone } — 끝내지 못했으면 보고에 남긴다
@@ -890,7 +861,7 @@ function shutdown() {
     // 플래너의 숨은 호출을 끝내지 못했으면 "다 끝났다"고 하지 않는다 — 남은 것으로 보고에 넣어 창이 그대로 알리게 한다
     if (plannerHidden && !plannerHidden.gone) { report.ok = false; for (const pid of plannerHidden.left || [plannerHidden.pid]) report.survivors.push({ pid, name: '플래너의 숨은 호출', session: '' }); }
     try { agentKick.stop(); } catch {} // 다음 깨우기만 멈춘다 — 이미 깨운 업데이트 도구는 데몬의 대화가 아니므로 끝내지 않는다
-    try { voice.stop(); } catch {} try { sleepWatcher.stop(); } catch {} try { updater.stop(); } catch {} try { checkin.stop(); } catch {} try { memory.stop(); } catch {}
+    try { voice.stop(); } catch {} try { updater.stop(); } catch {} try { checkin.stop(); } catch {} try { memory.stop(); } catch {}
     try { fs.writeFileSync(path.join(STATE, 'shutdown-report.json'), JSON.stringify({ ...report, ...(plannerHidden ? { plannerHidden } : {}), at: new Date().toISOString(), version: VERSION }, null, 2), 'utf8'); } catch {}
     if (plannerHidden && !plannerHidden.gone) log(`shutdown: planner hidden call still alive pid=${plannerHidden.pid}`);
     try { fs.unlinkSync(PID_FILE); } catch {}
@@ -901,15 +872,23 @@ function shutdown() {
   return shuttingDown;
 }
 server.on('error', (e) => { if (e.code === 'EADDRINUSE') { console.error(`[iris-face] port ${PORT} in use — daemon already running`); process.exit(2); } console.error(e); process.exit(1); });
-server.listen(PORT, '127.0.0.1', () => { fs.writeFileSync(PID_FILE, String(process.pid), 'utf8'); log(`daemon start v${VERSION} pid=${process.pid} sessions=${sm.list().length}`); console.log(`[iris-face] daemon v${VERSION} http://127.0.0.1:${PORT}/ pid=${process.pid}`); log(`features: dashboard=${DASH_AVAILABLE ? dashBase : 'off'} python=${voice.py || 'off'}`); log(`antigravity: ${AGY_LOCKED ? 'locked (coming soon — no agy, no gate query, no timers)' : `open (${agyLock.lockInfo().source})`}`); voice.sweep();
+server.listen(PORT, '127.0.0.1', () => { fs.writeFileSync(PID_FILE, String(process.pid), 'utf8'); log(`daemon start v${VERSION} pid=${process.pid} sessions=${sm.list().length}`); console.log(`[iris-face] daemon v${VERSION} http://127.0.0.1:${PORT}/ pid=${process.pid}`); log(`features: python=${voice.py || 'off'}`); log(`antigravity: ${AGY_LOCKED ? 'locked (coming soon — no agy, no gate query, no timers)' : `open (${agyLock.lockInfo().source})`}`); voice.sweep();
   // 메모리 계기판(v2.78): 포트를 잡은 뒤에만 측정기(typeperf)를 띄운다 — 두 번째 실행이 포트 충돌로 끝날 때 고아 측정기를 남기지 않게.
-  try { auth.start(); log(`auth: ${auth.available ? 'on' : 'off (tool not installed)'}`); } catch (e) { log(`auth init error: ${e?.message || e}`); }
   try { memory.start(); log(`memory: commit=${memory.features().commit} sweep=${memory.features().sweep ? 'on' : 'off'}`); } catch (e) { log(`memory init error: ${e?.message || e}`); }
   try { mods.scan(); mods.startAll(); log(`modules: ${mods.list().length} in ${MODULES_DIR}`); } catch (e) { log(`modules error: ${e?.message || e}`); }
   // 데몬과 함께 죽은 세션 자동 재개(v2.42): 살아 있던 카드를 같은 자리에서 --resume. 사용자가 닫은 세션은 기록에 없으므로 되살아나지 않는다.
-  // 화면 잠금(2026-11-27): 잠긴 안티그래비티 카드는 처음부터 뺀다(sessions.mjs resumeLost 가 잠긴 에이전트의 카드를 거른다 — 재개 시도 · 실패 기록 · 중계기 기다림 없음).
+  // 화면 잠금(2026-11-27): 잠긴 안티그래비티 카드는 처음부터 뺀다(sessions.mjs resumeLost 가 잠긴 에이전트의 카드를 거른다 — 재개 시도 · 실패 기록 · 로그인 확인 없음).
   //   카드와 기록은 지우지 않는다 — 열린 뒤 「여기서 재개」로 잇는다.
-  try { const ar = autoResumeState(settings.get()); const agyKept = AGY_LOCKED ? sm.lost().filter((r) => r.agent === 'antigravity').map((r) => r.id) : []; if (agyKept.length) log(`auto-resume: antigravity locked — ${agyKept.length} card(s) kept as they are, not resumed (${agyKept.join(', ')})`); const waitGate = ar.enabled && agyConnection === 'gate' && sm.lost().some((r) => r.agent === 'antigravity') && !AGY_LOCKED; const ids = waitGate ? sm.resumeLost({ enabled: ar.enabled, filter: (r) => r.agent !== 'antigravity' }) : sm.resumeLost({ enabled: ar.enabled }); if (waitGate) { const agyLost = () => sm.resumeLost({ enabled: ar.enabled, filter: (r) => r.agent === 'antigravity' }); agyGateFirst.then(agyLost, agyLost); ids.push(...sm.lost().filter((r) => r.agent === 'antigravity').map((r) => r.id)); } if (!ar.enabled) log(`auto-resume: off (${ar.source}), ${sm.lost().length} lost session(s) left for manual resume`); else if (ids.length) log(`auto-resume: ${ids.length} lost session(s) → ${ids.join(', ')}`); } catch (e) { log(`auto-resume error: ${e?.message || e}`); } try { Promise.resolve(voice.preload()).catch((e) => log(`voice: preload skipped ${e.message}`)); } catch (e) { log(`voice: preload skipped ${e.message}`); }
+  const startResume=()=>{
+  try { const ar = autoResumeState(settings.get()); const agyKept = AGY_LOCKED ? sm.lost().filter((r) => r.agent === 'antigravity').map((r) => r.id) : []; if (agyKept.length) log(`auto-resume: antigravity locked — ${agyKept.length} card(s) kept as they are, not resumed (${agyKept.join(', ')})`); const ids = sm.resumeLost({ enabled: ar.enabled }); if (!ar.enabled) log(`auto-resume: off (${ar.source}), ${sm.lost().length} lost session(s) left for manual resume`); else if (ids.length) log(`auto-resume: ${ids.length} lost session(s) → ${ids.join(', ')}`); } catch (e) { log(`auto-resume error: ${e?.message || e}`); } try { Promise.resolve(voice.preload()).catch((e) => log(`voice: preload skipped ${e.message}`)); } catch (e) { log(`voice: preload skipped ${e.message}`); }
+  };
+  official.gate.refresh().then(()=>{
+    startResume();
+    checkUsage();
+  },()=>log('gate: 공식 로그인 확인 전에는 대화를 재개하지 않습니다.'));
+  // 계정별 간격과 중복 확인은 Gate가 관리한다. 확인이 느려도 시작과 대화 재개는 기다리지 않는다.
+  usageTimer=setInterval(()=>{if(clients.size)checkUsage();},2_000);
+  usageTimer.unref();
   // 업데이트(v2.58): 적용기가 남긴 결과를 한 번 집어 두고(화면 토스트), 다 쓴 내려받기 폴더를 치운 뒤 하루 1회 확인을 건다.
   try { updateResult = updater.consumeResult(); if (updateResult) noteUpdate(() => updateChat.noteResult(updateResult, updater.installed())); updater.sweep(); const on = updater.start(); log(`update: mode=${updater.mode} daily=${on && updater.enabled ? 'on' : 'off'}`); } catch (e) { log(`update init error: ${e?.message || e}`); }
   // 하루 한 번 새 판 · 공지 확인: 포트를 잡은 뒤에만 건다(5분 뒤 한 번 + 24시간마다, 타이머는 unref). 로그에는 보내는지와 까닭만 — 설치 번호 없음.

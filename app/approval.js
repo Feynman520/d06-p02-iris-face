@@ -27,30 +27,33 @@ window.Approval = (() => {
   let lockTimer = null;
 
   const el = () => $('#approval');
-  const hot = (o) => o.hotkey ? o.hotkey.replace(/^esc$/i, 'Esc').replace(/^enter$/i, 'Enter') : (o.selected ? 'Enter' : '↓ Enter');
+  const hot = (o) => o.hotkey ? o.hotkey.replace(/^esc$/i, 'Esc').replace(/^enter$/i, 'Enter') : (o.selected ? 'Enter' : (o.key.includes('\x1b[A') ? '↑ Enter' : '↓ Enter'));
   const isNo = (label) => /^(no|cancel|취소|아니|exit|quit)/i.test(label);
   const isFree = (label) => /^(type something|chat about this)/i.test(label);
 
   function render(s) {
     const box = el(); if (!box) return;
-    const p = s && s.status === 'attention' && s.prompt;
-    if (!p) { box.hidden = true; shown = null; unlock(); return; }
-    const same = shown && shown.id === s.id && JSON.stringify(shown.prompt) === JSON.stringify(p);
-    if (same) { box.hidden = false; return; }
-    const draft = box.querySelector('.ap-free input')?.value || '';
-    shown = { id: s.id, prompt: p }; unlock();
+    const original = s && s.status === 'attention' && s.prompt;
+    if (!original) { box.hidden = true; shown = null; unlock(); return; }
+    const signature = JSON.stringify(original);
+    if (shown?.id === s.id && shown.signature === signature) { box.hidden = false; return; }
+    const p = window.ApprovalKorean?.(original) || original;
+    const draft = shown?.id === s.id && shown.prompt.kind === 'raw' && p.kind === 'raw' ? box.querySelector('.ap-free input')?.value || '' : '';
+    shown = { id: s.id, prompt: p, signature }; unlock();
     const k = KIND[p.dialog] || KIND.generic;
     const raw = p.kind === 'raw';
     const title = raw ? '터미널이 입력을 기다립니다' : (p.title || p.question || k.name);
     const noHot = !raw && !p.options.some(o => o.hotkey);
-    const hint = raw ? '형식을 알아보지 못해 원문을 보여 줍니다. 키를 보내거나 아래에 글을 적어 보내세요.' : (p.multi ? '숫자 = 켜고 끄기 · 다 골랐으면 「선택 완료」' : (noHot ? '↑↓ 로 고르고 Enter = 확정 · Esc = 취소' : '숫자·y·n 키로도 고를 수 있습니다 · Esc = 취소'));
+    const hint = raw ? '아래에서 답을 입력하거나 터미널 원문을 확인하세요.' : p.multi ? '여러 항목을 고른 뒤 선택 완료를 누르세요.' :
+      noHot ? '방향키로 고르고 Enter로 확정할 수 있습니다.' : '단추를 누르거나 표시된 키로 선택하세요.';
     const tabs = p.tabs ? `<div class="ap-tabs">${p.tabs.map(t => `<span class="ap-tab${t.done ? ' done' : ''}">${t.done ? '☒' : '☐'} ${esc(t.label)}</span>`).join('')}</div>` : '';
     const body = p.body ? `<pre class="ap-body${p.dialog === 'permission' ? ' cmd' : ''}">${esc(p.body)}</pre>` : '';
     const question = raw ? `<pre class="ap-q">${esc(p.question)}</pre>` : (p.question && p.question !== title ? `<div class="ap-question">${esc(p.question)}</div>` : '');
     // 키는 HTML 속성에 넣지 않는다 — 속성 안의 CR(Enter 키)을 브라우저가 LF로 바꿔 "선택지에 없는 키"가 되어 전송이 막혔다(v2.43 버그, 2026-09-13 실측).
     // 버튼은 번호(data-i / data-a)만 갖고, 누를 때 shown.prompt 에서 키를 찾는다.
     const optRows = p.options.map((o, i) => {
-      const cls = ['ap-opt', o.selected ? 'sel' : '', o.checked === true ? 'on' : '', isNo(o.label) ? 'no' : '', isFree(o.label) ? 'free' : ''].filter(Boolean).join(' ');
+      const src = original.options[i];
+      const cls = ['ap-opt', o.selected ? 'sel' : '', o.checked === true ? 'on' : '', isNo(src.label) ? 'no' : '', isFree(src.label) ? 'free' : ''].filter(Boolean).join(' ');
       const box_ = o.checked === null ? '' : `<span class="ap-check">${o.checked ? '✔' : ''}</span>`;
       return `<button class="${cls}" type="button" data-i="${i}"><kbd>${esc(hot(o))}</kbd>${box_}<span class="ap-label">${esc(o.label)}${o.desc ? `<small>${esc(o.desc)}</small>` : ''}</span></button>`;
     }).join('');
@@ -64,10 +67,15 @@ window.Approval = (() => {
       ${actions || free ? `<div class="ap-actions">${actions}${free}</div>` : ''}`;
     box.dataset.dialog = p.dialog || 'generic';
     box.querySelector('.ap-term').onclick = () => opts.onTerm();
-    for (const b of box.querySelectorAll('.ap-opt')) b.onclick = () => choose(p.options[Number(b.dataset.i)]?.key);
-    for (const b of box.querySelectorAll('.ap-act[data-a]')) b.onclick = () => choose((p.actions || [])[Number(b.dataset.a)]?.key);
+    for (const b of box.querySelectorAll('.ap-opt')) b.onclick = () => shown?.prompt === p && choose(p.options[Number(b.dataset.i)]?.key);
+    for (const b of box.querySelectorAll('.ap-act[data-a]')) b.onclick = () => shown?.prompt === p && choose((p.actions || [])[Number(b.dataset.a)]?.key);
     const form = box.querySelector('.ap-free');
-    if (form) form.onsubmit = (e) => { e.preventDefault(); const inp = form.querySelector('input'); const t = inp.value; if (!t.trim()) return; inp.value = ''; choose(t + '\r', { any: true }); };
+    if (form) form.onsubmit = (e) => {
+      e.preventDefault();
+      if (shown?.prompt !== p || box.classList.contains('sending')) return;
+      const inp = form.querySelector('input');
+      if (inp.value.trim() && choose(inp.value + '\r', { any: true })) inp.value = '';
+    };
     box.hidden = false;
     const b = box.querySelector('.ap-body'); if (b) b.scrollTop = 0;
     const q = box.querySelector('.ap-q'); if (q) q.scrollTop = q.scrollHeight;
@@ -75,7 +83,8 @@ window.Approval = (() => {
 
   /** 키를 그 세션의 터미널에 보낸다. any=true 면 선택지에 없는 키(자유 입력·화살표)도 허용. */
   function choose(key, { any = false } = {}) {
-    if (!shown || !key) return false;
+    if (!shown || !key || opts.current() !== shown.id) return false;
+    if (key === '\x1b' && shown.prompt.cancelKey) key = shown.prompt.cancelKey;
     const box = el(); if (!box || box.classList.contains('sending')) return true; // 이미 보냄 — 방송이 올 때까지 잠금
     const id = shown.id;
     const known = key === '\x1b' || shown.prompt.options.some(o => o.key === key) || (shown.prompt.actions || []).some(a => a.key === key);
@@ -96,15 +105,16 @@ window.Approval = (() => {
   const isOpen = () => !!shown && !!el() && !el().hidden;
   /** 문서 keydown 에서 부른다. 카드가 떠 있고 입력창이 비어 있을 때: 숫자·y·n·a = 그 선택지, ↑/↓ = 커서 이동, Enter = 표시된 선택 확정. 처리했으면 true. */
   function handleKey(e) {
-    if (!isOpen() || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
-    if (e.target && e.target.closest && e.target.closest('.ap-free')) return false; // 자유 입력칸에 치는 글은 그대로
+    if (!isOpen() || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.keyCode === 229) return false;
+    if (e.target?.closest?.('.ap-free') || (e.key === 'Enter' && e.target?.closest?.('button'))) return false;
     const ta = $('#composer-text'); if (ta && ta.value.trim()) return false;
+    if (e.target !== ta && (e.target?.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName))) return false;
     const k = String(e.key || '');
     const p = shown.prompt;
-    if (k === 'ArrowUp' || k === 'ArrowDown') { if (p.kind === 'raw') return false; e.preventDefault(); choose(k === 'ArrowUp' ? '\x1b[A' : '\x1b[B', { any: true }); return true; }
+    if (k === 'ArrowUp' || k === 'ArrowDown') { if (p.kind !== 'choice' || p.cancelKey) return false; e.preventDefault(); choose(k === 'ArrowUp' ? '\x1b[A' : '\x1b[B', { any: true }); return true; }
     if (k === 'Enter') { const sel = p.options.find(o => o.selected); if (!sel) return false; e.preventDefault(); choose(sel.hotkey ? sel.key : '\r', { any: true }); return true; }
     const low = k.toLowerCase();
-    if (!/^[1-9yna]$/.test(low)) return false;
+    if (!/^[1-9ynasq]$/.test(low)) return false;
     const o = p.options.find(x => x.hotkey === low) || (p.actions || []).find(x => x.hotkey === low);
     if (!o) return false;
     e.preventDefault(); choose(o.key); return true;

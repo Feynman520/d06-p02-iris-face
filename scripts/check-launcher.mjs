@@ -10,7 +10,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dashDir } from '../daemon/paths.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0, fail = 0;
@@ -28,17 +27,8 @@ ok(/launch\.log/.test(launch), 'launch.mjs writes state/launch.log');
 ok(/--console/.test(launch) && /function msgbox/.test(launch) && /function fatal/.test(launch), 'launch.mjs has --console flag, msgbox and fatal');
 ok(!/console\.(log|error)\(`\[iris-face\] daemon/.test(launch), 'launch.mjs daemon messages go through say() (not bare console)');
 
-// ② ensure-proxy.mjs (선택 기능 — 없으면 건너뜀)
-const dash = dashDir();
-const ensure = dash ? path.join(dash, 'ensure-proxy.mjs') : null;
-if (ensure && fs.existsSync(ensure)) {
-  const src = fs.readFileSync(ensure, 'utf8');
-  ok(/child\.on\('exit'/.test(src), "ensure-proxy.mjs waits for 'exit'");
-  ok(!/child\.on\('close'/.test(src), "ensure-proxy.mjs does not wait for 'close' (inherited pipe hang)");
-  ok(!/stdio:\s*\[\s*'ignore',\s*'pipe'/.test(src), 'ensure-proxy.mjs does not read the manage script through pipes');
-} else {
-  console.log('SKIP ensure-proxy.mjs not found (TeamClaude optional)');
-}
+// 시작 메뉴에서도 옛 프로그램을 실행하지 않는다.
+ok(!/ensure-proxy|ensure-dash|teamclaude|dashDir/i.test(launch), '실행기는 공식 프로그램만 준비한다');
 
 // ③ 동작: 가짜 node 로 vbs 실행
 if (process.platform === 'win32') {

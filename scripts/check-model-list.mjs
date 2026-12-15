@@ -182,6 +182,42 @@ if (fromInit) {
   A.setModelRefresher(null);
 }
 
+// 실행 파일의 버전과 수정 시각은 그대로이고 Gate에서 선택한 계정만 바뀐다.
+if (fromInit) {
+  const dir = path.join(tmp,'by-account');
+  fs.mkdirSync(dir);
+  const cli = path.join(dir,'example.exe'), list = path.join(dir,'models_cache.json');
+  fs.writeFileSync(cli,'test');
+  const writeList = slug => {
+    fs.writeFileSync(list,JSON.stringify({models:[{slug,visibility:'list'}]}));
+    fs.utimesSync(list,1000000,1000000);
+  };
+  const agents = () => ({claude:{models:[],default:{model:'opus'}},codex:{models:[],default:{model:''}}});
+  let calls = 0;
+  const setup = () => new M.ModelCatalog({ AGENTS:agents(), codexHome:dir, cacheFile:path.join(dir,'models.json'),
+    resolve:()=>cli, ask:()=>{ calls++; return fromInit([TODAY[calls===1?1:3]]); }, scan:()=>null, askCodex:()=>null });
+  const chosen = selected => ({claude:{state:'ok',selected},codex:{state:'ok',selected}});
+  const cat = setup();
+  if (typeof cat.syncAccounts === 'function') {
+    writeList('gpt-first');
+    cat.syncAccounts(chosen('a'));
+    cat.syncAccounts(chosen('a'));
+    ok(calls===1 && cat.AGENTS.codex.models[0]?.id==='gpt-first','4 계정이 같을 때 목록 확인을 반복하지 않는다');
+    cat.syncAccounts({claude:{state:'mismatch',selected:'b'},codex:{state:'pending',selected:'b'}});
+    ok(calls===1,'4 확인되지 않은 계정의 모델을 조회하지 않는다');
+    writeList('gpt-other');
+    cat.syncAccounts(chosen('b'));
+    ok(calls===2 && cat.AGENTS.claude.models[0]?.actual===TODAY[3].resolvedModel,'4 다른 계정에서 이전 클로드 모델 목록을 사용하지 않는다');
+    ok(cat.AGENTS.codex.models[0]?.id==='gpt-other','4 같은 시각과 크기여도 다른 계정이 저장한 코덱스 목록을 읽는다');
+    setup().syncAccounts(chosen('b'));
+    ok(calls===2,'4 같은 계정의 클로드 목록만 다시 시작할 때 사용할 수 있다');
+    setup().syncAccounts(chosen('c'));
+    ok(calls===3,'4 다른 계정에서 다시 시작하면 클로드 목록을 재확인한다');
+    setup().syncAccounts({claude:{state:'pending'},codex:{state:'ok',selected:'d'}});
+    ok(calls===3,'4 코덱스만 계정을 바꿀 때 로그인 중인 클로드를 호출하지 않는다');
+  } else ok(false,'4 공식 계정을 바꿀 때 모델 목록도 다시 확인해야 한다');
+}
+
 // ───────── 5. 이 PC 의 실제 CLI 와 견주기(새 CLI 판을 넣을 때의 대조 시험) ─────────
 if (process.env.IRIS_VERIFY_NO_CLI === '1') console.log('SKIP 5절 이 PC 실제 CLI(IRIS_VERIFY_NO_CLI=1)');
 else {
@@ -212,7 +248,7 @@ else {
     cat.refresh({ force: true });
     ok(AG.codex.models.map((m) => m.label).join() === want.join() && AG.codex.default.model === want[0] && noTag(AG.codex.models), `5-2 🔴 이 PC 코덱스(목록을 받은 판 ${liveCache.clientVersion || '모름'}): 창의 목록 = 코덱스가 내놓은 모델 전부 · 같은 순서 · 같은 이름 (${want.length}개: ${want.join(', ')})`);
   }
-  console.log('SKIP 5-3 안티그래비티 실제 대조 — agy 는 중계기 없이 띄우지 않는다(가짜 답 시험 = verify:antigravity · verify:agy-gate)');
+  console.log('SKIP 5-3 이 검사에서는 안티그래비티를 실행하지 않습니다. 계정별 모델과 사용량은 verify:antigravity에서, 잠금은 verify:agy-lock에서 시험합니다.');
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

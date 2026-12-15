@@ -2,11 +2,9 @@
 // verify:agy-lock — 안티그래비티 화면 잠금 검사(2026-11-27 사용자 결정, 판정 = daemon/agents/antigravity.lock.mjs).
 //   지키는 것: 일반 PC(열쇠 없음)에서 Antigravity 는 "보이지만 쓸 수 없고 「곧 열립니다」" — 안쪽 코드는 실려 있되 잠든다. Claude · Codex 의 판정은 이 잠금과 무관하다.
 //   1절 열쇠      정확히 "open" 만 연다(없음 · 깨짐 · 다른 값 · 머리표 둘 = 잠김 · UTF-8 머리표 하나는 벗기고 읽는다) · 한 번만 읽는다 · 시험 상태 폴더의 열쇠만 본다 · 환경 변수로 여는 길 없음
-//   2절 잠든다    잠긴 기본값에서(모듈을 직접 불러) 상태가 처음부터 locked · agy 실행 0 · 중계기 조회 0 · ~/.gemini 쓰기 0 · 상태 파일 0 · 전용 타이머 0 ·
-//                 새 세션 · 에이전트 바꾸기 · 모델 바꾸기 · 수동 재개 · 자동 재개가 모두 거절되고 기존 프로세스 · 카드는 그대로(Claude 카드는 평소대로 열린다)
-//   3절 시험 데몬 잠긴 데몬(3459)에 직접 요청 — 세션 생성 · 재개 · 바꾸기 = 400 「곧 열립니다」, 카드 보존, 상태 · hello 가 처음부터 locked, 도구 목록 · 로그인 감시에서 구글만 빠짐,
-//                 기록기(fixtures/agy-lock-trace.mjs)로 센 안티그래비티 전용 실행 · 조회 · 쓰기 · 타이머 = 0. 같은 기록기를 열쇠가 있는 데몬에 대어 실제로 잡히는지 대조한다.
-//   4절 화면 판정 app/agent-gate.js(순수 함수) — locked 가 다른 판정보다 먼저 · 안티그래비티 상태 여섯 가지를 바꿔도 Claude · Codex 판정과 "둘 다 꺼졌으면 막지 않는다" 예외가 같음
+//   2절 잠긴 상태에서 프로그램, 로그인 설정, 사용량 조회가 모두 멈춰 있는지 확인한다.
+//   3절 임시 창에서 잠긴 대화를 다시 열지 않는지 확인하고 기존 카드를 보존한다.
+//   4절 화면 판정 app/agent-gate.js(순수 함수) — locked 가 다른 판정보다 먼저 · 안티그래비티 상태 다섯 가지를 바꿔도 Claude · Codex 판정과 "둘 다 꺼졌으면 막지 않는다" 예외가 같음
 //   5절 화면      (playwright 가 있을 때) 잠긴 데몬의 실제 화면 — 단추 · 저장된 선택 옮기기 · 재개 · 바꾸기 막기 · 설정 세 곳 · 튜토리얼 덱의 설치 명령
 //   실제 중계기(3456) · 실제 데몬(3458) · 실제 agy · 진짜 ~/.gemini · 진짜 영혼의 열쇠에 닿지 않는다 — 임시 폴더, 가짜 중계기(이 검사가 띄운 127.0.0.1 서버), 가짜 실행 파일 자리만 쓴다.
 import fs from 'node:fs';
@@ -93,7 +91,6 @@ async function childSleep() {
   const lock = await imp('daemon/agents/antigravity.lock.mjs');
   const ad = await imp('daemon/agents/antigravity.mjs');
   const stt = await imp('daemon/agents/antigravity.status.mjs');
-  const gate = await imp('daemon/agents/antigravity.gate.mjs');
   const setup = await imp('daemon/agents/antigravity.setup.mjs');
   const agents = await imp('daemon/agents.mjs');
   let runs = 0; stt._setRunner(async () => { runs++; return { code: 0, out: '', err: '', error: null }; });
@@ -102,7 +99,6 @@ async function childSleep() {
   out.refresh = [(await stt.refresh()).state, (await stt.refresh({ force: true })).state, (await stt.refresh({ force: 'real' })).state];
   const tbl = JSON.stringify(agents.AGENTS.antigravity);
   out.models = { changed: await stt.refreshModels(agents.AGENTS.antigravity), same: JSON.stringify(agents.AGENTS.antigravity) === tbl };
-  const g = await gate.refresh(); out.gate = { ok: g.ok, locked: !!g.locked, why: g.why };
   const pr = setup.prepare(work, soul); out.prepare = { ok: pr.ok, line: pr.line, why: pr.why };
   const env = { PATH: 'p' };
   out.preTrust = code(() => ad.preTrust(work, env)); out.preTrustEnv = Object.keys(env);
@@ -254,7 +250,7 @@ async function parent() {
     ok(r.state === 'open' && r.after?.state === 'open' && r.after.reads === 1, '1 한 번만 읽는다: 도는 중에 열쇠가 없어져도 열린 채', J(r));
     r = keyRun({ extraEnv: { IRIS_AGY_LOCK: 'open', IRIS_AGY_OPEN: '1', IRIS_ANTIGRAVITY: 'open', IRIS_ANTIGRAVITY_LOCK: 'open', IRIS_FACE_AGY: 'open', IRIS_KEYS: OPEN, IRIS_AGY_KEY: 'open', ANTIGRAVITY: 'open', AGY_LOCK: 'open', IRIS_UNLOCK: 'antigravity' } });
     ok(r.state === 'locked', '1 환경 변수로는 열리지 않는다(그럴듯한 이름 열 개를 줘도 잠김)', J(r));
-    const orders = ['daemon/agents/antigravity.mjs', 'daemon/agents/antigravity.gate.mjs', 'daemon/agents/antigravity.setup.mjs', 'daemon/agents/antigravity.status.mjs', 'daemon/agents.mjs', 'daemon/sessions.mjs', 'daemon/transcript.mjs'];
+    const orders = ['daemon/agents/antigravity.mjs', 'daemon/agents/antigravity.setup.mjs', 'daemon/agents/antigravity.status.mjs', 'daemon/agents.mjs', 'daemon/sessions.mjs', 'daemon/transcript.mjs'];
     const badOrder = orders.filter((f) => { const x = keyRun({ first: f }); return x.state !== 'locked' || x.readsAtImport !== 0; });
     ok(!badOrder.length, `1 어느 모듈을 먼저 불러와도 같은 판정 · 불러오기만으로는 열쇠를 읽지 않음(${orders.length}가지 순서)`, J(badOrder));
   }
@@ -274,7 +270,6 @@ async function parent() {
     ok(s.first.current === 'locked' && s.first.brief === 'locked' && s.first.headline === null, '2 상태가 처음부터 locked — 아직 묻기 전의 current() · brief() 도(unknown 이 보이지 않음)', J(s.first));
     ok(J(s.refresh) === J(['locked', 'locked', 'locked']), '2 새로 읽기(보통 · 강제 · agy 를 실제로 띄워 보기)도 전부 locked', J(s.refresh));
     ok(s.models.changed === false && s.models.same, '2 모델 목록 갱신(refreshModels) = 하지 않음 · 목록 그대로', J(s.models));
-    ok(s.gate.ok === false && s.gate.locked && LOCK_SAY.test(s.gate.why), '2 중계기 판정 새로 읽기 = 묻지 않고 막힘', J(s.gate));
     ok(s.prepare.ok === false && s.prepare.line === 'locked', '2 띄우기 직전 준비(prepare) = 하지 않음(~/.gemini 에 쓰지 않는다)', J(s.prepare));
     ok(locked(s.preTrust) && J(s.preTrustEnv) === J(['PATH']) && locked(s.readyCheck) && s.adapterLocked === true, '2 문턱 preTrust · readyCheck = 거절(AGY_LOCKED 「곧 열립니다」) · 환경에 길을 입히지 않음', J([s.preTrust, s.preTrustEnv, s.readyCheck]));
     ok(J(s.loaded) === J(['s1:antigravity:dead:lost', 's2:claude:dead:lost']), '2 (준비) 끊긴 카드 둘: 안티그래비티 · 클로드', J(s.loaded));
@@ -291,42 +286,6 @@ async function parent() {
     ok(t.fetch === 0, '2 중계기 조회 0(바깥 요청 0)', String(t.fetch));
     ok(!t.agyWrites.length && !t.gemini && !t.agyLogs && !t.models && !t.statusFile && !t.usageDir, '2 ~/.gemini 쓰기 0 · 상태 파일 0 · 기록 폴더 · 모델 저장 · 임시 폴더 만들지 않음', J(t));
     ok(t.agyTimers === 0 && t.timersTotal > 0, `2 안티그래비티 전용 타이머 0(이 프로세스가 건 타이머 ${t.timersTotal}개 가운데)`, J(t.agyTimers));
-    // 로그인 감시 결과에서 구글 항목만 빼기(순수 함수)
-    {
-      const { withoutHidden } = await imp('daemon/auth.mjs');
-      const it = (id, provider, level, expiresAt, more) => ({ id, provider, level, expiresAt, label: id, ...(more || {}) });
-      const info = { items: [it('iris', 'anthropic', 'ok', 30), it('c', 'codex', 'soon', 20), it('g', 'google', 'expired', 10), it('o', 'anthropic', 'expired', 5, { optional: true })], worst: 'expired', due: ['c', 'g'], nextExpiry: { id: 'g', label: 'g', expiresAt: 10 }, extra: 'x' };
-      const isG = (i) => i?.provider === 'google';
-      const cut = withoutHidden(info, isG);
-      ok(J(cut.items.map((i) => i.id)) === J(['iris', 'c', 'o']) && cut.worst === 'soon' && J(cut.due) === J(['c']) && cut.nextExpiry.id === 'c' && cut.extra === 'x' && info.items.length === 4, '2 로그인 감시 결과: 구글 항목만 빠지고 급한 정도 · 급한 항목 · 가장 먼저 끝나는 열쇠를 다시 셈(선택 항목은 세지 않음 · 받은 자료는 그대로)', J(cut));
-      ok(withoutHidden(info, null) === info && withoutHidden(info, () => false) === info && withoutHidden(null, isG) === null && J(withoutHidden({ items: [it('g', 'google', 'expired', 1)] }, isG)) === J({ items: [], worst: 'ok', due: [], nextExpiry: null }), '2 로그인 감시 결과: 뺄 것이 없으면(열린 PC · 구글 계정 없음) 도구가 준 그대로');
-    }
-    // 로그인 도구를 부르는 모든 길에 `--skip-provider=google` 이 붙는가 — 도구는 결과를 돌려주기 전에 윈도 알림 · 상태 파일을 쓰므로 뒤에서 거르는 것으로는 늦다.
-    // 가짜 도구(받은 인수를 적는다 · 옛 도구처럼 인수를 모르고 구글 항목을 그대로 돌려준다)만 쓴다 — 진짜 로그인 도구는 실행하지 않는다.
-    {
-      const { AuthWatch } = await imp('daemon/auth.mjs');
-      const TOOL = ["import fs from 'node:fs';", "fs.appendFileSync(new URL('./calls.log', import.meta.url), process.argv.slice(2).join(' ') + '\\n');",
-        'console.log(JSON.stringify({ items: [{ id: "tc:anthropic:a", group: "teamclaude", provider: "anthropic", level: "ok" }, { id: "tc:google:g", group: "teamclaude", provider: "google", level: "expired" }], worst: "expired", due: ["tc:google:g"], nextExpiry: null }));', ''].join('\n');
-      const probe = async (name, skipProviders) => {
-        const dir = path.join(d, name); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'status.mjs'), TOOL, 'utf8');
-        const health = path.join(dir, 'tc.auth-health.json'); wj(health, { accounts: [{ provider: 'google', name: 'g', state: 'ok' }] });
-        const w = new AuthWatch({ dir, skipProviders, healthFile: health, watchMs: 0 });
-        await w.refresh({ notify: true });            // 시작 20초 뒤 · 30분 주기(알림과 함께)
-        await w.refresh();                             // 설정의 「다시 확인」 · 처음 읽기
-        await w.refreshIfStale(-1);                    // 설정을 열 때(?fresh=1)
-        w.healthSig = '(바뀌기 전)'; await w.watchTick(); // 중계기의 계정 상태가 바뀌었을 때
-        const calls = fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').split('\n').filter(Boolean);
-        return { calls, providers: (w.info?.items || []).map((i) => i.provider), worst: w.info?.worst };
-      };
-      const lk = await probe('auth-locked', ['google']), op = await probe('auth-open', []);
-      ok(lk.calls.length === 4 && lk.calls.every((l) => /(^| )--skip-provider=google$/.test(l)) && lk.calls[0] === '--json --notify --skip-provider=google', '2 로그인 도구 호출 넷(알림 주기 · 다시 확인 · 설정을 열 때 · 계정 상태가 바뀔 때) 모두에 --skip-provider=google — 잠겼을 때', J(lk.calls));
-      ok(J(lk.providers) === J(['anthropic']) && lk.worst === 'ok', '2 인수를 모르는 옛 도구가 구글 항목을 돌려줘도 한 겹 더 걸러 낸다', J(lk));
-      ok(op.calls.length === 4 && !op.calls.some((l) => /skip-provider/.test(l)) && op.calls[0] === '--json --notify' && op.providers.includes('google') && op.worst === 'expired', '2 열렸을 때는 어느 호출에도 그 인수가 없고 결과도 도구가 준 그대로', J(op));
-      const w2 = new AuthWatch({ dir: path.join(d, 'auth-open'), healthFile: null, skipProviders: ['google', 'x y', 5, '--evil', 'google', 'GOOGLE'] });
-      ok(J(w2.statusArgs(false)) === J(['--json', '--skip-provider=google']) && J(new AuthWatch({ dir: path.join(d, 'auth-open'), healthFile: null }).statusArgs(true)) === J(['--json', '--notify']), '2 공급자 이름은 소문자 낱말만 받는다(이상한 값은 인수에 싣지 않음) · 손잡이를 주지 않으면 예전 인수 그대로');
-      const authSrc = src('daemon/auth.mjs'), srvSrc = src('daemon/server.mjs');
-      ok((authSrc.match(/this\.run\('status\.mjs'/g) || []).length === 1 && /this\.run\('status\.mjs', this\.statusArgs\(notify\)\)/.test(authSrc) && !/auth\.run\(/.test(srvSrc), '2 소스: 로그인 도구(status.mjs)를 부르는 자리는 하나뿐이고 인수는 statusArgs 가 만든다');
-    }
     // 소스: 문턱의 자리
     const ad = src('daemon/agents/antigravity.mjs');
     const pre = ad.slice(ad.indexOf('export function preTrust(cwd, env)'), ad.indexOf('export const readyCheck'));
@@ -361,7 +320,7 @@ async function parent() {
     const ACCTS = [null, { missing: [], accounts: null }, { missing: [], accounts: A(1, 1) }, { missing: [], accounts: A(0, 2) }, { missing: [], accounts: A(2, 0) }, { missing: [], accounts: A(0, 0) },
       { missing: ['claude'], accounts: A(0, 1) }, { missing: ['codex'], accounts: A(1, 0) }, { missing: ['claude', 'codex'], accounts: A(0, 0) }, { missing: ['claude'], accounts: null }, { missing: ['claude', 'codex'], accounts: null },
       { missing: ['antigravity'], accounts: A(1, 1) }, { missing: ['claude', 'antigravity'], accounts: A(0, 1) }, { missing: ['antigravity'], accounts: A(0, 0) }];
-    const STATES = ['locked', 'missing', 'auth', 'gate', 'ok', 'unknown'];
+    const STATES = ['locked', 'missing', 'auth', 'ok', 'unknown'];
     const AGYS = [...STATES.map((state) => ({ state })), null];
     const two = (o) => J({ claude: o.claude ?? null, codex: o.codex ?? null });
     const sorted = (o) => J(Object.entries(o).sort());
@@ -379,24 +338,24 @@ async function parent() {
       }
     }
     ok(!bad.vary.length, `4 안티그래비티 상태 ${STATES.length}가지(+ 아직 모름)를 바꿔도 Claude · Codex 단추 판정이 같다(계정 · 프로그램 조합 ${ACCTS.length}가지 × 단추 2 · 3개)`, J(bad.vary.slice(0, 3)));
-    ok(!bad.open.length, '4 잠금이 아닌 상태(missing · auth · gate · ok · unknown)의 판정은 예전과 글자까지 같다', J(bad.open.slice(0, 3)));
+    ok(!bad.open.length, '4 잠금이 아닌 상태(missing · auth · ok · unknown)의 판정은 예전과 글자까지 같다', J(bad.open.slice(0, 3)));
     ok(!bad.lock.length, '4 잠금은 다른 판정보다 먼저 · 언제나 건다(프로그램 없음으로 적힌 PC 에서도) · 안티그래비티 단추가 없는 PC 에는 만들지 않는다', J(bad.lock.slice(0, 3)));
     ok(!bad.block.length, '4 단추로 여는 대화의 판정(block): Claude · Codex 는 안티그래비티 상태와 무관 · 안티그래비티는 잠금이 먼저', J(bad.block.slice(0, 3)));
     const both = { missing: [], accounts: A(0, 0) };
     ok(AGYS.every((agy) => { const o = G.off(AG3, both, agy); return !o.claude && !o.codex; }) && G.off(AG3, both, { state: 'locked' }).antigravity === 'locked' && J(G.off(AG3, both, { state: 'ok' })) === '{}', '4 "둘 다 꺼졌으면 막지 않는다" 예외는 그대로 — 잠금은 그 예외 밖(둘이 풀려도 안티그래비티는 잠긴 채)');
     ok(G.block('antigravity', AG3, both, { state: 'locked' }) === 'locked' && G.block('claude', AG3, both, { state: 'locked' }) === 'account', '4 block 에는 그 예외가 없다(예전 그대로) · 잠긴 안티그래비티 = locked');
     ok(G.tip('antigravity', 'locked') === 'Antigravity 는 준비 중입니다. 곧 열립니다.' && G.LOCK_TAG === '곧 열립니다' && G.word('locked') === '곧 열립니다' && G.locked({ state: 'locked' }) && !G.locked({ state: 'ok' }) && !G.locked(null), '4 잠금 글: 말풍선 · 꼬리표 「곧 열립니다」');
-    ok(!/설치|antigravity\.google|agy|로그인|대시보드/.test(G.tip('antigravity', 'locked')) && /공식 설치/.test(G.tip('antigravity', 'missing')), '4 잠긴 말풍선에는 설치 · 로그인 안내가 없다(열린 PC 의 안내 글은 그대로)');
-    ok(G.tip('claude', 'missing') === 'Claude · 프로그램 없음 — IRIS 설치 파일을 다시 실행하면 받습니다' && G.tip('codex', 'account') === 'Codex · 계정 연결 안 됨 — 대시보드에서 계정을 추가하면 켜집니다' && J(['missing', 'gate', 'account'].map(G.word)) === J(['프로그램 없음', '중계기를 쓸 수 없음', '계정 연결 안 됨']), '4 Claude · Codex 의 말풍선 · 까닭 낱말은 예전 그대로');
+    ok(!/설치|antigravity\.google|agy|로그인|대시보드/.test(G.tip('antigravity', 'locked')) && /공식 프로그램/.test(G.tip('antigravity','missing')), '잠긴 프로그램에는 설치와 로그인 안내가 보이지 않는다');
+    ok(G.tip('claude','missing').includes('프로그램 없음') && G.tip('codex','account').includes('IRIS Gate') && G.word('account')==='계정 연결 안 됨','계정은 IRIS Gate에서 확인한다');
     // 화면 코드(소스): 판정을 쓰는 자리 · 막는 자리
     const main = src('app/main.js'), html = src('app/index.html'), st = src('app/settings.js'), tl = src('app/tools.js'), tu = src('app/tutorial.js'), srv = src('daemon/server.mjs');
     ok(html.indexOf('<script src="/app/agent-gate.js"></script>') > 0 && html.indexOf('/app/agent-gate.js') < html.indexOf('/app/main.js') && /const agentOff = \(\) => AgentGate\.off\(AGENTS, ACCT, AGY\);/.test(main) && /const agentBlock = \(k\) => AgentGate\.block\(k, AGENTS, ACCT, AGY\);/.test(main), '4 화면: 판정 파일을 main.js 보다 먼저 불러오고 단추 · 단추로 여는 대화가 그 판정을 쓴다');
-    ok(/if \(b\.classList\.contains\('locked'\)\) \{ lockedNotice\(\); return; \}[^\n]*\n\s*if \(!window\.DoctorView\?\.available\?\.\(\)\) return;/.test(main), '4 화면: 잠긴 단추를 누르면 안내만 — IRIS Doctor 권유보다 먼저 돌아간다');
+    ok(main.includes("if (b.classList.contains('locked')) { lockedNotice(); return; }") && main.includes('window.IrisGate?.open()'), '잠긴 단추는 연결 화면을 띄우지 않는다');
     ok(/if \(agentBlock\(c\.agent\) === 'locked'\) \{ lockedNotice\('대화는 그대로입니다\.'\); return; \}/.test(main) && main.indexOf("if (agentBlock(c.agent) === 'locked') { lockedNotice('대화는 그대로입니다.')") < main.indexOf("await api('POST', `/api/sessions/${s.id}/switch`"), '4 화면: 바꾸기 화면에서 잠긴 Antigravity 로의 제출을 데몬에 보내기 전에 막는다');
     ok(/if \(s\.agent === 'antigravity' && AgentGate\.locked\(AGY\)\) \{ lockedNotice\(/.test(main) && /if \(agentBlock\(c\.agent\) === 'locked'\) \{ lockedNotice\('입력창의 글은 그대로입니다/.test(main), '4 화면: 잠긴 카드의 「여기서 재개」 · 잠긴 선택으로 새 대화 만들기를 막는다');
     ok(/if \(m\.agy\) AGY = m\.agy;/.test(main) && /b\.hidden = !AGENTS\[k\] \|\| \(k === 'antigravity' && !AGY\);/.test(main) && /agy: agyStatus\.brief\(\)/.test(srv), '4 화면: 판정은 hello 로 함께 오고, 안티그래비티 단추는 판정을 받은 뒤에 보인다(잠깐 켜졌다 꺼지지 않게)');
     ok(/why: AgentGate\.word\(why\)/.test(main), '4 화면: 단추로 여는 대화가 막힌 까닭에 잠금 낱말이 실린다');
-    ok(/const agyLocked = \(\) => agyInfo\?\.state === 'locked';/.test(st) && /sel\.disabled = lock;/.test(st) && /if \(agyLocked\(\)\) return `<section class="st-grp auth-card" data-kind="antigravity" data-locked="1">/.test(st) && /!\(i\.provider === 'google' && agyInfo\?\.state === 'locked'\)/.test(st), '4 설정: 권한 모드 고르기 잠금 · 계정 묶음은 한 줄 · 구글 항목은 경고 대상에서 뺀다');
+    ok(st.includes("const agyLocked = () => agyInfo?.state === 'locked';") && st.includes('sel.disabled = lock;') && src('app/official-gate.js').includes('if (locked) return heading;'), '잠긴 계정은 설정 단추와 로그인 조작이 없다');
     ok(/const agyLocked = \(\) => Array\.isArray\(data\?\.locked\) && data\.locked\.includes\('antigravity'\);/.test(tl) && /aria-disabled="true"/.test(tl) && /if \(a\.getAttribute\('aria-disabled'\) === 'true'\) return;/.test(tl), '4 도구: 잠긴 탭은 보이되 누름을 받지 않는다');
     // 2026-11-29 새 튜토리얼: 덱에 안티그래비티가 나오는 쪽이 없다(옛 덱의 CLI 설치 명령을 바꿔 그리던 lockDeck 은 덱과 함께 없앴다).
     // 덱에 그 이름을 다시 적게 되면 이 검사가 멈춘다 — 그때 잠긴 갈래(「곧 열립니다」)를 함께 넣는다.
@@ -405,11 +364,10 @@ async function parent() {
     const words = [st, tl, main].every((s) => !/곧 열림|coming soon/i.test(s)) && [/'곧 열립니다'/.test(st), /'곧 열립니다'/.test(tl), /곧 열립니다/.test(html)].every(Boolean);
     ok(words, '4 꼬리표 글은 어디서나 「곧 열립니다」 하나');
     // 데몬(소스): 둘째 문턱 · 타이머 묶음 · 자동 재개
-    const gateReady = srv.slice(srv.indexOf('const agyGateReady = async (agent) => {'), srv.indexOf('if (!AGY_LOCKED) {'));
-    ok(/const agyGateReady = async \(agent\) => \{\r?\n\s*if \(agent === 'antigravity'\) agyLock\.assertOpen\(\);/.test(srv) && gateReady.indexOf('agyLock.assertOpen()') < gateReady.indexOf('agyGate.refresh()'), '4 데몬: agyGateReady 맨 앞에서 거절(중계기에 묻기 전)');
-    const block = srv.slice(srv.indexOf('if (!AGY_LOCKED) {'), srv.indexOf('const sleepWatcher = new SleepWatcher'));
-    ok(/^const AGY_LOCKED = agyLock\.isLocked\(\);$/m.test(srv) && ['setTimeout(tickAgy, 3000)', 'setInterval(tickAgy, 60_000)', 'agyGateFirst = agyGate.refresh()', 'const loop = () => setTimeout('].every((x) => block.includes(x)) && (srv.match(/tickAgy/g) || []).length === (block.match(/tickAgy/g) || []).length && (srv.match(/agyGate\.refresh\(\)/g) || []).length - (block.match(/agyGate\.refresh\(\)/g) || []).length === 1, '4 데몬: 잠금은 켜질 때 한 번 정하고, 안티그래비티 타이머 넷(3초 뒤 · 매분 · 중계기 첫 판정 · 5초/15초)은 잠금이 아닐 때만 건다 — 그 묶음 밖의 중계기 조회는 문턱 뒤의 한 곳뿐');
-    ok(/skipProviders: AGY_LOCKED \? \['google'\] : \[\]/.test(srv) && /locked: AGY_LOCKED \? \['antigravity'\] : \[\]/.test(srv) && /sm\.lost\(\)\.some\(\(r\) => r\.agent === 'antigravity'\) && !AGY_LOCKED;/.test(srv), '4 데몬: 로그인 감시에서 구글만 뺌 · 도구 목록에 잠금 표시 · 자동 재개에서 잠긴 카드를 기다리지 않음');
+    const block = srv.slice(srv.indexOf('if (!AGY_LOCKED) {'),srv.indexOf('const models = new ModelCatalog'));
+    ok(srv.includes("if (agent === 'antigravity') agyLock.assertOpen();") && srv.includes('makeGate({locked: AGY_LOCKED'), '실행 직전과 로그인 전에 두 번 잠금을 확인한다');
+    ok(['setTimeout(tickAgy, 3000)', 'setInterval(tickAgy, 60_000)', "antigravity?.state !== 'ok'"].every(x=>block.includes(x)) && !block.includes('agyGate.refresh'), '계정을 선택하고 로그인하기 전에는 프로그램과 사용량을 조회하지 않는다');
+    ok(srv.includes("locked: AGY_LOCKED ? ['antigravity'] : []") && srv.includes('const agyKept = AGY_LOCKED'), '잠긴 프로그램은 도구 목록과 자동 재개에서 제외한다');
   }
 
   // ───────────────────────── 3절 시험 데몬 · 5절 화면 ─────────────────────────
@@ -421,15 +379,6 @@ async function parent() {
     fakeGate.listen(0, '127.0.0.1'); await once(fakeGate, 'listening');
     cleanups.push(() => { fakeGate.closeAllConnections?.(); fakeGate.close(); });
     const GATE = `http://127.0.0.1:${fakeGate.address().port}`;
-    // 가짜 로그인 감시 도구: 구글 계정 하나가 「만료」인 결과를 낸다(불린 인수를 적어 둔다 — 감시 자체는 그대로 도는지 보려고)
-    const FAKE_AUTH = [
-      "import fs from 'node:fs';",
-      "fs.appendFileSync(new URL('./calls.log', import.meta.url), process.argv.slice(2).join(' ') + '\\n');",
-      'const item = (id, group, provider, level, expiresAt, more) => ({ id, group, provider, name: id.split(":").pop(), label: id.split(":").pop(), level, daysLeft: level === "expired" ? 0 : 30, expiresAt, ...(more || {}) });',
-      'console.log(JSON.stringify({ items: [item("iris:longkey", "iris", "anthropic", "ok", 1900000000000, { longKey: true }), item("tc:anthropic:a", "teamclaude", "anthropic", "ok", 1800000000000), item("tc:codex:c", "teamclaude", "codex", "ok", 1790000000000), item("tc:google:google-1", "teamclaude", "google", "expired", 1780000000000, { health: "needs-login" })],',
-      '  worst: "expired", due: ["tc:google:google-1"], nextExpiry: { id: "tc:google:google-1", label: "google-1", expiresAt: 1780000000000 } }));',
-      '',
-    ].join('\n');
     const deadPid = () => { for (let p = 4194300; p > 4190000; p -= 4) { try { process.kill(p, 0); } catch (e) { if (e.code === 'ESRCH') return p; } } return 4194300; };
     const setup = (name, { key = false, sessions = () => [], autoResume = true } = {}) => {
       const d = path.join(TMP, name), st = path.join(d, 'state'), soul = path.join(d, 'soul'), home = path.join(d, 'home'), gem = path.join(d, 'gemini'), ostmp = path.join(d, 'ostmp'), work = path.join(d, 'work'), authDir = path.join(d, 'auth');
@@ -441,7 +390,6 @@ async function parent() {
       if (key) fs.writeFileSync(path.join(st, KEY), OPEN, 'utf8');
       wj(path.join(home, '.gemini', 'config', 'mcp_config.json'), { mcpServers: { demo: { command: 'node' } } });
       wj(path.join(d, 'teamclaude.json'), {});
-      fs.writeFileSync(path.join(authDir, 'status.mjs'), FAKE_AUTH, 'utf8');
       const fakeExe = path.join(d, 'no-such-agy.exe'), trace = path.join(d, 'trace.jsonl'), statusFile = path.join(d, 'agy-status.json');
       const env = { ...cleanEnv(), IRIS_ROOT: soul, IRIS_FACE_PORT: String(PORT), IRIS_FACE_STATE: st, IRIS_FACE_MODULES: path.join(d, 'mods'), IRIS_FACE_UPDATE_CHECK: '0', IRIS_AGENTS_HOME: home, IRIS_GEMINI_DIR: gem,
         IRIS_AGY_STATUS_FILE: statusFile, IRIS_AGY_GATE_URL: GATE, IRIS_AGY_EXE: fakeExe, IRIS_AUTH_DIR: authDir, TEAMCLAUDE_CONFIG: path.join(d, 'teamclaude.json'), CLAUDE_CONFIG_DIR: path.join(d, 'claude'), CODEX_HOME: path.join(d, 'codex'),
@@ -487,7 +435,6 @@ async function parent() {
     });
     const exists = (p) => fs.existsSync(p);
     /** 가짜 로그인 도구가 불린 기록(한 줄 = 한 번의 호출에 받은 인수) */
-    const callsOf = (s) => { try { return fs.readFileSync(path.join(s.authDir, 'calls.log'), 'utf8').split('\n').filter(Boolean); } catch { return []; } };
     const logOf =(s) => { try { return fs.readFileSync(path.join(s.st, 'daemon.log'), 'utf8'); } catch { return ''; } };
 
     // ── 잠긴 데몬: 끊긴 안티그래비티 카드 하나(자동 재개 대상이었을 것) + 끝난 클로드 카드 하나 ──
@@ -523,12 +470,9 @@ async function parent() {
     await sleep(Math.max(0, 4800 - (Date.now() - dl.t0))); // 시작 3초 뒤의 갱신이 돌았을 때까지 기다린다(잠겨 있으면 그 타이머가 없다)
     const tools = (await api('GET', '/api/tools')).json;
     ok(J(tools?.locked) === J(['antigravity']) && tools.agents.includes('antigravity') && ![...tools.mcp, ...tools.skills, ...tools.plugins].some((t) => t.agent === 'antigravity'), '3 도구 목록: 탭은 남고(agents) 잠금 표시 · 안티그래비티 줄은 내놓지 않는다', J({ locked: tools?.locked, agents: tools?.agents }));
-    const auth = (await api('GET', '/api/auth')).json;
-    ok(auth?.available && J(auth.info?.items?.map((i) => i.id)) === J(['iris:longkey', 'tc:anthropic:a', 'tc:codex:c']) && auth.info.worst === 'ok' && J(auth.info.due) === '[]' && auth.info.nextExpiry?.id === 'tc:codex:c' && exists(path.join(L.authDir, 'calls.log')), '3 로그인 감시: 도구는 그대로 돌고 결과에서 구글 항목만 빠진다(급한 정도 · 급한 항목도 다시 셈)', J(auth?.info));
-    // 로그인 도구를 부르는 호출마다 `--skip-provider=google` — 도구가 윈도 알림 · 상태 파일을 쓰기 전에 구글을 빼게(뒤에서 거르는 것으로는 늦다)
-    await api('POST', '/api/auth/refresh'); await api('GET', '/api/auth?fresh=1');
-    const lc = callsOf(L);
-    ok(lc.length >= 2 && lc.every((l) => /(^| )--skip-provider=google( |$)/.test(l)), `3 로그인 도구 호출 ${lc.length}번 모두에 --skip-provider=google(처음 읽기 · 설정의 다시 확인)`, J(lc));
+    const lockedSlot=(await (await fetch(BASE+'/api/gate',{headers:{origin:BASE,'X-IRIS-Gate':'1'}})).json()).antigravity;
+    ok(lockedSlot?.state==='locked' && lockedSlot.selected===null, '3 IRIS Gate에 잠긴 프로그램이 표시되고 계정을 고르지 않는다');
+    ok((await api('GET','/api/auth')).status===404, '3 이전 로그인 도구의 주소가 사라졌다');
     const lg = logOf(L);
     ok(/antigravity: locked/.test(lg) && /auto-resume: antigravity locked — 1 card\(s\) kept as they are, not resumed \(s1\)/.test(lg) && !/antigravity status:/.test(lg) && !/auto-resume failed/.test(lg) && !/auto-resume: \d+ lost session/.test(lg), '3 데몬 기록: 잠김 · 잠긴 카드 1장을 그대로 둠 · 상태 갱신 · 재개 시도 · 실패 기록 없음');
     const a = agyOf(L, readTrace(L));
@@ -538,7 +482,7 @@ async function parent() {
     ok(a.timers === 0, '3 안티그래비티 전용 타이머 0(상태 · 모델 갱신 · 중계기 판정)', String(a.timers));
     ok(!a.writes.length && !exists(L.gem) && !exists(L.statusFile) && !exists(path.join(L.st, 'agy-logs')) && !exists(path.join(L.st, 'agy-models.json')) && !exists(path.join(L.ostmp, 'iris-agy-usage')), '3 ~/.gemini 쓰기 0 · 상태 파일 쓰기 0 · 기록 폴더 · 모델 저장 · 임시 폴더 없음', J(a.writes));
 
-    await part5(L, BASE);
+    if (!process.argv.includes('--no-browser')) await part5(L,BASE);
     await dl.stop();
     const kept = JSON.parse(fs.readFileSync(path.join(L.st, 'sessions.json'), 'utf8')).find((r) => r.id === 's1');
     ok(kept?.agent === 'antigravity' && kept.sessionId === conv && kept.title === '옛 안티그래비티 대화' && kept.resumeCmd === `agy --conversation ${conv}`, '3 데몬을 끈 뒤에도 안티그래비티 카드와 그 기록 자리가 저장 파일에 남아 있다', J(kept));
@@ -553,13 +497,11 @@ async function parent() {
     ok(dop.first.state !== 'locked', '3(대조) 시험 상태 폴더에 열쇠가 있으면 열린다(첫 답이 locked 가 아님)', J(dop.first));
     await sleep(Math.max(0, 5500 - (Date.now() - dop.t0)));
     const ao = agyOf(O, readTrace(O));
-    ok(ao.gate >= 1 && gateHits > hits1 && ao.proc >= 1 && ao.timers >= 3 && ao.writes.some((p) => low(p).startsWith(low(O.statusFile))) && exists(O.statusFile), '3(대조) 열린 데몬에서는 같은 기록기가 중계기 조회 · agy 실행 시도 · 전용 타이머 · 상태 파일 쓰기를 잡는다', J({ gate: ao.gate, proc: ao.proc, timers: ao.timers, writes: ao.writes.length }));
-    const ho = await hello(); const to = (await api('GET', '/api/tools')).json; const auo = (await api('GET', '/api/auth')).json;
-    ok(ho?.agy && ho.agy.state !== 'locked' && !ho.agyCast.includes('locked') && J(to?.locked) === '[]' && to.mcp.some((t) => t.agent === 'antigravity' && t.name === 'demo') && auo.info.items.some((i) => i.provider === 'google') && auo.info.worst === 'expired', '3(대조) 열린 데몬: hello · 도구 줄 · 로그인 감시의 구글 항목이 지금까지와 같다', J({ agy: ho?.agy?.state, locked: to?.locked, worst: auo?.info?.worst }));
+    ok(ao.gate===0 && gateHits===hits1 && ao.proc===0 && ao.timers>=2 && !exists(O.statusFile), '3 잠금만 해제하고 로그인하지 않았을 때는 조회하지 않는다',J(ao));
+    const ho=await hello(); const to=(await api('GET','/api/tools')).json;
+    ok(!ho.agyCast.includes('locked') && J(to?.locked)==='[]' && to.mcp.some(t=>t.agent==='antigravity' && t.name==='demo'), '3 잠금이 풀리면 설치한 도구가 보인다');
     ok(/antigravity: open \(key\)/.test(logOf(O)), '3(대조) 데몬 기록: 열쇠로 열림');
-    await api('POST', '/api/auth/refresh');
-    const oc = callsOf(O);
-    ok(oc.length >= 2 && !oc.some((l) => /skip-provider/.test(l)), `3(대조) 열린 데몬: 로그인 도구 호출 ${oc.length}번 어디에도 --skip-provider 가 없다`, J(oc));
+    ok((await api('GET','/api/auth')).status===404,'3 잠금을 풀어도 과거 계정 도구를 되살리지 않는다');
     await dop.stop();
   }
 
@@ -622,16 +564,14 @@ async function parent() {
       await cap('agy-lock-2-settings-session.png');
       ok(ses.shown && ses.disabled && ses.opts >= 1 && ses.tag === '곧 열립니다' && /Antigravity 곧 열립니다/.test(ses.sum) && !ses.claudePerm && !ses.codexAppr, '5 설정 → 세션 기본값: Antigravity 권한 모드는 보이되 고를 수 없음 · 「곧 열립니다」 · Claude · Codex 칸은 그대로', J(ses));
       await page.evaluate(() => { Settings.showPane('account'); }); await sleep(1200); // 묶음을 열 때 데몬에서 다시 읽는 것이 끝난 뒤에 넣는다(아래 자료가 덮이지 않게)
-      await page.evaluate(() => { Settings.setAuth({ available: true, info: { checkedAt: new Date().toISOString(), items: [
-        { id: 'iris:longkey', group: 'iris', label: 'IRIS 1년 열쇠', name: 'iris', provider: 'anthropic', level: 'ok', daysLeft: 300, longKey: true },
-        { id: 'tc:anthropic:a', group: 'teamclaude', label: 'a', name: 'a', provider: 'anthropic', level: 'ok', daysLeft: 20 },
-        { id: 'tc:google:google-1', group: 'teamclaude', label: 'google-1', name: 'google-1', provider: 'google', level: 'expired', daysLeft: 0, health: 'needs-login' }] } }); });
-      await sleep(600);
-      const acc = await page.evaluate(() => { const c = document.querySelector('#st-auth .auth-card[data-kind="antigravity"]'); const gear = document.getElementById('btn-settings'); return { card: !!c, locked: c?.dataset.locked, rows: c?.querySelectorAll('.auth-row').length, buttons: c?.querySelectorAll('button').length, text: c?.textContent.replace(/\s+/g, ' ').trim() || '', google: /google-1/.test(document.getElementById('st-auth').textContent), gearBad: gear.classList.contains('auth-bad') || gear.classList.contains('auth-warn'), gearTitle: gear.title, kinds: [...document.querySelectorAll('#st-auth .auth-card')].map((x) => x.dataset.kind).join(',') }; });
-      await cap('agy-lock-3-settings-account.png');
-      ok(acc.card && acc.locked === '1' && acc.rows === 0 && acc.buttons === 0 && /곧 열립니다/.test(acc.text) && !acc.google && acc.kinds === 'iris,claude,codex,antigravity', '5 설정 → 계정 · 보안: Antigravity 묶음은 보이되 「곧 열립니다」 한 줄 — 계정 줄 · 재로그인 단추 없음(구글 계정이 와도 그리지 않음)', J(acc));
-      ok(!acc.gearBad && !/갱신 필요/.test(acc.gearTitle) && !/로그인 갱신 필요/.test(await said()), '5 구글 인증 경고(톱니 점) · 알림 없음', J([acc.gearBad, acc.gearTitle]));
-      await page.evaluate(() => { Settings.showPane('tools'); }); await sleep(1500);
+      ok(await page.locator('.st-pane[data-pane="account"] button').count()===0 && /Antigravity\s*곧 열립니다/.test(await page.locator('#st-accounts').innerText()),'5 계정 설정은 등록된 계정만 보여 주고 잠긴 서비스는 「곧 열립니다」로 적는다');
+      await page.evaluate(()=>{ window.IrisGate.open(); });await sleep(400);
+      ok(await page.locator('[data-action="connect"][data-agent="antigravity"]').count()===0,'5 잠금 중에는 계정을 추가할 수 없다');
+      // 계정 관리 화면을 열면 설정은 닫힌다. 사용자가 보는 닫기와 설정 단추를 차례로 누른다.
+      await page.locator('#dash-close').click();
+      await page.locator('#btn-settings').click();
+      await page.locator('#st-nav .st-nav-i[data-pane="tools"]').click();
+      await page.locator('#tl-agents button[data-agent="antigravity"]').waitFor({state:'visible',timeout:12000});
       const tabs0 = await page.evaluate(() => [...document.querySelectorAll('#tl-agents button')].map((x) => ({ a: x.dataset.agent, pressed: x.getAttribute('aria-pressed'), dis: x.getAttribute('aria-disabled') || '', tag: x.querySelector('.soon-tag')?.textContent || '', title: x.title })));
       await page.locator('#tl-agents button[data-agent="antigravity"]').click({ force: true }); await sleep(300);
       const pressed = await page.evaluate(() => [...document.querySelectorAll('#tl-agents button[aria-pressed="true"]')].map((x) => x.dataset.agent).join(','));

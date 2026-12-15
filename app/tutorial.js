@@ -13,7 +13,7 @@
      어느 직업의 것도 아니게 쓴다(세 장면 = 회사원 · 가게 사장 · 가족). 그림 속 에이전트 = 사람 모양 로봇 IRIS(튜토리얼 그림에만 씀).
    · 14장면 = 덱 11쪽 + 7쪽 뒤 「내 폴더 만들기」 · 10쪽 뒤 「IRIS 사용법」 · 맨 끝 「첫 대화 해 보기」. 머리 = 장 5개(시작 · 에이전트 · IRIS · 세 장면 · 마무리).
    · 직접 해 보는 장면 셋의 동작은 그대로다 — 역할 목록은 가나다순, 예시 낱말과 영어 사전만 직업과 무관하게 고쳤다.
-   데몬: GET /api/tutorial · GET /api/tutorial/existing · POST /api/tutorial/{plan,structure,done,prefs} · POST /api/open-folder · GET /api/relay/ready. 설계 = docs\설계-튜토리얼-2026-10-19.md */
+   데몬: GET /api/tutorial · GET /api/tutorial/existing · POST /api/tutorial/{plan,structure,done,prefs} · POST /api/open-folder · GET /api/gate. 설계 = docs\설계-튜토리얼-2026-10-19.md */
 window.Tutorial = (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -380,15 +380,8 @@ window.Tutorial = (() => {
   async function done(skipped) { await flushStep(); try { await fetch('/api/tutorial/done', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ skipped }) }); } catch {} }
   async function firstChat() {
     const rel = $('#tu-fc-folder')?.value || '', agent = $('#tu-fc-agent')?.value || 'claude', msg = $('#tu-fc-msg');
-    // 세션은 사용자가 보낼 때 열린다 — 그 전에 이 에이전트의 연결(중계기)이 준비됐는지 확인한다(2026-10-19 신고: 준비 전 첫 요청이 "Reconnecting 5/5").
-    for (let i = 0; ; i++) {
-      let ready = true; try { ready = !!(await (await fetch(`/api/relay/ready?agent=${agent}`)).json()).ready; } catch { ready = true; }
-      if (ready) break;
-      if (!isOpen()) return;
-      msg.innerHTML = `${agent === 'codex' ? 'Codex' : 'Claude'} 연결을 준비하고 있습니다… <small>처음 실행이면 1~2분 걸릴 수 있습니다.</small> <button class="tu-link" data-act="first-anyway">그래도 열기</button>`;
-      if (msg.dataset.anyway === '1') break;
-      await new Promise(r => setTimeout(r, 1500));
-    }
+    if (!isOpen()) return;
+    // 계정 선택과 로그인은 IRIS Gate가 맡는다. 초대 글은 입력창에만 남기며 자동 전송하지 않는다.
     const full = (info?.root || '') + (rel ? '\\' + rel : '');
     const text = rel ? '이 폴더에서 무엇을 하면 좋을지 같이 정리해 줘. 먼저 폴더 안에 무엇이 있는지 보고, 할 일 목록을 제안해 줘.' : 'IRIS 폴더 구조를 보고, 내가 무엇부터 하면 좋을지 제안해 줘.';
     await done(false); close();
@@ -426,7 +419,6 @@ window.Tutorial = (() => {
       if (a === 'zoom') { const z = $('.tu-zoom', d), img = e.target.closest('.tu-pic')?.querySelector('img'); if (z && img) { z.querySelector('img').src = img.src; z.querySelector('img').alt = img.alt; z.hidden = false; } return; }
       if (a === 'unzoom') return unzoom();
       if (a === 'first') return firstChat();
-      if (a === 'first-anyway') { const m = $('#tu-fc-msg'); if (m) m.dataset.anyway = '1'; return; }
       if (a === 'to-build') return go(buildIdx());
       if (a === 'open-sel') { try { await fetch('/api/open-folder', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rel: $('#tu-fc-folder')?.value || '' }) }); } catch {} return; }
       if (a === 'home') { await done(false); close(); }

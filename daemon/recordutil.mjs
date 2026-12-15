@@ -2,6 +2,12 @@
 // 기록 파일을 찾고 읽는 코드가 함께 쓰는 작은 도구(에이전트와 상관없는 것만). 부르는 쪽 = transcript.mjs · sessions.mjs · agents/<id>.mjs
 import fs from 'node:fs';
 
+// 캐시 사용량이 제공되지 않은 경우와 실제 0을 구분한다. 잘못된 숫자는 합계에 더하지 않는다.
+export function cacheCounts(read,created) {
+  const valid=n=>Number.isSafeInteger(n) && n>=0;
+  return {...(valid(read)?{cacheRead:read}:{}),...(valid(created)?{cacheCreation:created}:{})};
+}
+
 /** 폴더 경로 비교용: 슬래시 방향·끝 역슬래시·대소문자를 한 모양으로 */
 export const normCwd = (p) => String(p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 

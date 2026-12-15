@@ -57,15 +57,11 @@ window.Manual = (() => {
   const GO = {
     'settings:design': () => Settings.show('design'), 'settings:session': () => Settings.show('session'), 'settings:ontology': () => Settings.show('ontology'), 'settings:tools': () => Settings.show('tools'),
     'settings:planner': () => Settings.show('planner'), 'settings:mods': () => Settings.show('mods'), 'settings:account': () => Settings.show('account'), 'settings:about': () => Settings.show('about'), 'settings:feedback': () => Settings.show('feedback'),
-    doctor: () => window.DoctorView.show(),
+    gate: () => window.IrisGate?.open(),
     tutorial: () => window.Tutorial?.open({ replay: true }),
   };
   function go(key) {
     const f = GO[key]; if (!f) return;
-    if (key === 'doctor' && !window.DoctorView?.available?.()) { // IRIS Doctor 가 실리기 전 판에서 올라온 PC
-      const n = $('.mn-go-note', el()); if (n) { n.textContent = '이 PC 에는 IRIS Doctor 가 아직 없습니다. IRIS 를 업데이트하면 들어옵니다.'; n.hidden = false; n.scrollIntoView({ block: 'nearest' }); }
-      return;
-    }
     close(); try { f(); } catch {}
   }
 

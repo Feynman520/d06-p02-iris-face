@@ -1,6 +1,7 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 // 세션 관리자: node-pty 세션 생성·입력·크기·종료(PID) · 200KB 링버퍼 · 헤드리스 화면 상태 판정 · sessions.json
 import fs from 'node:fs';
+import { subscriptionEnv, CODEX_OPTIONS, sessionProgram } from './official-cli.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -9,9 +10,9 @@ import { strictAdapter, adapterOrDefault, hasAgent, isMissingAgent, unknownAgent
 import { withFaceNote } from './facenote.mjs';
 import { titleFromPrompt, clipTitle } from './title.mjs';
 import { generateTitle } from './titler.mjs';
-import { parseApproval } from './approval.mjs';
+import { parseApproval, hasChoicePrompt } from './approval.mjs';
 import { readReceipt, soulRoot, toolPath } from './paths.mjs';
-import { alignThreadProvider, exitReasonFrom } from './codexcompat.mjs';
+import { exitReasonFrom } from './codexcompat.mjs';
 import { readTable, readTableSync, descendants, isOwnProcess, stillRunning, taskkillTree, killExact as killExactProc, waitGone, sleep } from './proctree.mjs';
 import { ptyHostFor, isTerminalReply, winBuild } from './pty-host.mjs';
 
@@ -21,6 +22,8 @@ const { Terminal: HeadlessTerminal } = require('@xterm/headless');
 
 const BUFFER_MAX = 200 * 1024;
 const BUSY_WINDOW_MS = 2000;
+const ACCOUNT_COPY_STEP_MS = Number(process.env.IRIS_FACE_ACCOUNT_COPY_STEP_MS ?? 350); // 계정 물음에 대신 답할 때 키 하나와 다음 확인 사이(화면이 키를 반영할 시간)
+const ACCOUNT_COPY_KEY_MAX = 24;                                                         // 한 프로세스에서 대신 치는 키의 상한(물음 둘 = 보통 5번)
 // 붙여넣기 뒤 Enter 타이밍(2026-09-10 사고 원인 — docs/구현계획.md v2.21):
 //   코덱스 TUI는 빠르게 들어온 글자 묶음을 "붙여넣기 폭주"로 보고, 마지막 글자 뒤 120ms 안에 온 Enter를 전송이 아니라 줄바꿈으로 삼킨다
 //   (Windows ConPTY는 괄호 붙여넣기 표식을 키 입력으로 풀어 전달하므로 이 휴리스틱을 피할 수 없다). 고정 150ms 뒤 Enter는 긴 한글 요청·MCP 15개
@@ -46,13 +49,18 @@ const ATTENTION_RE = /(Do you trust|trust the contents|Press t to trust|enter to
 const CODEX_UPDATE_PROMPT_RE = /Update available[\s\S]*2\. Skip/;
 // 입력 프롬프트: 클로드 ❯(~2.1.265) 또는 >(2.1.266부터) / 코덱스 ›(빈 입력창)·»(글이 든 입력창) — 헤드리스 화면의 아래쪽 줄에서만 찾는다
 const PROMPT_RE = /(^|\n)\s*(❯|›|»|>)(\s|$)/;
+// 구분선 · 상자 테두리로 끝나는 줄(2026-12-15 사고): 윈도우 가상 터미널은 창 너비를 꽉 채운 줄 뒤에 줄바꿈을 보내지 않아, 화면 버퍼에서 그 다음 줄이
+// "이어진 줄"로 표시된다. 클로드코드는 입력 칸 위아래에 창 너비만 한 구분선을 그리므로, 잘린 줄을 붙여 읽으면 입력 칸 줄("> …")이 구분선 끝에 붙어
+// 줄 머리에서 사라진다 → 대기 판정이 입력 칸을 못 찾아 끝까지 "작업 중"으로 읽고 첫 요청문을 보내지 않았다. 테두리 글자로 끝나는 줄은 잘린 낱말이 아니다.
+// 검사 = npm run verify:send(scripts/check-first-prompt.mjs)
+const FRAME_END_RE = /[─━═╌╍┄┅┈┉│┃╮╯┐┘┤]$/;
 
 // 데몬 재시작 뒤 잃어버린 세션 자동 재개(2026-09-11 16:31 사고 — 데몬 PID 종료 = ConPTY 자식인 세션 전부 동반 종료):
 //   저장 상태가 살아 있던 것(busy·idle·attention)인데 PID가 없으면 "예기치 않게 잃은 세션(lost)"으로 보고 시작 뒤 같은 카드에서 --resume 한다.
 //   CLI가 스스로 끝난 세션(exited)·이미 dead 였던 카드·세션 id를 모르는 카드(첫 메시지 전)는 되살리지 않는다. 끄기: IRIS_FACE_AUTO_RESUME=0
 //   끄는 길은 둘 = 설정 → 세션 기본값 「끊긴 세션 이어 열기」 스위치 또는 위 환경 변수(환경 변수가 먼저). 그 판정은 auto-resume.mjs 가 하고 데몬이 resumeLost({ enabled }) 로 넘긴다 — 아래 값은 enabled 를 넘기지 않았을 때만 쓰인다.
 const AUTO_RESUME = process.env.IRIS_FACE_AUTO_RESUME !== '0';
-const AUTO_RESUME_GAP_MS = Number(process.env.IRIS_FACE_AUTO_RESUME_GAP_MS ?? 2500); // 프록시·CPU 부하를 나누기 위한 세션 간 간격
+const AUTO_RESUME_GAP_MS = Number(process.env.IRIS_FACE_AUTO_RESUME_GAP_MS ?? 2500); // 여러 대화가 한꺼번에 시작되지 않도록 둔 간격
 const LIVE_STATUSES = new Set(['busy', 'idle', 'attention']);
 export const RESUME_NOTE = '[IRIS-Face 자동 재개] IRIS-Face 데몬이 재시작되어 이 세션이 끊겼다가 같은 카드에서 자동으로 다시 열렸습니다. 파일은 그대로입니다. 직전에 하던 작업과 어디까지 끝났는지를 3줄 이내로 알리고 새 지시를 기다리세요(스스로 이어서 실행하지 마세요).';
 
@@ -159,7 +167,6 @@ const secs = (ms) => Math.max(0, Math.round(ms / 1000));
 const tally = (list) => { const m = new Map(); for (const p of list) { const n = p.name || '?'; m.set(n, (m.get(n) || 0) + 1); } return [...m].map(([n, c]) => `${n}×${c}`).join(' ') || '-'; };
 
 const EARLY_EXIT_MS = 20000; // 이보다 빨리 끝난 CLI 는 시작 실패로 보고 화면에서 원인 줄을 고른다(v2.98)
-const FACE_VERSION = (() => { try { return require('../package.json').version || ''; } catch { return ''; } })();
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /** 명부에 없는 에이전트의 카드에 보일 이유 글(죽은 카드 띠의 "원인:" 자리 · 재개를 눌렀을 때의 오류 글) */
 const unsupportedReason = (agent) => `이 판에서 열 수 없는 에이전트의 세션입니다(${typeof agent === 'string' ? agent.slice(0, 40) : '알 수 없는 값'})`;
@@ -171,7 +178,7 @@ export function childEnv() {
     if (k === 'CLAUDE_CONFIG_DIR') continue;
     if (/^CLAUDE_CODE_/.test(k) || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT') delete env[k];
   }
-  return applyReceiptEnv(env);
+  return subscriptionEnv(applyReceiptEnv(env));
 }
 
 // 설치기 영수증(package-receipt.json, installer Task 16)이 있으면 그 값으로 env를 보강한다 — 이 PC(영수증 없음)는 무접촉·현행 그대로.
@@ -190,7 +197,6 @@ export function applyReceiptEnv(env, receipt = readReceipt()) {
   if (!r) return env;
   if (r.CLAUDE_CONFIG_DIR && !env.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = r.CLAUDE_CONFIG_DIR;
   if (r.CODEX_HOME && !env.CODEX_HOME) env.CODEX_HOME = r.CODEX_HOME;
-  if (r.ANTHROPIC_BASE_URL && !env.ANTHROPIC_BASE_URL) env.ANTHROPIC_BASE_URL = r.ANTHROPIC_BASE_URL;
   const root = soulRoot();
   const shims = path.join(root, '_agent', 'shared', 'shims');
   const nodeDir = toolPath('node');
@@ -209,9 +215,7 @@ export class SessionManager {
     this.stateDir = stateDir;
     this.file = path.join(stateDir, 'sessions.json');
     this.hooks = hooks; // onOutput(id,data) onStatus(id,status) onActivity(id,text) onList()
-    // 코덱스 옛 대화 연결 이름 맞추기(v2.98): 시험은 hooks.codexHome(가짜 폴더)·hooks.alignCodex(가짜 함수)로 실제 기록을 건드리지 않는다.
     this.codexHome = hooks.codexHome ?? CODEX_HOME;
-    this.alignCodex = hooks.alignCodex ?? alignThreadProvider;
     this.sessions = new Map(); this.live = new Map(); this.seq = 0;
     this.dropWork = new Map(); // id → 끊김 처리(ptyDropped)의 약속. 검사가 끝나기를 기다릴 때 쓴다
     this.dropRelease = new Map(); // id → 손 재개 전 정리(releaseDropHold)의 약속. 겹친 요청을 하나로 합친다
@@ -239,7 +243,7 @@ export class SessionManager {
   lost() { return this.list().filter(r => r.lost && r.status === 'dead'); }
   /** 시작 직후: 잃은 세션을 하나씩 간격을 두고 자동 재개한다. 돌려주는 값 = 재개 대상 id 목록(비동기로 진행). */
   resumeLost({ gapMs = AUTO_RESUME_GAP_MS, note = RESUME_NOTE, enabled = AUTO_RESUME, filter = null } = {}) {
-    // filter(2026-11-23): 일부 카드만 — 안티그래비티 카드는 중계기 첫 판정 뒤에 따로 재개한다(server.mjs). 없으면 예전과 같이 전부.
+    // 자동 재개 대상 중 선택한 카드만 재개한다.
     // 잠긴 에이전트의 카드(2026-11-27 안티그래비티 화면 잠금 — 어댑터의 locked())는 처음부터 뺀다: 재개를 시도하지 않고 실패 기록도 남기지 않는다.
     // 카드와 기록은 그대로 둔다(잠금이 풀린 뒤 「여기서 재개」로 잇는다). 클로드 · 코덱스 어댑터에는 locked 가 없어 지금까지와 같다.
     const ids = this.lost().filter(r => !filter || filter(r)).filter(r => !adapterOrDefault(r.agent)?.locked?.()).map(r => r.id);
@@ -247,6 +251,12 @@ export class SessionManager {
     if (!ids.length) return [];
     ids.forEach((id, i) => setTimeout(() => {
       const rec = this.sessions.get(id); if (!rec || rec.status !== 'dead') return; // 그 사이 사용자가 지웠거나 손으로 재개함
+      if(this.hooks.official) {
+        this.hooks.official.sessions.prepare(rec.agent,rec).then(()=>{
+          if(this.get(id)===rec && rec.status==='dead')this.resume(id,{prompt:note});
+        }).catch(()=>this.hooks.onLog?.(id+' auto-resume waiting for manual confirmation'));
+        return;
+      }
       try { this.resume(id, { prompt: note }); this.hooks.onLog?.(`${id} auto-resume ok pid=${rec.pid} [${rec.cmdline}]`); }
       catch (e) { this.hooks.onLog?.(`${id} auto-resume failed: ${e?.message || e}`); }
     }, i * gapMs));
@@ -269,7 +279,7 @@ export class SessionManager {
   create({ cwd, agent, model, expectModel, effort, readOnly, permission, approval, sandbox, prompt, cols = 120, rows = 36 }) {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`folder not found: ${cwd}`);
     const sel = normalize({ agent, model, effort, readOnly, permission, approval, sandbox });
-    assertExpected(sel, expectModel);
+    assertExpected(sel, expectModel, effort);
     const cmd = buildCommand(sel, cwd);
     const id = `s${++this.seq}`;
     const proc = this.spawn(cmd, cwd, cols, rows, id);
@@ -295,14 +305,16 @@ export class SessionManager {
     // buildCommand 가 만들지 않은 명령은 띄우지 않는다(명령 글자로 에이전트를 짐작하지 않는다 — 걸음 5).
     const ad = adapterOfCommand(cmd);
     if (!ad) throw new Error('spawn: buildCommand 가 만든 명령이 아닙니다(어느 에이전트의 명령인지 알 수 없음)');
-    const env = childEnv();
+    const manual = this.hooks.official;
+    if (manual) manual.gate.ticket(ad.id);
+    const env = manual?.forAccount ? manual.forAccount(ad.id,childEnv()) : childEnv();
+    if (ad.id === 'codex') cmd={...cmd,args:[...cmd.args.slice(0,2),...CODEX_OPTIONS,...cmd.args.slice(2)]};
     // 세션용 플래너 명령(daemon/planner-cli.mjs): 그 세션만의 열쇠와 명령 폴더를 환경 변수로 준다(플래너가 꺼져 있으면 아무것도 더하지 않음)
     try { this.hooks.sessionEnv?.(env, { id, cwd }); } catch (e) { this.hooks.onLog?.(`[planner] session env skipped: ${e?.code || e?.name || 'error'}`); }
     // 폴더 신뢰 물음 선답(daemon/trust.mjs, 2026-09-19): CLI 가 이 폴더를 처음 볼 때 묻는 "Do you trust…" 를 미리 "예"로 적어 둔다.
     const t = ad.preTrust(cwd, env);
     if (t.result !== 'unchanged') this.hooks.onLog?.(`[trust] ${ad.id} ${cwd} → ${t.result}`);
-    // 1년 열쇠(v2.84, 2026-10-15 "Login expired" 사고): 살아 있으면 클로드 세션은 30일 /login 열쇠 대신 그것을 쓴다(daemon/auth.mjs).
-    if (ad.sessionKey) { const k = ad.sessionKey(env); if (k.applied) this.hooks.onLog?.('[auth] long key → session'); }
+    cmd=sessionProgram(cmd,ad.id,env);
     return this.openPty(cmd, ad.id, { cols, rows, cwd, env }, id);
   }
   /** 가상 터미널 열기. 호스트는 daemon/pty-host.mjs 가 고른다(윈도우 10 + 코덱스만 node-pty 에 든 새 호스트, 그 밖은 지금까지와 같은 기본 호스트).
@@ -343,22 +355,22 @@ export class SessionManager {
     // 모델을 따로 고르지 않은 재개(자동 재개·↻)는 이 세션이 실제로 쓰던 모델을 이어 간다(v2.102)
     const base = normalize({ agent: rec.agent, model: model ?? modelForResume(rec), effort: effort ?? rec.effort, readOnly: readOnly ?? rec.readOnly, permission: permission ?? rec.permission, approval: approval ?? rec.approval, sandbox: sandbox ?? rec.sandbox });
     const sel = model == null ? keepResumeModel(base, rec) : base; // 쓰던 정확한 모델이 목록에서 사라져도 재개는 그 모델 그대로(2차 검토 3번)
-    assertExpected(sel, expectModel);
+    assertExpected(sel, expectModel, effort ?? rec.effort);
+    // 이 대화가 이미 다른 계정용 사본으로 이어졌으면(계정을 바꾼 뒤 클로드코드가 새 번호의 기록을 만든 카드) 그 사본으로 다시 연다 — 옛 번호로 열면 계정을 바꾼 뒤의 대화가 빠진다(2026-12-14)
+    if (!this.live.has(id)) { try { strictAdapter(sel.agent)?.adoptAccountCopy?.(this, id, rec); } catch (e) { this.hooks.onLog?.(`${id} account copy lookup failed: ${e?.message || e}`); } }
+    const cmd = buildCommand(sel, rec.cwd, { resumeId: rec.sessionId });
     strictAdapter(sel.agent)?.readyCheck?.(rec.cwd); // 띄울 준비가 안 되면 지금 프로세스를 끄기 **전에** 멈춘다(안티그래비티만 가짐 — 2026-11-23 코덱스 재검토)
     if (rec.dropHold) throw new Error(DROP_HOLD_MSG); // 끊김 처리가 프로그램을 남긴 채 멈춘 카드: releaseDropHold(비동기)가 확인 · 정리를 끝낸 뒤에만 연다(그 밖의 카드는 아무 일 없음)
+    this.hooks.official?.gate.ticket(sel.agent);
+    this.hooks.official?.forAccount?.(sel.agent); // 이전 대화를 닫기 전에 기록 폴더를 확인한다.
     const st = this.live.get(id); clearTimeout(st?.timer);
     const cols = st?.pty.cols || 120, rows = st?.pty.rows || 36;
-    if (pidAlive(rec.pid)) spawnSync('taskkill', ['/PID', String(rec.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    if (pidAlive(rec.pid) && (!this.hooks.official || st?.pty.pid===rec.pid)) spawnSync('taskkill', ['/PID', String(rec.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
     this.live.delete(id);
-    // 코덱스 재개 전: 이 대화를 만든 연결 이름이 지금 설정과 다르면(설치 패키지 2.0.49 의 openai → iris 등) 맞춘다.
-    // 지금 연결이 이 PC 중계기일 때만 맞추고(원본 백업 + history.jsonl), 아니면 이유만 남겨 곧 끝날 때 화면에 보인다.
-    let preReason = null;
-    const adResume = strictAdapter(sel.agent);
-    if (adResume?.beforeResume) preReason = adResume.beforeResume(this, id, rec, FACE_VERSION); // 재개 전 호환 처리(코덱스 — agents/codex.mjs)
-    const cmd = buildCommand(sel, rec.cwd, { resumeId: rec.sessionId });
     const proc = this.spawn(cmd, rec.cwd, cols, rows, id);
     Object.assign(rec, sel, { cmdline: cmd.cmdline, pid: proc.pid, pidAt: Date.now(),status: 'busy', exitCode: null, exitReason: null, switchedAt: new Date().toISOString(), resumeCmd: cmd.resumeCmd || rec.resumeCmd });
-    this.wire(id, rec, proc, cols, rows, (prompt || '').trim(), { preReason });
+    this.wire(id, rec, proc, cols, rows, (prompt || '').trim());
+    strictAdapter(sel.agent)?.watchAccountCopy?.(this, id, rec); // 이어 연 뒤 클로드코드가 다른 계정용 사본(새 번호의 기록)을 만들면 그 기록을 따라간다 — 대화 화면이 옛 기록에 멈추지 않게
     this.save(); this.hooks.onList?.();
     return rec;
   }
@@ -368,19 +380,20 @@ export class SessionManager {
     const rec = this.sessions.get(id); if (!rec) throw new Error(`no session: ${id}`);
     if (!adapterOrDefault(rec.agent)) throw new Error(unsupportedReason(rec.agent)); // 열 수 없는 카드는 그대로 둔다(새 세션은 새 카드로)
     const sel = normalize({ agent, model, effort, readOnly, permission, approval, sandbox });
-    assertExpected(sel, expectModel);
+    assertExpected(sel, expectModel, effort);
+    const cmd = buildCommand(sel, rec.cwd);
     strictAdapter(sel.agent)?.readyCheck?.(rec.cwd); // 띄울 준비가 안 되면 지금 프로세스를 끄기 **전에** 멈춘다(안티그래비티만 가짐)
     if (rec.dropHold) throw new Error(DROP_HOLD_MSG); // 끊김 처리가 프로그램을 남긴 채 멈춘 카드(switchTo 와 같다)
     const st = this.live.get(id); clearTimeout(st?.timer);
     const cols = st?.pty.cols || 120, rows = st?.pty.rows || 36;
     if (pidAlive(rec.pid)) spawnSync('taskkill', ['/PID', String(rec.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
     this.live.delete(id);
-    const cmd = buildCommand(sel, rec.cwd);
     const proc = this.spawn(cmd, rec.cwd, cols, rows, id);
     if (rec.title && rec.titleSource !== 'user') rec.titleSource = 'fixed'; // 이어받기 요청문("이전 대화…")으로 이름이 바뀌지 않게 고정(사용자가 지은 이름은 그대로)
     if (rec.autoTitle) rec.autoTitle.source = 'fixed';                       // 사용자 이름을 지워 되돌릴 때도 이어받기 요청문 이름이 끼어들지 않게
     rec.previous = [...(rec.previous || []), { agent: rec.agent, model: rec.model, effort: rec.effort, sessionId: rec.sessionId, recordPath: rec.recordPath, resumeCmd: rec.resumeCmd, until: new Date().toISOString() }];
     Object.assign(rec, sel, { cmdline: cmd.cmdline, pid: proc.pid, pidAt: Date.now(),status: 'busy', exitCode: null, exitReason: null, switchedAt: new Date().toISOString(), sessionId: cmd.sessionId || null, recordPath: cmd.recordPath || null, resumeCmd: cmd.resumeCmd || '' });
+    delete rec.officialProvider; delete rec.originalConversation;
     // 다른 에이전트로 새로 띄우는 것이므로 안내문을 이어받기 요청 앞에 붙인다
     this.wire(id, rec, proc, cols, rows, withFaceNote(prompt, this.hooks.noteExtra?.() || ''));
     strictAdapter(sel.agent).watchRecord(this, id, rec); // 기록 파일 찾기(에이전트마다 다르다 — agents/<id>.mjs)
@@ -392,6 +405,10 @@ export class SessionManager {
     const screen = new HeadlessTerminal({ cols, rows, allowProposedApi: true, scrollback: 0 });
     // procAt(v2.80) = 이 CLI 프로세스가 뜬 시각 — 그 전에 시작한 배경 작업은 이전 프로세스와 함께 죽었다(server.mjs bgFor)
     const state = { pty: proc, screen, buffer: '', timer: null, pendingPrompt: firstPrompt || '', promptSent: false, activity: '', procAt: Date.now(), host: proc.irisHost === 'bundled' ? 'bundled' : 'system' };
+    if (this.hooks.official) {
+      state.gateTicket = this.hooks.official.gate.ticket(rec.agent);
+      if(rec.agent==='codex')rec.officialProvider=true;
+    }
     this.live.set(id, state);
     // 새 호스트(bundled)는 프로그램의 질문(장치 확인 ESC[c 등)을 터미널에 넘긴다 — 데몬의 머리 없는 화면이 한 번 답한다(답이 없으면 코덱스 첫 화면이 3초 늦는다).
     // 기본 호스트는 스스로 답하고 질문을 넘기지 않으므로 이 길을 달지 않는다(지금까지와 한 글자도 다르지 않게).
@@ -441,6 +458,7 @@ export class SessionManager {
     return work;
   }
   async _dropFlow(id, rec, state, preReason) {
+    this.hooks.official?.assertLive(rec,state);
     const log = (m) => this.hooks.onLog?.(`${id} ${m}`);
     const pid = rec.pid, at = Date.now();
     clearTimeout(state.timer); state.timer = null; state.dropping = true; // 이 뒤로 이 화면에 입력 · 크기 바꾸기를 보내지 않는다
@@ -484,7 +502,15 @@ export class SessionManager {
     // resume() 는 살아 있는 카드를 거절하므로 그 속의 switchTo 를 바로 부른다(화면 크기를 이 카드의 것 그대로 물려준다 · 끝낸 PID 는 다시 건드리지 않는다)
     // 끝난 것을 확인한 PID 는 카드에서 지운다 — switchTo 가 그 번호를 다시 끝내려 하지 않게(그사이 다른 프로그램이 번호를 이어받았을 수 있다)
     rec.pid = null;
-    try { this.switchTo(id, { prompt: '' }); }
+    try {
+      // 복구 중 계정이 바뀌었거나 이용이 중단되면 전송하거나 새 계정을 고르지 않는다.
+      if (this.hooks.official) {
+        await this.hooks.official.gate.verify(rec.agent);
+        if (this.sessions.get(id)!==rec || this.live.get(id)!==state || rec.pid!==null) return;
+        this.hooks.official.assertLive(rec,state);
+      }
+      this.switchTo(id, { prompt: '' });
+    }
     catch (e) {
       // 새 터미널이 이미 이 카드에 붙은 뒤의 실패(목록 저장 실패 등)면 그 대화는 살아 있다 — 「종료됨」으로 적지 않고 이어 간다.
       const now = this.live.get(id);
@@ -584,26 +610,41 @@ export class SessionManager {
     const tail = oneSpace(text).trim().slice(-10);
     const head = oneSpace(text.split(/\r?\n/).find(l => l.trim()) || '').trim().slice(0, 10);
     const sentAt = Date.now();
+    this.hooks.official?.assertLive(rec,st);
     st.worked = true; // 이 뒤의 busy→끝 전환은 '작업 완료'(setStatus done) — 화면 알림 근거
     st.pty.write('\x1b[200~' + text + '\x1b[201~');
+    if(this.hooks.official) st.sending=true;
     log(`send${first ? ' first' : ''} ${text.length}c`);
-    const alive = () => this.live.get(id) === st && !st.dropping;
+    const alive = () => {
+      if(this.live.get(id)!==st || st.dropping)return false;
+      try {this.hooks.official?.assertLive(rec,st);return true;}
+      catch{st.sending=false;return false;}
+    };
     // 화면 신호가 다른 에이전트(안티그래비티)는 어댑터가 자기 식을 낸다. 클로드 · 코덱스는 공용 식 그대로(2026-11-23).
     const scr = strictAdapter(rec?.agent)?.screen;
     const W = scr?.working || WORKING_RE, A = scr?.attention || ATTENTION_RE;
     const composerHolds = (screen) => { const s = oneSpace(screen); return ((!!tail && s.includes(tail)) || (!!head && s.includes(head))) && !W.test(screen); };
     const verify = (n) => {
       if (!alive()) return;
+      if(this.hooks.official) st.sending=false;
       const screen = this.screenText(id, 10);
       if (W.test(screen)) { log(`enter ok (${n}) working`); return; }
       if (!composerHolds(screen)) { log(`enter ok (${n})`); return; }
-      if (A.test(screen)) { log(`enter (${n}): 확인 프롬프트가 떠 있어 재시도하지 않음`); return; }
+      if (A.test(screen) || hasChoicePrompt(this.screenText(id, 40, true))) { log(`enter (${n}): 확인 프롬프트가 떠 있어 재시도하지 않음`); return; }
       if (n >= ENTER_TRIES) { log(`enter FAILED: ${n}회 뒤에도 요청이 입력창에 남아 있음 — 터미널에서 Enter를 눌러야 함`); return; }
       log(`enter retry ${n + 1}: 요청이 입력창에 남아 있음`);
       pressEnter(n + 1);
     };
     const pressEnter = (n) => {
       if (!alive()) return;
+      // 붙여넣기와 엔터 사이에 실제 선택 질문이 끼어들면 첫 엔터도 멈춘다.
+      // 사용자가 질문의 예시 자체를 입력 중인 경우는 입력 칸의 원문으로 구별한다.
+      const screen = this.screenText(id, 40, true);
+      if (hasChoicePrompt(screen, text)) {
+        if (this.hooks.official) st.sending = false;
+        log('선택을 기다리는 화면으로 바뀌어 대화 전송용 Enter를 보내지 않음');
+        return;
+      }
       try { st.pty.write('\r'); } catch { return; }
       setTimeout(() => verify(n), ENTER_VERIFY_MS);
     };
@@ -630,8 +671,9 @@ export class SessionManager {
     const rec = this.sessions.get(id); const st = this.live.get(id);
     if (!rec || !st || st.dropping) return;
     st.timer = null;
-    const tail = this.screenText(id, 14);
-    const lines = tail.split('\n');
+    const screen = this.screenText(id, 40, true);
+    const lines = screen.split('\n').slice(-14);
+    const tail = lines.join('\n');
     const spinner = lines.map(l => l.match(SPINNER_RE)).find(Boolean);
     // 화면 맨 아래 4줄 안에 "빈 입력 프롬프트"(❯ › > 만 있는 줄; 입력틀 테두리·상태줄이 그 아래 1~3줄)가 보이면 대기가 우선 —
     // 승인 대화상자는 입력틀을 통째로 덮으므로 빈 프롬프트가 보이면 확인 요청이 아니다. 사용자가 보낸 글의 메아리("> 좋아 …")는 빈 줄이 아니라 안 걸린다.
@@ -641,12 +683,16 @@ export class SessionManager {
     // → 첫 요청을 물음 위에 붙여넣고 친 Enter 가 「1. Update now」를 골라 코덱스가 스스로 업데이트한 뒤 끝났다(방금 만든 대화가 사라짐). 검사 = npm run verify:codex-update
     // 화면 신호가 다른 에이전트(안티그래비티)는 어댑터의 판정을 쓴다(2026-11-23). 클로드 · 코덱스는 아래 공용 판정 그대로.
     const scr = strictAdapter(rec.agent)?.screen;
-    let status = scr ? scr.status(tail, lines) : ((WORKING_RE.test(tail) || spinner) ? 'busy' : (promptNear ? 'idle' : ((ATTENTION_RE.test(tail) || CODEX_UPDATE_PROMPT_RE.test(tail)) ? 'attention' : (PROMPT_RE.test(tail) ? 'idle' : 'busy'))));
+    // 선택지나 조작 안내가 여러 줄이면 질문이 마지막 14줄 밖으로 밀릴 수 있다.
+    const choosing = hasChoicePrompt(screen);
+    let status = choosing ? 'attention' : scr ? scr.status(tail, lines) : ((WORKING_RE.test(tail) || spinner) ? 'busy' : (promptNear ? 'idle' : ((ATTENTION_RE.test(tail) || CODEX_UPDATE_PROMPT_RE.test(tail)) ? 'attention' : (PROMPT_RE.test(tail) ? 'idle' : 'busy'))));
     // v2.73(2026-09-21): 화면 글자로는 '대기'라도 대화 기록의 차례가 아직 열려 있으면(도구 결과 대기·요청 직후) 바쁨으로 둔다.
     // 도구 출력에 섞인 `>` 줄·빈 프롬프트 줄 때문에 진행 중인 세션을 "작업 완료"로 알린 사건(2026-09-20 사용자 실측)의 교차 확인.
     // 기록이 답 글로 끝나 있으면(null) 화면 판정을 그대로 믿는다 — 기록이 잠시 뒤처져도 다음 폴링에서 따라잡는다.
     if (status === 'idle' && rec.status === 'busy' && this.hooks.turnOpen?.(id) === true) { status = 'busy'; st.turnHold = (st.turnHold || 0) + 1; }
     else st.turnHold = 0;
+    // 계정을 바꿔 이어 연 클로드의 "다른 계정의 대화" 물음에는 데몬이 대신 답한다(아래 answerAccountCopy) — 답하는 동안은 확인 필요(노란불 · 확인 카드)로 올리지 않는다
+    if (status !== 'idle' && this.answerAccountCopy(id, rec, st)) status = 'busy';
     this.setStatus(id, status);
     // 코덱스 시작 시 "Update available … 1. Update now / 2. Skip / 3. Skip until next version" 물음 → 2(이번만 건너뜀)로 자동 응답.
     // 실제 업데이트는 코덱스 SessionStart 훅(_agent\claude\scripts\codex-autoupdate.ps1)이 같은 세션에서 배경 설치한다(사용자 규칙 2026-09-10).
@@ -656,7 +702,10 @@ export class SessionManager {
       return;
     }
     // 확인 카드(v2.43): 노란불이면 화면 글자에서 질문·선택지를 뽑아 rec.prompt 에 두고 방송한다(같은 내용이면 조용). 꺼지면 setStatus 가 비운다.
-    if (status === 'attention') { const p = parseApproval(this.screenText(id, 40)); const adKeys = strictAdapter(rec.agent); this.setPrompt(id, adKeys?.promptKeys ? adKeys.promptKeys(p) : p); } // v2.50: 대화상자가 14줄보다 길 수 있어(계획 승인·질문 5개+설명) 40줄을 읽힌다
+    if (status === 'attention') {
+      const p = parseApproval(screen), ad = strictAdapter(rec.agent);
+      this.setPrompt(id, ad?.promptKeys ? ad.promptKeys(p) : p);
+    }
     // 진행 문구: 스피너 줄의 동사("Propagating…")를 우선 쓰고, 없으면 옛 형식(스피너와 안내가 한 줄)에서 뽑는다
     const actLine = status === 'busy' ? (lines.find(l => WORKING_RE.test(l)) || '') : '';
     // 스피너 문구만 남긴다: 상태줄(⏵⏵ bypass permissions…, ← for agents, shift+tab to cycle)과 스피너 글리프 제거
@@ -664,22 +713,75 @@ export class SessionManager {
     const act = status === 'busy' ? (scr ? scr.activity(lines) : (spinner ? spinner[1].trim() : legacy)) : '';
     if (act !== st.activity) { st.activity = act; this.hooks.onActivity?.(id, act); }
     if (status === 'busy' && !st.timer) st.timer = setTimeout(() => this.idleCheck(id), BUSY_WINDOW_MS);
+    if (status !== 'busy') this.hooks.official?.failed(rec,st,lines);
     if (status === 'idle' && st.pendingPrompt && !st.promptSent) { // 첫 요청문: 프롬프트가 처음 보일 때 1회
       st.promptSent = true; const text = st.pendingPrompt; st.pendingPrompt = '';
-      setTimeout(() => { try { this.send(id, text, { first: true }); } catch (e) { this.hooks.onLog?.(`${id} first send failed: ${e?.message || e}`); } }, 300);
+      if(this.hooks.official)st.sending=true;
+      setTimeout(() => { if(this.live.get(id)!==st)return; try { this.send(id, text, { first: true }); } catch (e) { st.sending=false; this.hooks.onLog?.(`${id} first send failed: ${e?.message || e}`); } }, 300);
     }
   }
-  screenText(id, n = 14) {
+  /**
+   * 계정을 바꿔 이어 연 클로드가 띄우는 물음 두 개("This session belongs to another account" → "Copy this session to <메일>?")에 대신 답한다
+   * (2026-12-14 사용자 지정 "세션 도중 다른 계정으로 바꿔도 무조건 이어서 작업하는 것이니 터미널에서 묻지 말고 바로 이어서").
+   * 지킬 것: ① 화면의 메일이 **사용자가 대시보드에서 고른 계정**과 같을 때만 답한다(다르거나 모르면 손대지 않는다 — 노란불로 두고 사용자가 답한다)
+   *          ② 두 물음 모두 처음 위치가 "끝내기 · 돌아가기"라 Enter 만 치면 대화가 닫힌다 → 화살표를 한 칸씩 옮기고, 커서가 목표("복사해서 계속" · "계속")에 있는 것을
+   *             **두 번 이어서** 본 뒤에만 Enter 를 친다 ③ 키 입력은 간격을 두고, 한 프로세스에 정해진 횟수까지만(넘으면 사용자에게 넘긴다).
+   * 답하면 클로드코드가 새 번호의 기록(옛 대화의 사본)을 만든다 → agents/claude.mjs watchAccountCopy 가 카드를 그 기록으로 옮긴다. 검사 = npm run verify:account-copy
+   * @returns {boolean} 대신 답하는 중인가(참이면 이번 판정을 "작업 중"으로 둔다)
+   */
+  answerAccountCopy(id, rec, st) {
+    const ad = adapterOrDefault(rec.agent);
+    if (!ad?.accountCopyPrompt || !this.hooks.official?.selectedEmail) return false;
+    const ask = ad.accountCopyPrompt(this.screenText(id, 14).split('\n'));
+    if (!ask) { st.copyOnTarget = 0; return false; }
+    let mine = null; try { mine = this.hooks.official.selectedEmail(ad.id); } catch {}
+    if (!mine || String(mine).toLowerCase() !== ask.email.toLowerCase()) {
+      if (!st.copyDeclined) { st.copyDeclined = true; this.hooks.onLog?.(`${id} account copy prompt: 화면의 계정이 고른 계정과 달라 대신 답하지 않음(사용자 확인 대기)`); }
+      return false;
+    }
+    if ((st.copyKeys || 0) >= ACCOUNT_COPY_KEY_MAX) {
+      if (!st.copyGaveUp) { st.copyGaveUp = true; this.hooks.onLog?.(`${id} account copy prompt: 키 입력 ${ACCOUNT_COPY_KEY_MAX}번으로도 넘어가지 않아 사용자에게 넘김`); }
+      return false;
+    }
+    // 다음 확인은 이 물음 전용 타이머로 잡는다(평소의 화면 확인 타이머를 먼저 지워 확인이 겹쳐 돌지 않게)
+    const again = () => { clearTimeout(st.copyTimer); st.copyTimer = setTimeout(() => { if (this.live.get(id) !== st || st.dropping) return; clearTimeout(st.timer); this.idleCheck(id); }, ACCOUNT_COPY_STEP_MS); st.copyTimer.unref?.(); };
+    const now = Date.now();
+    if (now - (st.copyKeyAt || 0) < ACCOUNT_COPY_STEP_MS - 20) { again(); return true; } // 방금 친 키가 화면에 반영되기를 기다린다
+    // Enter 를 친 물음이 아직 화면에 남아 있으면(다음 화면으로 넘어가는 데 1~2초) 같은 물음에 Enter 를 또 치지 않는다 — 늦게 닿은 Enter 가 다음 물음의 처음 위치(돌아가기)를 고른다
+    if (st.copyEnter && st.copyEnter.stage === ask.stage && now - st.copyEnter.at < ACCOUNT_COPY_STEP_MS * 12) { again(); return true; }
+    let key;
+    if (ask.move !== 0) { st.copyOnTarget = 0; key = ask.move > 0 ? '\x1b[B' : '\x1b[A'; }
+    else if ((st.copyOnTarget = (st.copyOnTarget || 0) + 1) < 2) { again(); return true; } // 목표 위에 있는 것을 한 번 더 본 뒤에 Enter
+    else { st.copyOnTarget = 0; key = '\r'; st.copyEnter = { stage: ask.stage, at: now }; this.hooks.onLog?.(`${id} account copy prompt ${ask.stage}/2 → ${ask.stage === 1 ? 'copy to the selected account and continue' : 'continue'}`); }
+    st.copyKeys = (st.copyKeys || 0) + 1; st.copyKeyAt = now;
+    try { st.pty.write(key); } catch {}
+    again();
+    return true;
+  }
+  screenText(id, n = 14, joinWrapped = false) {
     const st = this.live.get(id); if (!st) return '';
     const buf = st.screen.buffer.active; const lines = [];
-    for (let y = 0; y < st.screen.rows; y++) { const l = buf.getLine(y)?.translateToString(true) ?? ''; if (l.trim()) lines.push(l); }
+    let afterFrame = false; // 바로 윗줄이 구분선 · 상자 테두리로 끝났는가
+    for (let y = 0; y < st.screen.rows; y++) {
+      const row = buf.getLine(y);
+      if (!row) continue;
+      // 창 너비 때문에 잘린 단어와 경로는 붙인다. 프로그램이 직접 넣은 줄바꿈은 남긴다.
+      // 구분선 · 상자 테두리로 끝나는 줄은 잘린 낱말이 아니므로 다음 줄과 붙이지 않는다(FRAME_END_RE 의 설명).
+      const frame = joinWrapped && FRAME_END_RE.test(row.translateToString(true));
+      const wrap = joinWrapped && !frame && buf.getLine(y + 1)?.isWrapped;
+      const line = row.translateToString(!wrap);
+      if (joinWrapped && row.isWrapped && !afterFrame && lines.length) lines[lines.length - 1] += line;
+      else if (line.trim()) lines.push(line);
+      afterFrame = frame;
+    }
     return lines.slice(-n).join('\n');
   }
   /** 새 세션 이름 짓기(비동기): 헤드리스 Haiku → 실패하면 첫 요청문 한 줄. 끝나면 titlePending을 내린다. */
   nameSession(id, prompt) {
     const log = (m) => this.hooks.onLog?.(`${id} ${m}`);
     const rec0 = this.sessions.get(id);
-    generateTitle(prompt, { log, agent: rec0?.agent, model: rec0?.model }).then((t) => {
+    const generate = base => generateTitle(prompt, { log, agent: rec0?.agent, model: rec0?.model, base });
+    (this.hooks.official ? this.hooks.official.run(rec0?.agent,generate) : generate()).then((t) => {
       const rec = this.sessions.get(id); if (!rec) return;
       rec.titlePending = false;
       const changed = this.setTitle(id, t, 'gen') || (!rec.title && this.setTitle(id, titleFromPrompt(prompt), 'first'));
@@ -717,7 +819,7 @@ export class SessionManager {
     const st = this.live.get(id);
     const done = rec.status === 'busy' && status !== 'busy' && !!st?.worked;
     // v2.73: 전환마다 화면 마지막 줄들을 로그에 남긴다 — 오판의 원인을 나중에 되짚을 수 있게(2026-09-20 사건 때는 근거가 없었다).
-    if (st) { let tail = ''; try { tail = this.screenText(id, 4).split('\n').map(l => l.trim()).filter(Boolean).slice(-3).join(' ⏎ ').slice(0, 160); } catch {} this.hooks.onLog?.(`${id} status ${rec.status}→${status}${done ? ' (done)' : ''}${st.turnHold ? ` hold=${st.turnHold}` : ''} | ${tail}`); }
+    if (st && !this.hooks.official) { let tail = ''; try { tail = this.screenText(id, 4).split('\n').map(l => l.trim()).filter(Boolean).slice(-3).join(' ⏎ ').slice(0, 160); } catch {} this.hooks.onLog?.(`${id} status ${rec.status}→${status}${done ? ' (done)' : ''}${st.turnHold ? ` hold=${st.turnHold}` : ''} | ${tail}`); }
     rec.status = status; this.hooks.onStatus?.(id, status, done ? { done: true } : undefined);
     if (status !== 'attention') this.setPrompt(id, null);
   }
@@ -733,6 +835,7 @@ export class SessionManager {
   write(id, data, { typed = false } = {}) {
     const st = this.live.get(id); if (!st) throw new Error(`session not live: ${id}`);
     if (st.dropping) return; // 터미널 연결이 끊겨 다시 잇는 몇 초 동안의 키는 버린다(닿을 곳이 없다)
+    if(this.hooks.official && !/^[\x03\x1b]$/.test(data)) this.hooks.official.assertLive(this.sessions.get(id),st);
     // 새 호스트(bundled)의 대화: 화면 쪽 터미널이 프로그램의 질문에 스스로 답한 덩어리는 버린다 — 답은 데몬의 머리 없는 화면이 이미 했다(wire).
     // 그대로 보내면 같은 답이 두 번 가고, 터미널 보기를 열 때 다시 그리는 옛 출력에 대한 답은 입력창에 글자로 들어간다. 기본 호스트의 대화는 건드리지 않는다.
     // 사람이 친 키와 글자가 같은 꼴(조합 키 + F3)은 화면이 "친 키"라고 표시했을 때 키로 보낸다(표시 없으면 터미널이 스스로 낸 답).
@@ -741,7 +844,17 @@ export class SessionManager {
     // 화살표 뒤에 바로 Enter 가 붙은 한 덩어리(확인 카드의 "↓ + Enter" — 폴더 신뢰 물음·코덱스 샌드박스 물음)는 CLI 의 입력기가
     // 한 청크를 한 키로 읽어 Enter 를 버린다(2026-09-19 실제 사용자 실측: 눌러도 선택이 안 됨). 화살표를 먼저 보내고 Enter 는 잠깐 뒤에.
     const parts = splitArrowEnter(data);
-    if (parts) { st.pty.write(parts[0]); setTimeout(() => { try { st.pty.write(parts[1]); } catch {} }, 160); return; }
+    if (parts) {
+      st.pty.write(parts[0]);
+      setTimeout(() => {
+        if (this.live.get(id) !== st || st.dropping) return;
+        try {
+          this.hooks.official?.assertLive(this.sessions.get(id), st);
+          st.pty.write(parts[1]);
+        } catch {}
+      }, 160);
+      return;
+    }
     st.pty.write(data);
   }
   resize(id, cols, rows) { const st = this.live.get(id); if (st && !st.dropping && cols > 0 && rows > 0) { st.pty.resize(Math.floor(cols), Math.floor(rows)); st.screen.resize(Math.floor(cols), Math.floor(rows)); } }

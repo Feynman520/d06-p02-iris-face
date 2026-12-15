@@ -5,6 +5,8 @@
 // onEscape: 메인이 before-input-event로 잡은 Esc를 받는다(초점이 미리보기 iframe 안이라 페이지 keydown이 안 올 때도 중단이 되게, 2026-09-10).
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('irisHost', {
+  connectCodex: (id,sameAccountOnly=false) => ipcRenderer.invoke('iris:connect-codex',id,id===null?'first':sameAccountOnly?'reauth':'connect'),
+  linkCodex: (id) => ipcRenderer.invoke('iris:connect-codex',id,'link'),
   refocus: () => ipcRenderer.invoke('iris:refocus'),
   onEscape: (cb) => { ipcRenderer.on('iris:escape', () => { try { cb(); } catch {} }); },
   onAbout: (cb) => { ipcRenderer.on('iris:about', () => { try { cb(); } catch {} }); }, // 트레이 메뉴 "IRIS-Face 정보…" → 페이지의 정보 대화상자(2026-09-10 각인)

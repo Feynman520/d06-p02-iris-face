@@ -10,20 +10,65 @@
    - 번호 없는 선택지(폴더 신뢰 물음 `❯ No, exit` / `  Yes, I trust this folder`): 숫자 키가 없으므로
      키 = 화살표(↓/↑ × 거리) + Enter 를 한 번에 보낸다(실측 OK). 기본 선택이 "No, exit"라 Enter 만 보내면 세션이 꺼진다.
    - `(y/n)` 한 줄 물음 → y·n. 그 밖(모르는 형식) → raw: 원문 + Enter/Esc + 글 입력칸(화면이 붙인다).
-   노란불 자체는 ATTENTION_RE(sessions.mjs)가 켜므로 여기서 판정하지 않는다. */
+   세 프로그램에서 공통으로 나타나는 선택 화면은 hasChoicePrompt로 먼저 확인한다. */
 
 const ESC = '\x1b', ENTER = '\r', TAB = '\t', UP = '\x1b[A', DOWN = '\x1b[B';
-const MARK = '(?:❯|›|»|▶|▌|>)';
+const MARK = '(?:❯|›|»|▶|▌|▸|❱|>)';
 const NUMBERED_RE = new RegExp(`^(\\s*)(${MARK})?\\s*(\\d{1,2})[.)]\\s+(?:\\[([ x✔✓●])\\]\\s+)?(\\S.*?)\\s*$`);
 const LETTERED_RE = new RegExp(`^(\\s*)(${MARK})?\\s*(\\S.*?)\\s*\\((y|n|a|s|esc|enter)\\)\\s*$`, 'i');
 const MARKED_RE = new RegExp(`^(\\s*)(${MARK})\\s+(\\S.*?)\\s*$`);
-const YN_RE = /\((y\/n|Y\/n|y\/N)\)|\[(y\/n|Y\/n|y\/N)\]/;
+const YN_RE = /[(\[]\s*y\s*\/\s*n\s*[)\]]\s*[:?]?\s*$/i;
+const EMPTY_INPUT = new RegExp('^\\s*'+MARK+'\\s*$');
+const PLAN_NUMBER = /^Enter plan number \(1-([1-9]\d?), or q to cancel\):$/i;
+const NAVIGATION = /^(?:[↑↓←→/ ]+(?:\s*(?:\/\s*tab\s+)?(?:navigate|change option|to navigate|select|to select|to change|to move)\b|$)|(?:navigate|tab amend|ctrl\+g edit\/expand command)\b|(?:press )?enter (?:to )?(?:submit|select|confirm|continue|choose|accept|apply|approve|proceed|send|answer)\b|space (?:to )?(?:select|toggle)\b|tab (?:to )?(?:switch|change|navigate|next)\b|press a number to choose\b)/i;
+const HOTKEY_RE = /^\s*\[(y|n|a|s|esc|enter)\]\s+(\S.*)$/i;
 const BORDER_ONLY_RE = /^[\s╭╮╰╯┌┐└┘├┤│┃|]*$/;
 const DIVIDER_RE = /^[\s╭╮╰╯┌┐└┘├┤─━═╌▔▁]{8,}.*$/; // 상자 위·아래 모서리 줄(╭──╮)도 경계   // 가로줄(대화상자 위·아래 경계). 오른쪽에 작업 이름이 붙기도 한다(`──── create-hello-file ─`)
-const STATUS_LINE_RE = /⏵⏵|⏸ manual mode|bypass permissions|shift\+tab to cycle|← for agents|esc to interrupt|ctrl\+c to interrupt|Enter to confirm|Esc to cancel|Enter to select|Tab to next|Tab to amend|Tab\/Arrow keys|↑\/↓ to navigate|Press enter to continue|ctrl\+g to edit|shift\+tab to approve|Security guide|\? for shortcuts/i;
+const STATUS_LINE_RE = /^\s*(?:⏵⏵|⏸ manual mode|bypass permissions|shift\+tab to cycle|← for agents|esc to interrupt|ctrl\+c to interrupt|Enter to confirm|Esc to cancel|Enter to select|Tab to next|Tab to amend|Tab\/Arrow keys|↑\/↓ to navigate|Press enter to continue|ctrl\+g to edit|shift\+tab to approve|Security guide|\? for shortcuts)/i;
 const TABS_RE = /(?:^|\s)[☐☒]\s+\S/;                     // AskUserQuestion 머리줄: `←  ☐ Color  ☒ Fruit  ✔ Submit  →`
 const TAB_ITEM_RE = /([☐☒])\s+([^☐☒✔←→]+?)(?=\s{2,}|\s*$)/g;
-const QUESTION_MAX_LINES = 18, QUESTION_MAX_CHARS = 1600, MAX_DESC = 2;
+const QUESTION_MAX_LINES = 18, QUESTION_MAX_CHARS = 1600, MAX_DESC = 12;
+
+/** 끝에 실제 입력 칸이 보이면 본문의 질문 예시를 무시한다.
+ *  "esc to cancel"이나 "? for shortcuts"가 남아 있어도 선택 목록과 조작 안내가 함께 있으면 질문이다. */
+function menuLines(text) {
+  return String(text ?? '').split('\n').map(cleanLine).filter(l => l !== null).flatMap(l =>
+    typeof l === 'string' && HOTKEY_RE.test(l) ? l.split(/\s+(?:[·|]\s+)?(?=\[(?:y|n|a|s|esc|enter)\]\s+)/i) : [l]);
+}
+const footer = l => STATUS_LINE_RE.test(l) || NAVIGATION.test(l.trim());
+export function hasChoicePrompt(text, draft = '') {
+  const lines = menuLines(text).filter(l => typeof l === 'string');
+  const last = lines.at(-1)?.trim() || '';
+  if (!last || lines.slice(-4).some(l => EMPTY_INPUT.test(l))) return false;
+  if (draft) {
+    // 입력 칸에 사용자가 방금 붙인 글이 그대로 보이는 경우만 제외한다. ‘1’은 ‘1. 허용’과 다르다.
+    const end = lines.findLastIndex(l => !footer(l));
+    const at = lines.slice(0,end+1).findLastIndex(l => MARKED_RE.test(l));
+    if (at >= 0) {
+      const visible = [lines[at].match(MARKED_RE)[3], ...lines.slice(at+1,end+1)].join(' ');
+      if (visible.trim().replace(/\s+/g,' ') === draft.trim().replace(/\s+/g,' ')) return false;
+    }
+  }
+  if (PLAN_NUMBER.test(last) || YN_RE.test(last)) return true;
+  const nav = lines.slice(-7).some(l => NAVIGATION.test(l.trim()));
+  const body = lines.filter(l => !footer(l));
+  if (YN_RE.test(body.at(-1)?.trim() || '')) return true;
+  // 질문 제목이 화면 위에 남아 있더라도 맨 아래에 선택할 항목이 없으면 이미 지나간 질문이다.
+  const end = body.findLastIndex(l => parseOption(l));
+  if (end === body.length - 1 && end > 0 && HOTKEY_RE.test(body[end]) && HOTKEY_RE.test(body[end - 1])) return true;
+  const isTitle = l => !MARKED_RE.test(l) && /^(?:Question \d+\s*\/\s*\d+|Requesting permission for:|(?:Do you |Would you like to |Can I |Allow |Trust |Run |Accept |Approve ).+\?|(?:←\s*)?[☐☒]\s+)|[?？]$/i.test(l.trim());
+  const title = body.some(isTitle);
+  if (!nav && !title) return false;
+  if (end >= 0 && end >= body.length - 3) {
+    const options = body.map(parseOption).filter(Boolean);
+    if (options.length >= 2 && (nav || options.some(o => o.selected) || options.every(o => o.style === 'lettered'))) return true;
+  }
+  const marked = collectMarked(body);
+  // 맨 앞에 커서가 있는 여러 줄짜리 대화 입력은 선택지가 아니다. 안내나 별개의 질문 줄이 필요하다.
+  return !!marked && marked.top + marked.block.length === body.length &&
+    (nav || (marked.top > 0 && isTitle(body[marked.top - 1]))) &&
+    !marked.block.some(o => /^\[(?:Image #\d+|첨부 파일)\]/i.test(o.label));
+}
 
 /** 상자 좌우 세로줄을 걷어낸 한 줄. 상자만 있는 줄·빈 줄은 null, 가로줄은 {divider:true}. */
 function cleanLine(raw) {
@@ -40,6 +85,8 @@ function parseOption(l) {
   if (m) return { indent: m[1].length, selected: !!m[2], key: m[3], hotkey: m[3], label: m[5], checked: m[4] == null ? null : m[4] !== ' ', style: 'numbered' };
   m = l.match(LETTERED_RE);
   if (m) return { indent: m[1].length, selected: !!m[2], key: keyFor(m[4]), hotkey: m[4].toLowerCase(), label: `${m[3]} (${m[4]})`, checked: null, style: 'lettered' };
+  m = l.match(HOTKEY_RE);
+  if (m) return { indent: 0, selected: false, key: keyFor(m[1]), hotkey: m[1].toLowerCase(), label: m[2], checked: null, style: 'lettered' };
   return null;
 }
 
@@ -91,9 +138,23 @@ function questionRegion(body, top) {
   const floor = Math.max(0, top - QUESTION_MAX_LINES);
   let start = -1;
   for (let i = top - 1; i >= floor; i--) if (typeof body[i] !== 'string') { start = i + 1; break; }
-  if (start < 0) { // 가로줄이 없는 대화상자(코덱스): 첫 물음 줄부터 — 그 위는 대화 기록이다
+  if (start < 0) { // 가로줄이 없는 대화상자(코덱스)는 가장 가까운 질문과 그 질문의 제목부터 읽는다.
     start = floor;
-    for (let i = floor; i < top; i++) if (typeof body[i] === 'string' && /\?(\s|$)/.test(body[i])) { start = i; break; }
+    let question = false;
+    for (let i = top - 1; i >= floor; i--) {
+      if (typeof body[i] !== 'string') break;
+      const line=body[i].trim();
+      if (/^(?:Bash command|Requesting permission for:|Accessing workspace:|Reset quota|Review your answers|Question \d+\s*\/\s*\d+.*|(?:←\s*)?[☐☒]\s+.+)$/i.test(line)) {
+        start=i; break;
+      }
+      if (question && /^>\s*You are in\s+\S/i.test(line) && /trust the contents/i.test(body[start])) { start=i; break; }
+      if (parseOption(line)) break;
+      if (question && /^(?:Ready to submit|Submit your answers)/i.test(body[start].trim()) && /^[●•→]/.test(line)) continue;
+      if (/[?？](\s|$)/.test(line)) {
+        if (question) break;
+        question=true; start=i;
+      }
+    }
   }
   let lines = body.slice(start, top).filter(l => typeof l === 'string');
   const text = lines.join('\n');
@@ -108,10 +169,10 @@ function questionRegion(body, top) {
 
 function classify(regionText, options, tabs) {
   if (/Review your answers|Ready to submit/i.test(regionText)) return 'review';
-  if (tabs) return 'ask';
-  if (/trust/i.test(regionText) && /folder|directory|files/i.test(regionText)) return 'trust';
+  if (tabs || /^Question \d+\s*\/\s*\d+/im.test(regionText.trim())) return 'ask';
+  if (/trust/i.test(regionText) && /folder|directory|files|project/i.test(regionText)) return 'trust';
   if (/Here is Claude's plan|written up a plan|Ready to code/i.test(regionText)) return 'plan';
-  if (/Bash command|Edit file|Write file|Create file|Read file|Do you want to proceed|Would you like to (?:run|make|allow)|requires approval|Apply proposed/i.test(regionText)) return 'permission';
+  if (/Bash command|Edit file|Write file|Create file|Read file|Do you want to proceed|Would you like to (?:run|make|allow|grant)|requires approval|Apply proposed|Requesting permission for:|Run this command\?|Accept this file edit\?|Allow (?:access to|creation of|calling this)/i.test(regionText)) return 'permission';
   if (/Update available/i.test(regionText)) return 'update';
   return 'generic';
 }
@@ -125,11 +186,24 @@ function parseTabs(line) {
 /** @returns {{kind:'choice'|'yn'|'raw', dialog:string, title:string, body:string, question:string, tabs:null|{label,done}[], multi:boolean,
  *            options:{key:string,hotkey:string,label:string,desc:string,selected:boolean,checked:boolean|null}[], actions:{key:string,hotkey:string,label:string}[]}} */
 export function parseApproval(text) {
-  const all = String(text ?? '').split('\n').map(cleanLine).filter(l => l !== null);
-  const body = all.filter(l => typeof l !== 'string' || !STATUS_LINE_RE.test(l));
+  const all = menuLines(text);
+  const plan = typeof all.at(-1)==='string' && PLAN_NUMBER.exec(all.at(-1).trim());
+  if (plan) {
+    // 대화용 터미널이 직접 묻는 경우에도 로그인 주소나 계정 주소가 선택 상자에 섞이지 않게 한다.
+    const count=Number(plan[1]), rows=all.slice(-count-1,-1);
+    const options=rows.map((line,i)=>{
+      const row=typeof line==='string' && parseOption(line);
+      if(!row || row.key!==String(i+1) || /@|https?:|[?&]|\bstate=/i.test(row.label))return null;
+      return {key:row.key+ENTER,hotkey:row.key,label:row.label,desc:'',selected:false,checked:null};
+    });
+    const cancel={key:'q'+ENTER,hotkey:'q',label:'취소'};
+    return {kind:'choice',dialog:'generic',title:'안티그래비티',body:'',question:'사용할 요금제를 선택해 주세요.',
+      tabs:null,multi:false,options:options.length===count && options.every(Boolean)?options:[],actions:[cancel],cancelKey:cancel.key};
+  }
+  const body = all.filter(l => typeof l !== 'string' || !footer(l));
   let { block, top } = collectBlock(body);
   const numberedOk = block.length >= 2 && block.every(o => o.style === 'numbered') && block.every((o, k) => Number(o.key) === k + 1);
-  const letteredOk = block.length >= 2 && block.every(o => o.style === 'lettered');
+  const letteredOk = block.length >= 2 && block.every(o => o.style === 'lettered') && new Set(block.map(o => o.key)).size === block.length;
   let marked = null;
   if (!numberedOk && !letteredOk) { marked = collectMarked(body); if (marked) ({ block, top } = marked); }
   if (numberedOk || letteredOk || marked) {
@@ -138,7 +212,7 @@ export function parseApproval(text) {
     const tabs = tabLine ? parseTabs(tabLine) : null;
     const lines = tabLine ? region.slice(region.indexOf(tabLine) + 1) : region;
     const options = block.map(({ key, hotkey, label, desc, selected, checked }) => ({ key, hotkey: hotkey || '', label, desc: desc || '', selected: !!selected, checked }));
-    if (!options.some(o => o.selected)) options[0].selected = true;
+    if (!letteredOk && !options.some(o => o.selected)) options[0].selected = true;
     const multi = options.some(o => o.checked !== null);
     const dialog = classify(lines.join('\n'), options, tabs);
     // 질문 = 영역의 마지막 물음표 줄(있으면). 그 위는 본문(명령·설명·계획), 첫 줄이 짧은 이름표면 제목.
@@ -148,14 +222,16 @@ export function parseApproval(text) {
     let rest = qi >= 0 ? [...lines.slice(0, qi), ...lines.slice(qi + 1)] : lines; // 물음 줄 아래의 보충(Description·Destination)도 본문에 남긴다
     let title = '';
     const t0 = (rest[0] || '').trim();
-    if (qi !== 0 && t0 && t0.length <= 40 && !/[.?!]$/.test(t0) && !/:./.test(t0) && (rest.length > 1 || dialog === 'permission')) { title = t0; rest = rest.slice(1); } // 제목은 물음보다 위에 있는 짧은 이름표(`Bash command`)
+    // 폴더를 확인할 수 있게 경로를 제목에 둔다. 본문은 신뢰 여부를 묻는 문장으로 시작한다.
+    if (dialog === 'trust' && /^>\s*You are in\s+\S/i.test(t0)) { title = t0; rest = rest.slice(1); }
+    else if (qi !== 0 && t0 && t0.length <= 40 && !/[.?!]$/.test(t0) && !/:./.test(t0) && (rest.length > 1 || dialog === 'permission')) { title = t0; rest = rest.slice(1); } // 제목은 물음보다 위에 있는 짧은 이름표(`Bash command`)
     const actions = [];
     if (multi) actions.push({ key: TAB, hotkey: 'Tab', label: '선택 완료 →' });
     return { kind: 'choice', dialog, title, body: trimText(rest), question, tabs, multi, options, actions };
   }
   const strings = body.filter(l => typeof l === 'string');
-  const yn = strings.slice(-QUESTION_MAX_LINES).find(l => YN_RE.test(l));
-  if (yn) return { kind: 'yn', dialog: 'generic', title: '', body: '', question: trimText(strings.slice(-QUESTION_MAX_LINES)), tabs: null, multi: false, options: [{ key: 'y', hotkey: 'y', label: 'Yes (y)', desc: '', selected: true, checked: null }, { key: 'n', hotkey: 'n', label: 'No (n)', desc: '', selected: false, checked: null }], actions: [] };
+  const yn = strings.at(-1);
+  if (yn && YN_RE.test(yn)) return { kind: 'yn', dialog: 'generic', title: '', body: '', question: trimText(questionRegion(body, body.length)), tabs: null, multi: false, options: [{ key: 'y', hotkey: 'y', label: 'Yes (y)', desc: '', selected: true, checked: null }, { key: 'n', hotkey: 'n', label: 'No (n)', desc: '', selected: false, checked: null }], actions: [] };
   const raw = all.filter(l => typeof l === 'string');
   return { kind: 'raw', dialog: 'generic', title: '', body: '', question: trimText(raw.slice(-12)), tabs: null, multi: false, options: [{ key: ENTER, hotkey: 'Enter', label: 'Enter', desc: '', selected: true, checked: null }, { key: ESC, hotkey: 'Esc', label: 'Esc', desc: '', selected: false, checked: null }], actions: [] };
 }

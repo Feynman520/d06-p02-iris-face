@@ -10,7 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { zipRead, zipOpenFile, zipEntryDataFile } from './zip.mjs';
+import { zipRead, zipOpenFile, zipEntryData, zipEntryDataFile } from './zip.mjs';
 import { verifyManifest, OFFICIAL_PUBLIC_KEYS } from './modsign.mjs';
 import { checkPaths, checkManifest } from './modinstall.mjs';
 import { ALLOWED_HOSTS, loadCatalog, CATALOG_FILE, mirrorUrl, fastMirror } from './catalog.mjs';

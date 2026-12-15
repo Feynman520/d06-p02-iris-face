@@ -59,24 +59,28 @@ window.Settings = (() => {
   function applyAll() { applyTheme(); applyMark(); applyFont(); applyName(); applyStage(); }
 
   // ---- 배터리 = 현재 우선(왕관) 계정의 **남은 주간 잔량**(100 − 사용률) ----
-  const left = (v) => v == null ? null : Math.max(0, Math.min(100, Math.round((1 - v) * 100)));
+  // 사용 비율을 남은 퍼센트로 되돌릴 때 6.5가 6.499999…로 바뀌는 오차를 없앤다.
+  const left = (v) => !Number.isFinite(v) || v<0 || v>1 ? null : Math.round((1 - v) * 100 + 1e-10);
+  const remainingLabel = v => left(v)==null ? '—' : v>0.99 && v<1 ? '1% 미만' : v>0 && v<0.01 ? '99% 초과' : left(v)+'%';
   const shortAcc = (a) => (a || '?').replace(/@.*/, '');
-  function battery(label, acc, v, title) {
-    const p = left(v); const lvl = p == null ? 'na' : p <= 15 ? 'bad' : p <= 40 ? 'warn' : 'ok';
-    return `<span class="batt ${lvl}" title="${esc(title)}"><span class="batt-label">${label}</span><span class="batt-body"><span class="batt-fill" style="width:${p ?? 0}%"></span></span><span class="batt-pct">${p == null ? '—' : p + '%'}</span></span>`;
+  function battery(label, acc, v, title, cached=false) {
+    const p = left(v); const lvl = window.IrisGate.quotaLevel(p);
+    return `<span class="batt ${lvl}" title="${esc(title)}"><span class="batt-label">${label}</span><span class="batt-body"><span class="batt-fill" style="width:${p ?? 0}%"></span></span><span class="batt-pct">${cached?'<span aria-label="마지막 확인값">◷ </span>':''}${remainingLabel(v)}</span></span>`;
   }
+  let limitsRequest=0;
   async function loadLimits() {
-    // TeamClaude 도구가 없는 PC(데몬 features.dashboard === false)면 배터리 자리를 통째로 숨긴다 — main.js 가 같은 신호로 Ctrl+D 서랍도 끈다.
-    if (health?.features?.dashboard === false) { $('#limits').hidden = true; $('#limits').innerHTML = ''; return; }
-    // 세 배터리(Claude · Codex · Antigravity)는 데몬의 판정(daemon/limits.mjs judgeLimits) 하나를 같은 규칙으로 그린다(2026-12-05 사용자 지정):
+    const request=++limitsRequest;
+    // IRIS Gate에서 알려 준 남은 사용량을 표시한다.
     //   연결된 계정 없음(none) = 그리지 않음 · 계정은 있는데 값을 못 읽음(unknown) = 빈 배터리 「—」 · 그 밖 = 남은 주간 % · 주간 한도를 다 쓰면 0%.
     // 안티그래비티만 따로 물어(/api/antigravity/status) 그리던 길은 없앴다 — 그 판정이 실패하면 0% 가 아니라 배터리가 사라졌다. 다시 만들지 않는다.
     try {
-      const r = await fetch('/api/limits'); const l = await r.json();
+      const r = await fetch('/api/limits',{cache:'no-store'});
+      if (!r.ok) throw Error('사용량을 확인하지 못했습니다.');
+      const l = await r.json();
+      if(request!==limitsRequest)return;
       const html = l ? BATTS.map(([key, label]) => batteryOf(label, key, l)).join('') : '';
-      // 그릴 배터리가 하나도 없어도(계정이 아직 없음) 누를 자리는 남긴다 — 이 단추가 대시보드(계정을 더하는 곳)의 입구다
-      $('#limits').innerHTML = html || '<span class="batt-off">대시보드</span>';
-    } catch { $('#limits').innerHTML = '<span class="batt-off">대시보드</span>'; }
+      $('#limits').innerHTML = html || '<span class="batt-off">IRIS Gate</span>';
+    } catch { if(request===limitsRequest) $('#limits').innerHTML = '<span class="batt-off">IRIS Gate</span>'; }
   }
   const BATTS = [['anthropic', 'Claude'], ['codex', 'Codex'], ['google', 'Antigravity']];
   const whenText = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '?'; };
@@ -85,10 +89,17 @@ window.Settings = (() => {
     // 옛 데몬(판정 표시 v 없음 — 화면만 새로 불린 때): 값이 있으면 %, 없으면 「—」 로 지금까지처럼
     const st = e ? (e.state || (e.d7 == null ? 'unknown' : 'ok')) : (l.v ? 'none' : (key === 'google' ? 'none' : 'unknown'));
     if (st === 'none') return '';
-    const tail = '  (누르면 사용량 대시보드)';
+    const tail = '  (누르면 IRIS Gate)';
     if (st !== 'ok') return battery(label, null, null, `${label} — ${e?.why === 'login' ? '연결된 계정의 로그인을 확인해야 합니다' : '연결된 계정의 주간 한도를 아직 읽지 못했습니다'}${tail}`);
     const L = (v) => v == null ? '?' : left(v) + '%';
     let tip;
+    if (health?.features?.officialGate) {
+      if (e.d7Reset>0 && e.d7Reset<=Date.now()) return battery(label,null,null,label+' — 주간 한도 초기화 시각이 지났습니다. 다시 확인해 주세요.'+tail);
+      const checked=e.usageAt?' · '+(e.cached?'마지막 확인 '+whenText(e.usageAt):new Date(e.usageAt).toTimeString().slice(0,8)+' 사용량 확인'):'';
+      const extra=Number.isFinite(e.h5) && (!e.h5Reset || e.h5Reset>Date.now())?' · 5시간 '+remainingLabel(e.h5):'';
+      const reset=e.d7Reset?' · '+whenText(e.d7Reset)+' 주간 초기화':'';
+      return battery(label, null, e.d7, label+' — 남은 주간 한도 '+remainingLabel(e.d7)+extra+checked+reset+tail,e.cached);
+    }
     if (e.spent) tip = `${label} — 주간 한도를 모두 썼습니다 · 다시 참 ${whenText(e.d7Reset)}`;
     else if (key === 'google' && Array.isArray(e.buckets) && e.buckets.length) tip = `계정 ${e.account || '?'} — 남은 한도: ${e.buckets.map((b) => `${b.group} ${b.window === '5h' ? '5시간' : b.window === 'weekly' ? '주간' : b.window} ${Math.round(b.remaining * 100)}%(다시 참 ${whenText(b.reset)})`).join(' · ')}`;
     else tip = `${e.blocked ? '계정' : '왕관 계정'} ${e.account || '?'} — 남은 잔량: 주간 ${L(e.d7)}${key === 'anthropic' ? ` · Fable 주간 ${L(e.d7Fable)}` : ''} · 5시간 ${L(e.h5)}`;
@@ -125,7 +136,7 @@ window.Settings = (() => {
     syncAgyPerm();
     syncAutoResume();
     renderMods();
-    renderAuth();
+    renderAccounts();
     renderUpdate();
     renderPlanner();
     renderNav();
@@ -135,7 +146,7 @@ window.Settings = (() => {
   // 2026-11-25: 옛 「알림」 묶음(notify)은 「알림 · 플래너」(planner)에 합쳤다 — 기억해 둔 마지막 묶음 · 다른 코드가 부르는 옛 이름은 새 묶음으로 읽는다.
   const paneOf = (p) => (p === 'notify' ? 'planner' : p);
   let pane = (() => { try { const p = paneOf(localStorage.getItem('iris.settings.pane')); return PANES.includes(p) ? p : 'design'; } catch { return 'design'; } })();
-  let modsSum = '';
+  let modsSum = '', accountsSum = '등록된 계정 보기';
   // 미리보기 캔버스는 「디자인」 묶음이 보일 때만 돌린다(다른 묶음에서 숨은 캔버스 11개가 GPU 를 쓰지 않게)
   function startPreviews() {
     destroyPreviews(); if (!open || pane !== 'design') return;
@@ -155,8 +166,7 @@ window.Settings = (() => {
     if (open && p === 'feedback') window.FeedbackView?.show();
     if (open && p === 'planner') loadPlannerUsage();
     if (open && p === 'about') window.NoticeBand?.loadCard(); // 「공지」 카드: 묶음을 열 때마다 받은 공지를 다시 읽는다(app/notice-band.js)
-    // 계정 · 보안을 열 때마다 사본이 1분보다 오래됐으면 데몬이 다시 읽는다(2026-11-25 신고: 재로그인 · 재시작 뒤에도 30분 가까이 「끊김」이 남았다).
-    if (open && p === 'account') loadAuth(false, true);
+    if (open && p === 'account') loadAccounts(); // 열 때마다 지금 등록된 계정을 다시 읽는다
   }
   // ---- 플래너(설계 조각 ⑧, 2026-11-23): 스위치 여덟 줄 + 딸린 값 · 잠시 조용히 · 사용량 한 줄 · 수첩 폴더 ----
   // 처음 값은 데몬 daemon/planner.mjs PLANNER_DEFAULTS 와 같아야 한다(verify:settings 가 대조). DEF 에 넣지 않는다 —
@@ -245,13 +255,7 @@ window.Settings = (() => {
     const plQ = plQuietMs();
     set('#st-sum-planner', plv('plannerEnabled') === false ? '꺼짐' : plQ ? `조용히 · ${clockWord(plQ)}까지` : `켜짐${plv('plannerCheck') === true ? ' · 준비 점검' : ''}`);
     set('#st-sum-mods', modsSum);
-    const items = auth?.info?.items || [], due = authDue(), hasAuth = !!(auth?.available || health?.features?.auth);
-    const nCl = items.filter(i => i.group !== 'iris' && i.provider !== 'codex').length, nCx = items.filter(i => i.group !== 'iris' && i.provider === 'codex').length;
-    set('#st-sum-account', !hasAuth ? '열쇠 감시 도구 없음 · 비밀 금고' : !items.length ? '열쇠 상태 확인 전' : due.length ? `갱신 필요 ${due.length}개` : `Claude ${nCl} · Codex ${nCx} · 모두 정상`);
-    const ba = $('#st-badge-account'); if (ba) { ba.hidden = !due.length; ba.textContent = String(due.length); ba.classList.toggle('bad', due.some(i => i.level === 'expired')); }
-    // IRIS Doctor 로 가는 안내 줄(누르면 검진표 창 — app/doctor.js): 재로그인이 필요한 계정이 있을 때 · 업데이트가 실패했을 때만. Doctor 가 없는 PC 에서는 CSS 가 숨긴다.
-    const dh = $('#st-doctor-hint'); if (dh) dh.hidden = !items.some(i => i.health === 'needs-login' || i.level === 'expired');
-    const du = $('#st-doctor-upd'); if (du) du.hidden = !(upd && (upd.checkError || upd.lastResult?.ok === false));
+    set('#st-sum-account', accountsSum);
     const dev = upd?.mode === 'dev', newV = !dev && upd?.headline?.version;
     set('#st-sum-about', newV ? `새 판 v${newV}` : `v${health?.version || '—'}${dev ? ' · 개발 폴더' : ''}`);
     const bu = $('#st-badge-about'); if (bu) { bu.hidden = !newV; bu.textContent = '새'; }
@@ -448,28 +452,6 @@ window.Settings = (() => {
     }
   }
 
-  // ---- 인증(v2.84, 2026-10-15 "Login expired" 사고): 로그인 열쇠별 만료일과 갱신 단추. 상태 원천 = 데몬 GET /api/auth · ws {type:'auth'}. ----
-  // 열쇠 값은 화면에 오지 않는다(데몬 auth.mjs). 곧 만료·만료가 있으면 설정(톱니) 단추에 점 + 하루 한 번 창 알림.
-  let auth = null, authBusy = false;
-  const AUTH_WORD = { ok: '정상', soon: '곧 만료', expired: '만료', unknown: '모름' };
-  // 화면 잠금(2026-11-27): 잠겨 있으면 구글(Antigravity) 계정은 경고 · 알림 대상이 아니다(데몬이 그 항목을 이미 빼고 보낸다 — 여기는 한 겹 더).
-  const authDue = () => (auth?.info?.items || []).filter(i => !i.optional && (i.level === 'soon' || i.level === 'expired') && !(i.provider === 'google' && agyInfo?.state === 'locked'));
-  function authBadge() {
-    const b = $('#btn-settings'); if (!b) return;
-    const due = authDue(); const bad = due.some(i => i.level === 'expired');
-    b.classList.toggle('auth-bad', bad); b.classList.toggle('auth-warn', !bad && due.length > 0);
-    b.title = due.length ? `설정 (Ctrl+,) — 로그인 갱신 필요 ${due.length}개` : '설정 (Ctrl+,)';
-  }
-  function authNotice() {
-    const due = authDue(); if (!due.length) return;
-    const key = `${new Date().toISOString().slice(0, 10)}|${due.map(i => `${i.id}=${i.level}`).join(',')}`;
-    try { if (localStorage.getItem('iris.auth.noticed') === key) return; localStorage.setItem('iris.auth.noticed', key); } catch {}
-    const sub = due.map(i => i.level === 'expired' ? `${i.label} 만료` : `${i.label} D-${i.daysLeft}`).join(' · ');
-    Notify.push({ title: '로그인 갱신 필요', sub: `${sub} — 설정 → 계정·보안에서 갱신`, status: 'attention', force: true });
-  }
-  // 넷째 카드 = 안티그래비티(2026-11-23 · 2026-11-25 계정 줄을 이 카드로 옮김). 중계기가 돌려 쓰는 구글 계정(목록의 provider 'google')을 줄로 보이고,
-  // 데몬이 agy 에게 물은 판정 줄은 정상이 아닐 때(또는 계정 줄이 없을 때)만 보인다. 구글 계정은 중계기가 스스로 갱신하므로 정상인 줄에는 단추가 없다 —
-  // 끊긴 줄만 「대시보드에서 다시 로그인」(코드를 붙여 넣는 걸음이 있어 대시보드의 「＋ Antigravity 계정」 길을 그대로 쓴다).
   let agyInfo = null;
   /** 세션 기본값의 Antigravity 권한 카드(2026-11-25): 목록은 데몬만 준다(화면 쪽 사본 없음 — 데몬이 모르는 값을 고르게 하지 않는다).
    *  목록이 없거나(다시 켜기 전의 옛 데몬) 프로그램이 없는 PC(상태 missing)면 숨긴다. 저장된 값이 목록에 없으면 처음 값(전부 허용)으로 보인다.
@@ -498,119 +480,30 @@ window.Settings = (() => {
   /** 안티그래비티 화면 잠금인가(데몬의 판정 state = locked — daemon/agents/antigravity.lock.mjs). 판정을 아직 못 읽었으면 아니다. */
   const agyLocked = () => agyInfo?.state === 'locked';
   const AGY_SOON = '곧 열립니다', AGY_SOON_TIP = 'Antigravity 는 준비 중입니다. 곧 열립니다.';
-  function agyRow(i) {
-    const cur = agyInfo?.state === 'ok' && agyInfo.account && agyInfo.account === i.label;
-    // 낱말은 대시보드와 같게(2026-11-25): 정상 / 확인 중 / 재로그인 필요. 확인 중 = 갱신이 한 번 실패해 중계기가 다시 확인하는 동안 — 단추 없음(스스로 돌아올 수 있다).
-    const checking = i.health === 'checking';
-    const bad = !checking && (i.level === 'expired' || i.level === 'soon');
-    const desc = [checking ? '갱신이 실패해 다시 확인하는 중 — 스스로 돌아올 수 있습니다' : bad ? '다시 로그인해야 합니다' : '중계기가 스스로 갱신', cur ? '지금 쓰는 계정' : ''].filter(Boolean).join(' · ');
-    return `<div class="st-opt auth-row ${esc(checking ? 'soon' : i.level)}" data-auth="${esc(i.id)}"><span class="st-opt-text">${esc(i.label)}<small><span class="auth-kind">구글 로그인</span>${esc(desc)}</small></span>`
-      + `<span class="auth-right"><span class="auth-d">${esc(checking ? '확인 중' : bad ? '재로그인 필요' : (AUTH_WORD[i.level] || '모름'))}</span>${bad ? '<button class="text-btn accent" type="button" data-dash="1" title="사용량 대시보드를 엽니다 — 거기서 Antigravity 계정으로 다시 로그인합니다">대시보드에서 다시 로그인</button>' : ''}</span></div>`;
-  }
-  function agyCard(list = []) {
-    // 화면 잠금(2026-11-27): 묶음은 보이되 「곧 열립니다」 한 줄뿐 — 계정 줄 · 판정 줄 · 재로그인 단추를 내지 않는다(받은 목록이 있어도 그리지 않는다).
-    if (agyLocked()) return `<section class="st-grp auth-card" data-kind="antigravity" data-locked="1"><h3 class="auth-sec-h"><span class="chip antigravity">Antigravity</span><span class="auth-sec-t">계정</span><span class="soon-tag">${esc(AGY_SOON)}</span></h3><div class="upd-line st-sub auth-empty">${esc(AGY_SOON_TIP)}</div></section>`;
-    const known = agyInfo && agyInfo.state !== 'missing';
-    if (!known && !list.length) return '';
-    const viaGate = agyInfo?.connection === 'gate' || list.length > 0; // 2026-11-23: 중계기(IRIS Gate)의 구글 계정을 돌려 쓴다
-    let stateRow = '';
-    if (known && (agyInfo.state !== 'ok' || !list.length)) {
-      const W = { ok: [viaGate ? '중계기로 연결됨' : '로그인됨', 'ok'], auth: ['로그인 안 됨', 'expired'], gate: ['중계기 못 씀', 'expired'], unknown: ['확인 못 함', 'unknown'] }[agyInfo.state] || ['확인 못 함', 'unknown'];
-      const how = agyInfo.state === 'gate' ? `${agyInfo.detail || '중계기 상태를 읽지 못했습니다.'} — 이 PC 의 구글 로그인으로 몰래 돌리지 않습니다.`
-        : agyInfo.state === 'auth' ? '터미널에서 agy 를 한 번 실행해 구글 계정으로 로그인하세요(앱 · 확장과 함께 쓰는 로그인).'
-        : agyInfo.state === 'ok' ? (viaGate ? '중계기(IRIS Gate)에 등록한 구글 계정으로 돌려 씁니다. 계정 추가 · 한도는 사용량 대시보드에서 봅니다.' : '이 PC 의 구글 계정 하나로 씁니다(돌려 쓰기 없음). 로그아웃은 agy 화면의 /logout — Antigravity 앱 로그인도 함께 풀립니다.')
-        : '데몬이 아직 확인하지 못했습니다(네트워크 · 시간 초과). 로그아웃으로 보지 않습니다.';
-      stateRow = `<div class="st-opt auth-row ${W[1]}"><span class="st-opt-text">${esc(W[0])}<small>${esc(how)}${agyInfo.at ? ` · 확인 ${esc(fmtWhen(agyInfo.at))}` : ''}</small></span></div>`;
-    }
-    return `<section class="st-grp auth-card" data-kind="antigravity"><h3 class="auth-sec-h"><span class="chip antigravity">Antigravity</span><span class="auth-sec-t">${list.length ? '계정 열쇠' : '로그인'}</span><small>${viaGate ? '중계기가 번갈아 쓰는 구글(Antigravity) 계정' : '중계기를 거치지 않는 구글 로그인'}</small>${list.length ? `<span class="auth-n">${list.length}개</span>` : ''}</h3>`
-      + stateRow + list.map(agyRow).join('') + '</section>';
-  }
   let agyAt = 0;
   async function loadAgy() { agyAt = Date.now(); try { const r = await fetch('/api/antigravity/status'); agyInfo = r.ok ? await r.json() : null; } catch { agyInfo = null; } }
-  function renderAuth() {
+  function renderAccounts() {
     // 패널을 그릴 때마다 30초가 지났으면 다시 묻는다(로그인 · 로그아웃 뒤에도 따라오게 — 코덱스 코드 검토 B)
-    if (Date.now() - agyAt > 30000) { const was = JSON.stringify(agyInfo); loadAgy().then(() => { if (open && JSON.stringify(agyInfo) !== was) { renderAuth(); syncAgyPerm(); renderNav(); } }); }
-    const sec = $('#st-auth-sec'), host = $('#st-auth'), head = $('#st-auth-h'), btn = $('#st-auth-act'); if (!sec) return;
+    if (Date.now() - agyAt > 30000) { const was = JSON.stringify(agyInfo); loadAgy().then(() => { if (open && JSON.stringify(agyInfo) !== was) { renderAccounts(); syncAgyPerm(); renderNav(); } }); }
+    loadAccounts();
+  }
+  // ---- 계정(2026-12-15 사용자 지정): 등록된 계정을 보여 주기만 한다. 추가 · 전환 · 삭제는 대시보드(IRIS Gate)에서만 한다. ----
+  // 순서와 상태의 말은 대시보드와 같은 함수(IrisGate.registered)에서 온다 — 여기서 따로 판정하지 않는다.
+  let accountsRequest = 0, accountsHtml = '';
+  async function loadAccounts() {
+    const request = ++accountsRequest; let groups = null;
+    try { groups = await window.IrisGate?.registered(); } catch {}
+    if (request !== accountsRequest) return;
+    const host = $('#st-accounts'); if (!host) return;
+    const row = (a) => `<div class="st-opt acct-row"><span class="st-opt-text"><span class="acct-mail" title="${esc(a.email)}">${esc(a.email)}</span><small>${esc(a.plan || '구독제 미확인')}</small></span>`
+      + `<span class="acct-tags">${a.status ? `<span class="mod-tag warn">${esc(a.status)}</span>` : ''}${a.inUse ? '<span class="mod-tag on">사용 중</span>' : ''}</span></div>`;
+    const card = (g) => `<section class="st-grp"><h3 class="st-h-row"><span class="chip ${g.agent}">${esc(g.title)}</span><span class="acct-count">${g.locked ? '곧 열립니다' : `${g.accounts.length}개`}</span></h3>`
+      + (g.locked ? '' : g.accounts.map(row).join('') || '<p class="st-hint">등록된 계정이 없습니다.</p>') + '</section>';
+    const html = groups?.length ? groups.map(card).join('') : '<section class="st-grp"><p class="st-hint">계정 정보를 읽지 못했습니다. 잠시 뒤 다시 열어 주세요.</p></section>';
+    if (html !== accountsHtml) { host.innerHTML = html; accountsHtml = html; }
+    accountsSum = groups?.length ? `등록된 계정 ${groups.reduce((n, g) => n + g.accounts.length, 0)}개` : '등록된 계정 보기';
     renderNav();
-    // v2.97.2(2026-11-02 사용자 신고 "복구 문구만 있고 로그인 열쇠가 없다"): 도구(iris-auth)가 없는 PC 도 절을 숨기지 않고 이유를 한 줄 보인다.
-    // 데몬 상태를 아직 못 읽었으면(health·auth 둘 다 없음) 잠깐 숨긴다 — "없음"이 깜빡이지 않게.
-    sec.hidden = !(auth || health);
-    if (sec.hidden) return;
-    if (head && !head.dataset.iced) { head.innerHTML = Icons.svg('shield', 15) + '<span>로그인 열쇠</span>'; head.dataset.iced = '1'; }
-    const hasTool = !!(auth?.available || health?.features?.auth);
-    btn.hidden = !hasTool;
-    if (!hasTool) { host.innerHTML = '<section class="st-grp"><div class="upd-line st-sub auth-missing">이 컴퓨터에는 열쇠 만료를 살피는 도구가 아직 없습니다. 만료일·미리 알림·「1년 열쇠 받기」는 IRIS 업데이트(설정 → 업데이트·정보)를 받으면 생깁니다. 그 전에 「Login expired」가 뜨면 다시 로그인하면 그대로 이어서 쓸 수 있습니다.</div></section>' + agyCard(); return; }
-    btn.disabled = authBusy;
-    // 급한 열쇠가 맨 위(v2.87): 만료 → 곧 만료 → 모름 → 정상, 같은 단계면 남은 날 적은 순, 선택 항목(optional)은 맨 아래
-    const RANK = { expired: 0, soon: 1, unknown: 2, ok: 3 };
-    const items = (auth?.info?.items || []).slice().sort((a, b) => (!!a.optional - !!b.optional) || ((RANK[a.level] ?? 2) - (RANK[b.level] ?? 2)) || ((a.daysLeft ?? 9999) - (b.daysLeft ?? 9999)));
-    const job = auth?.job;
-    if (!items.length) { host.innerHTML = '<section class="st-grp"><div class="upd-line st-sub">열쇠 상태를 아직 읽지 못했습니다 — 「다시 확인」을 눌러 보세요.</div></section>' + agyCard(); return; }
-    const row = (i) => {
-      const when = i.expiresAt ? fmtWhen(new Date(i.expiresAt).toISOString()) : '';
-      const [kind, kcls] = i.longKey ? ['1년 열쇠', 'long'] : i.provider === 'codex' ? ['ChatGPT 로그인', ''] : ['30일 로그인', 'short'];
-      const desc = [when ? `만료 ${when}` : '만료일 모름', i.optional ? 'IRIS 창은 1년 열쇠 사용 중' : ''].filter(Boolean).join(' · ');
-      // 중계기 판정(health)이 있으면 그 낱말이 먼저다(대시보드와 같은 말): 재로그인 필요 / 확인 중. 없으면(옛 도구 · IRIS 열쇠) 지금까지처럼 만료일로.
-      const d = i.health === 'needs-login' ? '재로그인 필요' : i.health === 'checking' ? '확인 중' : i.level === 'expired' ? '만료' : i.daysLeft != null ? `D-${i.daysLeft}` : AUTH_WORD[i.level];
-      const label = !i.longKey && !i.optional && (i.group === 'iris' || i.renew === 'teamclaude-longkey') ? '1년 열쇠 받기' : '갱신';
-      const running = job?.running && job.id === i.id;
-      return `<div class="st-opt auth-row ${esc(i.level)}${i.optional ? ' optional' : ''}" data-auth="${esc(i.id)}"><span class="st-opt-text">${esc(i.label)}<small><span class="auth-kind ${kcls}">${esc(kind)}</span>${esc(desc)}</small></span>`
-        + `<span class="auth-right"><span class="auth-d">${esc(d)}</span><button class="text-btn ${i.level === 'ok' ? 'outline' : 'accent'}" data-renew="1" ${job?.running ? 'disabled' : ''} title="브라우저에서 승인 한 번으로 새 열쇠를 받습니다">${running ? '승인 대기…' : esc(label)}</button></span></div>`;
-    };
-    // 열쇠 = 카드 세 장(v2.90, 사용자 요청 "영역을 명확히 구분"): IRIS 열쇠(창이 클로드 세션을 열 때 쓰는 것) | Claude 계정 열쇠 | Codex 계정 열쇠(중계기가 돌려 쓰는 계정).
-    // 빈 카드도 그린다 — 0개면 어디서 더하는지 한 줄.
-    const card = (kind, head, list, empty) => `<section class="st-grp auth-card" data-kind="${kind}"><h3 class="auth-sec-h">${head}<span class="auth-n">${list.length}개</span></h3>`
-      + (list.length ? list.map(row).join('') : `<div class="upd-line st-sub auth-empty">${empty}</div>`) + '</section>';
-    // 계정은 공급자 이름으로 가른다 — "코덱스가 아니면 클로드"로 나누지 않는다(2026-11-25 사용자 신고: 구글 계정 2개가 Claude 칸에 들어가 「갱신」이 Claude 로그인을 열었다).
-    // 모르는 공급자는 어느 칸에도 넣지 않고 단추 없는 「다른 계정」 칸에 둔다.
-    // 쓰지 않는 예비 열쇠(optional — 1년 열쇠가 살아 있을 때의 「IRIS 터미널 로그인」)는 줄을 내놓지 않는다(2026-11-25 사용자 요청 "필요없으면 설정에서 지우자":
-    // IRIS 창은 1년 열쇠로 도는데 이 줄의 「만료」가 고장처럼 읽혔다). 1년 열쇠가 없거나 죽은 PC 에서는 도구가 optional 을 주지 않으므로 「IRIS 로그인」 줄이 그대로 보인다.
-    const iris = items.filter(i => i.group === 'iris' && !i.optional), acc = items.filter(i => i.group !== 'iris');
-    // Claude = 'anthropic'(지금 도구가 적는 값) · 값이 없거나 'claude'(옛 도구 · 옛 자료)도 Claude 로 본다 — 구글 계정이 생기기 전의 자료는 지금까지처럼.
-    const isClaude = (i) => !i.provider || i.provider === 'anthropic' || i.provider === 'claude';
-    const cl = acc.filter(isClaude), cx = acc.filter(i => i.provider === 'codex'), gg = acc.filter(i => i.provider === 'google');
-    const etc = acc.filter(i => !cl.includes(i) && !cx.includes(i) && !gg.includes(i));
-    const plain = (i) => `<div class="st-opt auth-row ${esc(i.level)}" data-auth="${esc(i.id)}"><span class="st-opt-text">${esc(i.label)}<small>IRIS 가 아직 모르는 종류의 계정입니다 — 사용량 대시보드에서 관리하세요</small></span><span class="auth-right"><span class="auth-d">${esc(AUTH_WORD[i.level] || '모름')}</span></span></div>`;
-    host.innerHTML = card('iris', `<span class="auth-sec-t">${Icons.svg('key', 14)}IRIS 열쇠</span><small>IRIS 창이 Claude 세션을 열 때 쓰는 열쇠</small>`, iris, '열쇠 없음 — Claude 세션은 각 계정 로그인으로 열립니다')
-      + card('claude', `<span class="chip claude">Claude</span><span class="auth-sec-t">계정 열쇠</span><small>중계기가 번갈아 쓰는 Claude 계정</small>`, cl, '계정 없음 — 대시보드에서 추가')
-      + card('codex', `<span class="chip codex">Codex</span><span class="auth-sec-t">계정 열쇠</span><small>중계기가 번갈아 쓰는 ChatGPT(Codex) 계정</small>`, cx, '계정 없음 — 대시보드에서 추가')
-      + agyCard(gg)
-      + (etc.length ? `<section class="st-grp auth-card" data-kind="other"><h3 class="auth-sec-h"><span class="auth-sec-t">다른 계정</span><span class="auth-n">${etc.length}개</span></h3>${etc.map(plain).join('')}</section>` : '')
-      + (auth?.info?.checkedAt ? `<div class="upd-line st-sub auth-checked">마지막 확인 ${esc(fmtWhen(auth.info.checkedAt))} · 3일 전부터 알림</div>` : '');
-    if (job && (job.running || job.result)) {
-      const el = document.createElement('div');
-      const r = job.result; el.className = 'auth-job' + (r && r.ok === false ? ' bad' : '');
-      el.textContent = [...(job.lines || []), r ? (r.ok ? `완료${r.email ? ` — ${r.email}` : ''}${r.message ? ` — ${r.message}` : ''}` : `실패 — ${r.error || r.message || ''}`) : ''].filter(Boolean).join('\n');
-      host.appendChild(el);
-    }
   }
-  function setAuth(a) { if (!a) return; auth = a; authBadge(); authNotice(); if (open) renderAuth(); }
-  function onAuth(m) {
-    setAuth(m.info);
-    if (m.done && m.info?.job?.result) { const r = m.info.job.result; Notify.push({ title: r.ok ? '로그인 갱신 완료' : '로그인 갱신 실패', sub: r.ok ? (r.email ? `${r.email} — 새 세션부터 적용` : (r.message || '')) : (r.error || r.message || ''), status: r.ok ? 'idle' : 'attention', force: true }); }
-  }
-  /** refresh = 「다시 확인」 단추(무조건 다시 읽음) · fresh = 화면을 열 때(사본이 1분보다 오래됐을 때만 다시 읽음, 옛 데몬은 이 표시를 모르고 사본을 그대로 준다) */
-  async function loadAuth(refresh = false, fresh = false) {
-    try { const r = await fetch(refresh ? '/api/auth/refresh' : fresh ? '/api/auth?fresh=1' : '/api/auth', refresh ? { method: 'POST' } : undefined); if (r.ok) setAuth(await r.json()); } catch {}
-  }
-  async function renewAuth(id) {
-    const it = (auth?.info?.items || []).find(i => i.id === id); if (!it) return;
-    // 중계기 계정의 갱신은 Claude · Codex 만 여기서 한다 — 그 밖의 공급자는 대시보드로(데몬 auth.mjs 도 같은 거절을 한다)
-    if (it.group !== 'iris' && it.provider && !['anthropic', 'claude', 'codex'].includes(it.provider)) return opts.openDashboard?.();
-    const how = it.group === 'iris'
-      ? `브라우저에 claude.ai 승인 화면이 열립니다.\n${/@/.test(it.name) ? `${it.name} 계정인지 확인하고 ` : ''}「승인」을 누르면 IRIS 창용 1년 열쇠가 저장됩니다(열쇠는 화면에 보이지 않습니다).\n새로 여는 세션부터 적용됩니다.`
-      : it.renew === 'teamclaude-longkey' ? `Edge 시크릿(InPrivate) 창에 claude.ai 승인 화면이 열립니다.\n그 창에서 ${it.name} 계정으로 로그인한 뒤 「승인」을 누르면 이 계정이 1년 열쇠로 바뀝니다(평소 브라우저 로그인은 그대로).\n다른 계정으로 승인하면 아무것도 바꾸지 않습니다.`
-      : `브라우저에 로그인 승인 화면이 열립니다.\n브라우저가 ${it.label} 계정으로 로그인돼 있는지 확인한 뒤 「승인」을 누르세요.\n다른 계정으로 승인하면 그 계정이 갱신·추가됩니다.`;
-    if (!(await Dialog.confirm(how, { title: '로그인 열쇠를 갱신할까요?', icon: 'refresh', okLabel: '시작', cancelLabel: '취소' }))) return;
-    try {
-      const r = await fetch('/api/auth/renew', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
-      const d = await r.json().catch(() => ({}));
-      if (d.auth) setAuth(d.auth);
-      if (!r.ok) Dialog.error({ title: '갱신을 시작하지 못했습니다', detail: String(d.error || r.status) });
-    } catch (e) { Dialog.error({ title: '갱신을 시작하지 못했습니다', detail: e.message }); }
-    if (open) renderAuth();
-  }
-
   // ---- 정보(만든 사람) 대화상자 — 값은 전부 데몬 /api/health 의 about(원천 = package.json). 데몬이 아직 없으면 화면 쪽 기본값. ----
   const ABOUT_DEF = { name: 'IRIS', version: '—', author: 'Sejun Ham (함세준)', homepage: 'https://feynman520.github.io/card/#home', license: 'MIT', since: '2026-09-08', motto: '해결은 에이전트가, 정의는 우리가.' };
   function about() {
@@ -670,20 +563,13 @@ window.Settings = (() => {
     $('#st-pl-folder')?.addEventListener('click', openPlannerFolder);
     fetch('/api/agents').then(r => r.json()).then((a) => { agents = a; if (open) renderPanel(); }).catch(() => {});
     // 안티그래비티 판정을 켤 때 한 번 미리 읽어 둔다(2026-11-27) — 화면 잠금인 PC 에서 설정을 처음 열 때부터 「곧 열립니다」로 보이게(늦게 읽어 잠깐 고를 수 있어 보이지 않게)
-    loadAgy().then(() => { authBadge(); if (open) { renderAuth(); syncAgyPerm(); renderNav(); } }).catch(() => {});
+    loadAgy().then(() => { if (open) { renderAccounts(); syncAgyPerm(); renderNav(); } }).catch(() => {});
     $('#st-mods').addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (!b) return; modAct(b.closest('[data-mod]').dataset.mod, b.dataset.act); });
     $('#st-mods').addEventListener('change', (e) => { const box = e.target.closest('input[data-grant]'); if (box) setGrant(box); });
     // 업데이트(v2.58): 절 머리 단추 하나 + 하루 1회 스위치. 상태는 데몬이 준다(웹소켓 방송은 main.js 가 onUpdate 로 넘긴다).
     window.UpdateChatView?.init(); // 「대화로 업데이트」 단추(app/update-chat.js)
     // 「적용 (받아 둠)」도 업데이트 칸을 연다(단추는 하나의 흐름으로 — 칸에서 고른 것만 적용한다). 받아 둔 것이니 설명 대화는 또 열지 않는다. 칸이 없으면 지금까지처럼 확인 카드로.
     $('#st-update-act').addEventListener('click', (e) => { const act = e.currentTarget.dataset.act; if (!act) return; if (act === 'apply-now' && window.UpdatePanel) return window.UpdatePanel.start({ chat: false }); updAct(act); });
-    // 비밀 금고(v2.62): 보관된 복구 문구를 화면 창으로 보여 준다(데몬이 secrets-vault.ps1 -Action ShowRecovery 실행, 문구는 이 화면·로그에 오지 않음)
-    $('#st-recovery')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget; btn.disabled = true;
-      try { const r = await fetch('/api/vault/reveal', { method: 'POST' }); const j = await r.json().catch(() => ({})); if (!r.ok) Dialog.error({ title: '복구 문구를 열지 못했습니다', detail: String(j.error || r.status) }); }
-      catch (err) { Dialog.error({ title: '복구 문구를 열지 못했습니다', detail: err.message }); }
-      finally { btn.disabled = false; }
-    });
     // 하루 한 번 새 판 · 공지 확인(2026-11-30): 끌 때는 바로 끄지 않고 묻는 창을 먼저(app/notice-band.js askOff — 끄면 설치 번호를 지우고, 고르면 서버의 기록도 지워 달라고 한다).
     // 묻는 동안 스위치는 켜진 채로 둔다 — 「취소」면 그대로, 「끄기」면 데몬이 준 값으로 다시 그린다. 켤 때는 지금까지의 길(/api/update/settings).
     $('#st-update-auto').addEventListener('change', async (e) => {
@@ -700,18 +586,13 @@ window.Settings = (() => {
     });
     $('#st-sent')?.addEventListener('click', () => { window.NoticeBand?.showSent(); }); // 「보낸 내용 보기」: 이 PC 가 실제로 보낸 것(설치 번호 · 판 · 보낸 날)을 그대로
     loadUpdate();
-    // 인증(v2.84): 절 머리 「다시 확인」 + 행마다 갱신 단추
-    $('#st-auth-act')?.addEventListener('click', async () => { authBusy = true; renderAuth(); await loadAuth(true); authBusy = false; renderAuth(); });
-    $('#st-auth')?.addEventListener('click', (e) => {
-      if (e.target.closest('button[data-dash]')) return opts.openDashboard?.(); // 구글(Antigravity) 계정의 다시 로그인 = 대시보드에서(2026-11-25)
-      const b = e.target.closest('button[data-renew]'); if (b) renewAuth(b.closest('[data-auth]').dataset.auth);
-    });
-    loadAuth();
     $('#st-tutorial')?.addEventListener('click', () => { hide(); window.Tutorial?.open({ replay: true }); }); // v2.90
     $('#maker').onclick = about;
     applyMaker();
     fetch('/api/health').then(r => r.json()).then(async (h) => { health = h; applyMaker(); loadLimits(); await pullServer(); applyAll(); if (open) syncAutoResume(); opts.onChange?.(cfg); }).catch(() => {});
+    window.addEventListener('iris:gate-change', loadLimits);
+    window.addEventListener('iris:gate-change', () => { if (open && pane === 'account') loadAccounts(); });
     loadLimits(); setInterval(loadLimits, 60000);
   }
-  return { init, show, hide, about, showPane, setUpdate, confirmApply: () => updAct('confirm-apply'), updateAll: () => updAct('apply-all'), /* 업데이트 칸이 쓴다: 받아 둔 것의 확인 카드 · 지금까지의 "전부" 길 */ pane: () => pane, isOpen: () => open, get: () => cfg, health: () => health, refreshModules: () => { if (open) renderMods(); }, installModule: (name) => modAct(name, 'install'), isInstalling: (name) => installing.has(name), onUpdate, setUpdate, showUpdateResult, setAuth, onAuth, applyRemote, resync };
+  return { init, show, hide, about, showPane, setUpdate, confirmApply: () => updAct('confirm-apply'), updateAll: () => updAct('apply-all'), /* 업데이트 칸이 쓴다: 받아 둔 것의 확인 카드 · 지금까지의 "전부" 길 */ pane: () => pane, isOpen: () => open, get: () => cfg, health: () => health, refreshModules: () => { if (open) renderMods(); }, installModule: (name) => modAct(name, 'install'), isInstalling: (name) => installing.has(name), onUpdate, showUpdateResult, applyRemote, resync };
 })();

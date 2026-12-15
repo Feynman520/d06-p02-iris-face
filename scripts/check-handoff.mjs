@@ -12,7 +12,7 @@ import path from 'node:path';
 import {
   HANDOFF_SCHEMA, SETUP_STAGES, handoffFile, receiptFile, handoffExists, readHandoff,
   receiptSetupOk, receiptLoginOk, handoffLoginOk, resolveState, markCoworkPrompted, resumeTarget, HandoffFlow,
-  CONTRACT_INSTALLER_PATH, relayReady,
+  CONTRACT_INSTALLER_PATH,
 } from '../daemon/handoff.mjs';
 import http from 'node:http';
 import { SetupProgress, progressFile } from '../daemon/progress.mjs';
@@ -299,30 +299,10 @@ const flowOf = (root, sm, over = {}) => new HandoffFlow({ root, stateDir: path.j
   ok(REINSTALL_URL === 'https://iris-workspace.com/install.html', '홈페이지 링크가 계약 그대로');
 }
 
-// ---------- 7) relayReady(v2.89 함수 — v2.90 에선 자동 첫 인사 대신 튜토리얼 「첫 대화 해 보기」 전 확인 GET /api/relay/ready 에 쓴다) ----------
+// 첫 대화의 준비 상태는 사용자가 선택한 계정으로 판단한다.
 {
-  // relayReady(): 가짜 중계기 상태 주소 — 그 에이전트의 켜진 계정이 있어야 true. 꺼진 포트·깨진 JSON·끈 계정 = false.
-  let body = '';
-  const srv = http.createServer((req, res) => { if (req.url === '/teamclaude/status') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(body); } else { res.writeHead(404); res.end(); } });
-  await new Promise((res) => srv.listen(0, '127.0.0.1', res));
-  const port = srv.address().port;
-  body = JSON.stringify({ accounts: [{ provider: 'anthropic', disabled: false }] });
-  ok(await relayReady('claude', { port }) === true && await relayReady('codex', { port }) === false, '7 relayReady: 클로드 계정만 있으면 claude=true · codex=false');
-  body = JSON.stringify({ accounts: [{ provider: 'codex', disabled: true }, { provider: 'anthropic', disabled: false }] });
-  ok(await relayReady('codex', { port }) === false, '7 relayReady: 끈 코덱스 계정은 준비로 치지 않는다');
-  body = JSON.stringify({ accounts: [{ provider: 'codex', disabled: false }] });
-  ok(await relayReady('codex', { port }) === true, '7 relayReady: 켜진 코덱스 계정 = 준비');
-  body = '{broken';
-  ok(await relayReady('codex', { port }) === false, '7 relayReady: 깨진 응답 = 준비 안 됨');
-  await new Promise((res) => srv.close(res));
-  // 상태를 열쇠 없이 못 보는 중계기(401) — 살아 있으니 "켜짐"(영원히 기다리지 않게)
-  const gate = http.createServer((req, res) => { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"type":"error"}'); });
-  await new Promise((res) => gate.listen(0, '127.0.0.1', res));
-  ok(await relayReady('codex', { port: gate.address().port }) === true, '7 relayReady: 401(열쇠 필요) = 중계기는 켜짐으로 친다');
-  await new Promise((res) => gate.close(res));
-  ok(await relayReady('codex', { port, timeoutMs: 500 }) === false, '7 relayReady: 중계기가 꺼져 있으면 false(예외 없이)');
   const src = fs.readFileSync(new URL('../daemon/server.mjs', import.meta.url), 'utf8');
-  ok(/\/api\/relay\/ready/.test(src) && /await relayReady\(agent\)/.test(src), '7 데몬: GET /api/relay/ready 가 relayReady 를 쓴다');
+  ok(src.includes('/api/agents/ready') && !src.includes('/api/relay/ready'), '7 공식 계정의 준비 상태를 확인한다');
   ok(!/relayReady:/.test(src), '7 데몬: HandoffFlow 에 기다림 옵션을 넘기지 않는다(자동 첫 인사 없음)');
   const ui = fs.readFileSync(new URL('../app/handoff.js', import.meta.url), 'utf8');
   ok(!/'relay-wait': \{/.test(ui), '7 화면: 쓰지 않는 「연결 준비」 카드 종류는 지웠다');

@@ -1,6 +1,6 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 // titler.mjs — 작업목록(레일)에 보일 짧은 명사형 세션 이름을 첫 요청문에서 만든다.
-// 클로드코드 헤드리스(claude -p, Haiku·low)를 세션과 별도로 한 번 띄운다 — 프록시·구독 그대로(ANTHROPIC_BASE_URL 상속), API 키 없음.
+// 제목을 붙일 때도 현재 선택한 계정의 공식 프로그램만 쓴다.
 // 도구·MCP·스킬·세션 저장·생각(thinking) 전부 끄고 임시 폴더에서 돌려 AGENTS.md 상속을 피한다(실측 약 4초 = 훅 2초 + API 1초; 생각을 켜면 13~49초).
 // 세션 시작 훅의 알림문(플러그인 업데이트 등)이 함께 들어오므로 요청문을 <요청> 태그로 감싸 그것만 제목 재료로 삼게 한다.
 // 실패(실행 파일 없음·시간 초과·빈 답)는 ''로 돌려주고, 호출한 쪽이 첫 요청문 한 줄(title.mjs)로 대체한다.
@@ -9,8 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { stripFaceNote } from './facenote.mjs';
-import { applyLongKey } from './auth.mjs';
-import { CLAUDE_CONFIG_DIR } from './agents.mjs';
+import { resolveClaudeBinary } from './models.mjs';
+import { toolPath } from './paths.mjs';
+import { subscriptionEnv, CODEX_OPTIONS, sessionProgram } from './official-cli.mjs';
 import { adapterOrDefault } from './agents/index.mjs';
 import { applyReceiptEnv } from './sessions.mjs'; // 서로 불러오지만(sessions → titler) 둘 다 실행 때에만 쓰는 함수 선언이라 안전하다(finalize.mjs 와 같은 방식)
 import { consoleText } from './console-text.mjs';
@@ -30,6 +31,10 @@ const wrap = (src) => `<요청>\n${src}\n</요청>\n\n위 <요청>의 제목 하
 
 /** claude 실행 파일 위치: ~/.local/bin/claude.exe(공식 설치) → PATH의 claude.exe. 없으면 null(제목 생성 건너뜀) */
 export function findClaudeExe() {
+  if(process.platform==='win32'){
+    const wrapper=toolPath('claude','claude.cmd');
+    if(fs.existsSync(wrapper))return resolveClaudeBinary({where:()=>[wrapper]});
+  }
   const cands = [path.join(os.homedir(), '.local', 'bin', 'claude.exe')];
   for (const d of (process.env.PATH || '').split(path.delimiter)) if (d) cands.push(path.join(d, 'claude.exe'));
   return cands.find(f => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
@@ -47,8 +52,7 @@ export function childEnv({ receipt, base = process.env } = {}) {
   }
   env.MAX_THINKING_TOKENS = '0'; // 생각 끄기: 켜면 API 구간이 20초, 끄면 1초(2026-09-10 실측)
   applyReceiptEnv(env, receipt); // 영수증 env + PATH 맨 앞 shims · node · git · python(receipt 가 undefined 면 실제 영수증, null 이면 없음)
-  applyLongKey(env, { configDir: CLAUDE_CONFIG_DIR }); // 1년 열쇠가 있으면 세션과 같은 열쇠(v2.84)
-  return env;
+  return subscriptionEnv(env);
 }
 
 /** 요청문에서 제목 재료만 남긴다: Face 안내문·첨부 목록·코드 블록 제거, 앞 1500자 */
@@ -75,25 +79,37 @@ export function cleanTitle(out) {
  * @param {string} prompt 첫 요청문(Face 안내문 포함 가능)
  * @param {{ log?: (m:string)=>void, exe?: string|null }} [opt]
  */
-export function generateTitle(prompt, { log = () => {}, exe = undefined, agent = 'claude', model = null } = {}) {
+export function generateTitle(prompt, { log = () => {}, exe = undefined, agent = 'claude', model = null, base } = {}) {
   const src = titleSource(prompt);
   if (!src) return Promise.resolve('');
   // 세션의 에이전트로 제목을 짓는다(2026-09-19, v2.68): 코덱스 세션인데 헤드리스 클로드(Haiku)를 부르면
-  // 클로드 계정이 없는 PC(코덱스만 로그인)에서 세션마다 중계기 429 가 쌓였다(대시보드 "Claude — (none available) 429").
+  // 대화를 연 프로그램으로 제목을 정한다.
   // 어떤 헤드리스 명령으로 짓는지는 에이전트마다 다르다(agents/<id>.mjs 의 titleCommand). 명부에 없는 에이전트면 짓지 않는다(다른 에이전트로 짓지 않는다).
   const ad = adapterOrDefault(agent);
   if (!ad) { log('title gen skipped: unknown agent'); return Promise.resolve(''); }
   const spec = ad.titleCommand({ system: SYSTEM, request: wrap(src), exe, findExe: findClaudeExe, model, titleModel: TITLE_MODEL, codexTitleModel: CODEX_TITLE_MODEL });
   if (spec.skip) { log(spec.skip); return Promise.resolve(''); }
-  const { file, args, stdinText } = spec;
+  if(agent==='claude' && exe===undefined && /\.m?js$/i.test(spec.file)){
+    spec.args.unshift(spec.file);
+    spec.file=process.execPath;
+  }
+  if(agent==='codex')spec.args.splice(2,0,...CODEX_OPTIONS);
+  const env=childEnv({base});
+  const { file, args, stdinText } = agent==='codex' && exe===undefined ? sessionProgram(spec,agent,env) : spec;
   return new Promise((resolve) => {
     const t0 = Date.now(); let out = '', done = false; const errBufs = [];
     // 오류 글은 바이트로 모아 끝에 한 번 읽는다 — cmd.exe 가 낸 글은 UTF-8 이 아니라 콘솔 코드 페이지(한국어 윈도우 = cp949)라
     // 그대로 글자로 이으면 daemon.log 에 깨진 글이 남는다(2026-12-03 현장 기록). 읽는 식 = console-text.mjs 한 곳.
     const errText = () => consoleText(Buffer.concat(errBufs)).trim();
-    const finish = (v, why) => { if (done) return; done = true; clearTimeout(timer); const err = errText(); log(`title gen(${ad.id}) ${why} ${((Date.now() - t0) / 1000).toFixed(1)}s${v ? ` "${v}"` : ''}${err ? ` stderr=${err.slice(0, 160)}` : ''}`); resolve(v); };
+    const finish = (v, why) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      log(`title gen(${ad.id}) ${why} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+      resolve(v);
+    };
     let proc;
-    try { proc = spawn(file, args, { env: childEnv(), cwd: os.tmpdir(), windowsHide: true, stdio: [stdinText == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] }); }
+    try { proc = spawn(file, args, { env, cwd: os.tmpdir(), windowsHide: true, stdio: [stdinText == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] }); }
     catch (e) { return finish('', `spawn failed: ${e.message}`); }
     const timer = setTimeout(() => { try { proc.kill(); } catch {} finish('', 'timeout'); }, TIMEOUT_MS);
     if (stdinText != null) { try { proc.stdin.end(stdinText); } catch {} }

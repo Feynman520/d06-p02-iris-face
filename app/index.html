@@ -7,6 +7,7 @@
 <title>IRIS</title>
 <link rel="stylesheet" href="/vendor/xterm.css">
 <link rel="stylesheet" href="/app/style.css">
+<link rel="stylesheet" href="/app/official-gate.css">
 <link rel="stylesheet" href="/app/subagents.css">
 <link rel="stylesheet" href="/app/tutorial.css">
 <link rel="stylesheet" href="/app/manual.css">
@@ -29,10 +30,58 @@
     </div>
   </header>
   <aside id="dash" class="dash" hidden>
-    <div class="dash-head"><span id="dash-title">사용량 대시보드</span><span class="dash-actions"><button id="dash-reload" class="icon-btn" title="새로고침">↻</button><button id="dash-ext" class="icon-btn" title="브라우저에서 열기">⧉</button><button id="dash-close" class="icon-btn" title="닫기 (Esc)">✕</button></span></div>
+    <div class="dash-head"><span id="dash-title">사용량 대시보드</span><span class="dash-actions"><button id="dash-reload" class="icon-btn" title="새로고침" aria-label="새로고침">↻</button><button id="dash-close" class="icon-btn" title="닫기 (Esc)" aria-label="닫기 (Esc)">✕</button></span></div>
     <!-- loading="lazy" 를 두지 않는다(v2.56.1): 서랍이 미끄러져 들어오는 동안 화면 밖에 있으면 브라우저가 iframe 을 안 불러
          빈 서랍이 되고 새로고침을 눌러야 떴다. src 는 어차피 서랍을 열 때만 넣는다. -->
-    <iframe id="dash-frame" title="사용량 대시보드"></iframe>
+    <iframe id="dash-frame" title="모듈 화면"></iframe>
+    <!-- 공식 로그인도 같은 서랍에 표시한다. 계정 조작은 IRIS Gate의 확인 절차만 거친다. -->
+    <div id="gate-dashboard" data-theme="panel" role="region" aria-label="IRIS Gate" hidden>
+      <header>
+        <h1>IRIS Gate</h1>
+        <div class="stat"><b id="ig-uptime">—</b><span>가동 시간</span></div>
+        <div class="stat"><b id="ig-sessions">—</b><span>활성 세션 / 전체 세션</span></div>
+        <div class="stat"><b>수동</b><span>계정 전환</span></div>
+        <div class="right">
+          <span class="dot" id="ig-dot"></span><span id="ig-live" role="status">연결 중…</span>
+          <span class="tools" id="ig-tools"></span>
+          <select class="tg" id="ig-theme" aria-label="테마">
+            <option value="panel">계기판 · 남색</option>
+            <option value="graphite">계기판 · 흑연</option>
+            <option value="forest">계기판 · 숲</option>
+            <option value="light">계기판 · 밝은</option>
+            <option value="term">터미널</option>
+          </select>
+        </div>
+      </header>
+      <div class="banner" id="ig-info" role="status"></div>
+      <div class="ig-grid">
+        <div class="lcol">
+          <section aria-label="계정과 사용량">
+            <div class="rows" id="ig-rows"><div class="empty">상태를 기다리는 중…</div></div>
+          </section>
+        </div>
+        <div class="ig-activity">
+          <section id="ig-processing"><h2>지금 처리 중 <em id="ig-active-count"></em></h2>
+            <div id="ig-act"></div>
+          </section>
+          <section id="ig-requests"><h2>최근 요청 <em id="ig-recent-count"></em></h2>
+            <div class="tbl">
+              <table aria-label="최근 요청">
+                <thead><tr><th class="mute">시각</th><th>분류</th><th>모델</th><th class="mute">계정</th><th>추론 강도</th><th class="r">소요</th><th>상태</th></tr></thead>
+                <tbody id="ig-recent"></tbody>
+              </table>
+            </div>
+          </section>
+          <section><h2>최근 요청의 토큰 수 <em>보고 있는 대화</em></h2>
+            <div class="tok" id="ig-tokens">
+              <div><b id="ig-input">—</b><span>입력</span></div><div><b id="ig-output">—</b><span>출력</span></div>
+              <div title="이전 입력에서 다시 사용한 토큰 수입니다. 입력에 포함됩니다."><b id="ig-read">—</b><span>캐시 읽기</span></div><div title="다시 쓸 수 있도록 저장한 토큰 수입니다."><b id="ig-create">—</b><span>캐시 생성</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer>위쪽 배터리는 선택한 계정의 남은 주간 한도를, 여기 막대는 각 계정에서 사용한 비율을 보여 줍니다. 흐린 막대는 이전에 받은 값이고 ‘—’는 아직 확인하지 못한 값입니다.</footer>
+    </div>
   </aside>
   <aside id="settings" class="settings" hidden>
     <div class="dash-head"><span>설정</span><span class="dash-actions"><button id="st-close" class="icon-btn" title="닫기 (Esc)">✕</button></span></div>
@@ -106,15 +155,11 @@
         <section class="st-grp"><div id="st-mods" class="mods"></div></section>
       </div>
       <div class="st-pane" data-pane="account" hidden>
-        <div class="st-pane-h"><h2>계정·보안</h2></div>
-        <!-- 인증(v2.84, 2026-10-15): 로그인 열쇠별 만료일 | 갱신 단추. 곧 만료(3일 안)는 주황, 만료는 빨강. 절 머리 단추 = 다시 확인. -->
-        <!-- v2.90: 머리(로그인 열쇠 + 다시 확인) 아래 카드 세 장 = IRIS 열쇠 · Claude 열쇠 · Codex 열쇠(settings.js renderAuth 가 #st-auth 안에 section.st-grp 로 그림) -->
-        <div id="st-auth-sec" class="st-keys" hidden><div class="st-keys-h"><span id="st-auth-h">인증</span><button id="st-auth-act" class="text-btn outline" type="button">다시 확인</button></div>
-          <div id="st-auth" class="upd"></div>
-          <!-- 끊김 안내의 바로가기 줄(D3): 재로그인이 필요한 계정이 있고 IRIS Doctor 가 있을 때만 보인다. 누르면 바깥 Doctor 창이 바로 열린다. -->
-          <p id="st-doctor-hint" class="st-hint dr-hint" hidden>다시 로그인해도 안 되면 <button class="text-btn accent" type="button" data-doctor="account">IRIS Doctor</button></p></div>
-        <section class="st-grp"><h3 class="st-h-row"><span>비밀 금고</span><button id="st-recovery" class="text-btn outline" type="button">복구 문구 보기</button></h3>
-          <div class="st-opt"><span class="st-opt-text">복구 문구<small>세팅 때 창이 금고를 만들며 문구를 이 컴퓨터에 보관했습니다. USB로 옮기거나 다른 컴퓨터에서 열려면 그 전에 한 번 보고 종이에 적어 두세요(화면 창으로만 보입니다).</small></span></div></section>
+        <div class="st-pane-h"><h2>계정</h2></div>
+        <!-- 2026-12-15 사용자 지정: 등록된 계정을 보여 주기만 한다(추가 · 전환 · 삭제 단추 없음). 서비스마다 카드 하나 — app/settings.js renderAccounts 가 그린다. -->
+        <div id="st-gate-auto" hidden></div> <!-- gate-auto -->
+        <div id="st-accounts"></div>
+        <p class="st-hint">계정을 추가하거나 바꾸려면 창 위쪽의 사용량 표시를 누르거나 <kbd>Ctrl+D</kbd>를 누르세요.</p>
       </div>
       <div class="st-pane" data-pane="about" hidden>
         <div class="st-pane-h"><h2>업데이트·정보</h2></div>
@@ -124,7 +169,6 @@
           <!-- 대화로 업데이트(2026-11-26 — 설계 정본 = D09 「에이전트 업데이트·의사-설계」 조각 ⑤⑥⑦): 누르면 새 대화가 열려 아이리스가 무엇이 바뀌는지 · 이 PC 에서 고친 파일을 알려 주고 준비한다.
                적용은 대화가 하지 않는다 — 화면의 확인 카드에서 사용자가 누른다. 위의 머리 단추(기계식 길)는 그대로다. 동작 = app/update-chat.js -->
           <div class="st-opt"><span class="st-opt-text">대화로 업데이트<small id="st-upchat-sub">아이리스가 점검하고 달라질 것을 설명합니다. 오른쪽 칸에서 원하는 것만 체크해 업데이트합니다.</small></span><button id="st-upchat" class="text-btn outline" type="button">열기</button></div>
-          <p id="st-doctor-upd" class="st-hint dr-hint" hidden>업데이트가 계속 실패하면 <button class="text-btn accent" type="button" data-doctor="update">IRIS Doctor</button></p>
           <!-- 하루 한 번 새 판 · 공지 확인(2026-11-30 — 시안 docs\시안-새 판 · 공지 확인-2026-11-30\시안 1 의 3번): 스위치는 그대로 하나(id 도 그대로).
                끌 때는 바로 끄지 않고 묻는 창을 먼저 띄운다(NoticeBand.askOff — 「취소」면 켜진 채). 줄 전체를 label 로 감싸지 않는다(설명 안의 글자 단추를 눌러도 스위치가 바뀌지 않게). -->
           <div class="st-opt"><span class="st-opt-text"><label for="st-update-auto">하루 한 번 새 판 · 공지 확인</label><small>새 판과 공지가 있는지 확인합니다. 이때 무작위 설치 번호와 판 번호만 IRIS 서버로 보냅니다. 대화 · 파일에 관한 것은 보내지 않습니다. 내려받기는 위 단추를 누를 때만 합니다. <button id="st-sent" class="nb-link" type="button">보낸 내용 보기</button></small></span><input id="st-update-auto" class="sw" type="checkbox"></div></section>
@@ -181,7 +225,7 @@
       <button class="st-nav-i" data-pane="tools"><span class="st-nav-ic" data-icon="wrench"></span><span class="st-nav-t">도구<small id="st-sum-tools"></small></span></button>
       <button class="st-nav-i" data-pane="planner"><span class="st-nav-ic" data-icon="bell"></span><span class="st-nav-t">알림 · 플래너<small><span id="st-sum-notify"></span> · 플래너 <span id="st-sum-planner"></span></small></span></button>
       <button class="st-nav-i" data-pane="mods"><span class="st-nav-ic" data-icon="plug"></span><span class="st-nav-t">확장 모듈<small id="st-sum-mods"></small></span></button>
-      <button class="st-nav-i" data-pane="account"><span class="st-nav-ic" data-icon="shield"></span><span class="st-nav-t">계정·보안<small id="st-sum-account"></small></span><span class="st-nav-b" id="st-badge-account" hidden></span></button>
+      <button class="st-nav-i" data-pane="account"><span class="st-nav-ic" data-icon="shield"></span><span class="st-nav-t">계정<small id="st-sum-account"></small></span></button>
       <button class="st-nav-i" data-pane="about"><span class="st-nav-ic" data-icon="refresh"></span><span class="st-nav-t">업데이트·정보<small id="st-sum-about"></small></span><span class="st-nav-b new" id="st-badge-about" hidden></span></button>
       <button class="st-nav-i" data-pane="feedback"><span class="st-nav-ic" data-icon="chat"></span><span class="st-nav-t">의견 보내기<small id="st-sum-feedback"></small></span></button>
       <!-- 사용 설명서(2026-11-30): 설정의 묶음이 아니라 큰 판(#manual, app/manual.js)을 여는 입구 — 묶음 단추(.st-nav-i · data-pane)와 다른 이름을 쓴다 -->
@@ -202,8 +246,6 @@
       <button id="btn-home" class="icon-btn" title="새 세션 (Ctrl+N)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </div>
     <ul id="session-list" class="sessions"></ul>
-    <!-- IRIS Doctor 단추(2026-11-26 사용자 선택 = 시안 E 「작업목록 바닥」): 늘 여기에. 누르면 검진표 창(#dr-modal). IRIS Doctor 가 없는 PC 에서는 보이지 않는다. 동작 = app/doctor.js -->
-    <button id="rail-doctor" class="rail-doctor" type="button" title="IRIS Doctor — IRIS 가 이상할 때" hidden><span class="rail-doctor-ic" data-dr-icon></span><span class="rail-doctor-t">IRIS Doctor</span><span id="rail-doctor-st" class="rail-doctor-st"></span></button>
     <div id="rail-resize" class="rail-resize" title="끌어서 너비 조절 · 두 번 클릭 = 기본 너비"></div>
   </aside>
 
@@ -244,7 +286,6 @@
       <div id="dead-bar" class="dead-bar" hidden>
         <span>이 세션의 프로세스가 없습니다.</span>
         <button id="btn-resume" class="text-btn" title="같은 카드에서 대화를 이어 다시 엽니다">↻ 여기서 재개</button>
-        <button id="btn-dead-doctor" class="text-btn" type="button" data-doctor="dead" title="대화가 켜지자마자 끝났을 때 — 검진해 봅니다" hidden>IRIS Doctor</button>
         <code id="dead-resume" title="다른 터미널에서 잇는 명령"></code>
         <button id="btn-forget" class="text-btn">기록 지우기</button>
         <div id="dead-reason" class="dead-reason" hidden></div>
@@ -314,34 +355,6 @@
 
 <script src="/vendor/xterm.js"></script>
 <script src="/vendor/addon-fit.js"></script>
-<!-- IRIS Doctor 창(2026-11-26 사용자 선택 = 시안 「나」 검진표 창 · "텍스트는 최소한으로"): 어느 단추를 눌러도 이 창. 검진(읽기만)은 여기서, 원인 찾기 · 치료는 창 밖의 Doctor 창에서.
-     클래스는 dr- 접두로만 짓는다. 내용은 app/doctor.js 가 글(textContent)로만 채운다. -->
-<div id="dr-modal" class="dr-modal" hidden>
-  <div class="dr-win" role="dialog" aria-modal="true" aria-labelledby="dr-title">
-    <!-- 2026-11-26 사용자 선택(시안 「다」 문제만 크게 + 바닥 「다-1」 뱃지 줄): 결론 한 문장 → 확인할 것만 카드로 → "나머지 N가지는 정상" 한 줄 → 단추 하나.
-         글은 쉬운 말로(Doctor 가 주는 name · say · more).
-         2026-12-03 사용자 선택(컴퓨터실 점검 뒤 — 시안 2 「B 계정마다 한 줄」): Doctor 계정은 바닥 뱃지가 아니라 머리 아래 띠(#dr-strip)에 한 줄씩 —
-         이름 · 계정 전체 · 상태 · 뱃지 모양 단추(바꾸기 · 연결하기 · 다시 연결 · 확인하기). 계정이 하나도 없으면 띠 대신 가운데에 연결 카드 둘(시안 1-나). 맨 아래 = 「지난 기록」 뱃지. -->
-    <header class="dr-head"><span class="dr-ic" data-dr-icon></span><h2 id="dr-title">IRIS Doctor</h2><span class="dr-sp"></span>
-      <span id="dr-when" class="dr-when"></span><button id="dr-again" class="dr-tb" type="button"><span data-dr-i="refresh"></span>다시 살펴보기</button><button id="dr-close" class="icon-btn" type="button" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></header>
-    <div id="dr-strip" class="dr-strip" aria-label="Doctor 계정" hidden></div>
-    <div class="dr-main">
-      <!-- 창 안 치료(2026-12-04 사용자 선택 = 시안 4의 「6-가 걸음 띠 + 지금 걸음 한 장」 · 「7-가 치료하기 바로 위의 한 줄 칸」):
-           치료하는 동안에는 걸음 띠(#dr-trail)가 보이고 가운데가 지금 걸음의 내용으로 바뀐다. 단추는 #dr-tact, 바닥 왼쪽의 한 줄은 #dr-foot-note. -->
-      <div id="dr-trail" class="dr-trail" aria-label="치료 걸음" hidden></div>
-      <div id="dr-hero" class="dr-hero"><span id="dr-seal" class="dr-seal"></span><h3 id="dr-big" class="dr-big"></h3><p id="dr-sub" class="dr-sub"></p></div>
-      <div id="dr-list" class="dr-list"></div>
-      <div id="dr-rest" class="dr-rest" hidden></div>
-      <div id="dr-act" class="dr-act">
-        <label class="dr-field" for="dr-sym-in"><span id="dr-sym-lab"></span><small id="dr-sym-opt"></small></label>
-        <input id="dr-sym-in" class="dr-in" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="예: 코덱스 대화가 자꾸 끊겨요">
-        <button id="dr-open" class="dr-cta" type="button">치료하기</button><p id="dr-cta-note" class="dr-note"></p>
-      </div>
-      <div id="dr-tact" class="dr-tact" hidden></div>
-    </div>
-    <footer class="dr-foot"><span id="dr-foot-note" class="dr-lab"></span><span class="dr-sp"></span><span id="dr-rec-warn" class="dr-lab" hidden>이번 결과는 기록하지 못했습니다</span><button id="dr-rec" class="dr-bdg" type="button"><span data-dr-i="clock"></span><span id="dr-rec-t">지난 기록</span><span id="dr-rec-n" class="dr-cnt" hidden></span></button></footer>
-  </div>
-</div>
 <script src="/app/dialog.js"></script>
 <script src="/app/icons.js"></script>
 <script src="/app/registry.js"></script>
@@ -353,15 +366,17 @@
 <script src="/app/persona.js"></script>
 <script src="/app/ontology.js"></script>
 <script src="/app/tools.js"></script>
+<script src="/app/official-gate.js"></script>
 <script src="/app/settings.js"></script>
 <script src="/app/feedback.js"></script>
 <script src="/app/notice-band.js"></script>
-<script src="/app/doctor.js"></script>
 <script src="/app/update-chat.js"></script>
 <script src="/app/update-panel.js"></script>
 <script src="/app/voice.js"></script>
 <script src="/app/planner.js"></script>
 <script src="/app/notify.js"></script>
+<script src="/app/gate-auto.js"></script> <!-- gate-auto -->
+<script src="/app/approval-ko.js"></script>
 <script src="/app/approval.js"></script>
 <script src="/app/handoff.js"></script>
 <script src="/app/memory.js"></script>

@@ -12,23 +12,22 @@ window.AgentGate = (() => {
   const LOCK_TAG = '곧 열립니다';
   const LOCK_TIP = 'Antigravity 는 준비 중입니다. 곧 열립니다.';
   // v2.96.2(2026-10-27 사용자 결정): 프로그램이 없거나 계정이 0개인 에이전트 단추는 비활성 + 마우스를 올리면 짧은 말풍선.
-  const OFF_TIP = { missing: '프로그램 없음 — IRIS 설치 파일을 다시 실행하면 받습니다', account: '계정 연결 안 됨 — 대시보드에서 계정을 추가하면 켜집니다' };
+  const OFF_TIP = { missing: '프로그램 없음 — IRIS 설치 파일을 다시 실행하면 받습니다', account: '계정 연결 안 됨 — IRIS Gate에서 계정을 확인해 주세요' };
   // 안티그래비티는 안내가 다르다(2026-11-23). 잠겨 있는 동안에는 이 글들이 나오지 않는다(잠금이 먼저다).
-  const OFF_TIP_AGENT = { antigravity: { missing: '프로그램 없음 — 공식 설치(antigravity.google/cli) 뒤 IRIS 창을 다시 켜면 켜집니다', account: '로그인 안 됨 — 터미널에서 agy 를 한 번 실행해 구글 계정으로 로그인하면 켜집니다', gate: '중계기(IRIS Gate)를 쓸 수 없음 — 사용량 대시보드에서 구글 계정 · 재시작을 확인하면 1분 안에 켜집니다' } };
+  const OFF_TIP_AGENT = { antigravity: { missing: '공식 프로그램을 설치한 뒤 IRIS 창을 다시 열어 주세요.', account: 'IRIS Gate에서 Antigravity 계정을 확인해 주세요.' } };
 
   const locked = (AGY) => AGY?.state === 'locked';
   /** 안티그래비티 판정 → 꺼진 까닭. 잠금이 맨 먼저. 모름(unknown) · 정상 · 값 없음이면 끄지 않는다. */
-  const agyWhy = (AGY) => (locked(AGY) ? 'locked' : AGY?.state === 'missing' ? 'missing' : AGY?.state === 'auth' ? 'account' : AGY?.state === 'gate' ? 'gate' : '');
+  const agyWhy = (AGY) => (locked(AGY) ? 'locked' : AGY?.state === 'missing' ? 'missing' : AGY?.state === 'auth' ? 'account' : '');
 
   function off(AGENTS, ACCT, AGY) {
     const out = {};
     for (const k of ACCT?.missing || []) if (AGENTS[k]) out[k] = 'missing';
     const acc = ACCT?.accounts;
     // "모두 꺼졌으면 막지 않는다"는 클로드 · 코덱스 둘만으로 예전과 똑같이 셈한다(셋째 에이전트가 생겨도 두 단추의 판정이 바뀌지 않게 — 2026-11-23 코덱스 재검토)
-    const relayKeys = Object.keys(AGENTS).filter((k) => k !== 'antigravity');
-    if (acc) for (const k of relayKeys) if (!out[k] && acc[k] === 0) out[k] = 'account';
-    const base = Object.keys(out).length >= relayKeys.length ? {} : out;
-    // 안티그래비티(중계기 밖)는 위 상태 객체에 없다 — 데몬이 따로 보내는 판정(AGY)으로만 끈다. 잠금은 위 예외와 상관없이 언제나 건다.
+    const installedKeys = Object.keys(AGENTS).filter((k) => k !== 'antigravity');
+    if (acc) for (const k of installedKeys) if (!out[k] && acc[k] === 0) out[k] = 'account';
+    const base = Object.keys(out).length >= installedKeys.length ? {} : out;
     if (AGENTS.antigravity) { const why = agyWhy(AGY); if (why) return { ...base, antigravity: why }; }
     return base;
   }
@@ -42,6 +41,6 @@ window.AgentGate = (() => {
     return ACCT?.accounts && ACCT.accounts[k] === 0 ? 'account' : '';
   }
   const tip = (k, why) => (why === 'locked' ? LOCK_TIP : `${NAME[k] || k} · ${OFF_TIP_AGENT[k]?.[why] || OFF_TIP[why]}`);
-  const word = (why) => (why === 'locked' ? LOCK_TAG : why === 'missing' ? '프로그램 없음' : why === 'gate' ? '중계기를 쓸 수 없음' : '계정 연결 안 됨');
+  const word = (why) => (why === 'locked' ? LOCK_TAG : why === 'missing' ? '프로그램 없음' : '계정 연결 안 됨');
   return { off, block, tip, word, locked, NAME, LOCK_TAG, LOCK_TIP };
 })();

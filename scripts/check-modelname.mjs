@@ -234,12 +234,60 @@ if (lunaIdx >= 0) {
   A0.AGENTS.codex.models[lunaIdx] = keep;
 } else ok(false, '3차6: 시험용 gpt-6-luna 줄이 없음');
 
+// 목록이 새 사고깊이를 제공하면 화면 선택과 세션 실행이 그 값을 그대로 보존한다.
+const codexRows = A0.AGENTS.codex.models;
+const codexRowsBefore = [...codexRows];
+A0.setModelRefresher(() => {});
+codexRows.push({ id: 'test-persistent', label: 'test-persistent', efforts: ['low', 'medium', 'high', 'persistent'] });
+const sp = A0.normalize({ agent: 'codex', model: 'test-persistent', effort: 'persistent' });
+const cp = A0.buildCommand(sp, tmp);
+ok(sp.effort === 'persistent' && cp.args.includes('model_reasoning_effort=persistent'), '3차7: 모델 목록의 persistent 선택 = 정규화와 실제 실행 인자에 그대로 전달');
+const resumed = A0.buildCommand(sp, tmp, { resumeId: 'test-resume' });
+ok(resumed.args.includes('model_reasoning_effort=persistent'), '재개할 때도 persistent 유지');
+codexRows.at(-1).efforts.pop();
+let blocked = false;
+try { A0.buildCommand(sp, tmp); } catch (e) { blocked = e.code === 'EFFORT_CHANGED'; }
+ok(blocked, '실행 직전에 persistent가 사라지면 medium으로 실행하지 않고 중단');
+const { parseRecord } = await import('../daemon/agents/codex.records.mjs');
+const probeTail = {};
+parseRecord(probeTail, { type: 'turn_context', timestamp: '2026-01-01T00:00:00Z', payload: { effort: 'medium' } });
+ok(probeTail.effort === 'medium' && probeTail.effortAt === Date.UTC(2026, 0, 1), '코덱스가 기록한 강도와 시각을 읽음');
+parseRecord(probeTail, { type: 'turn_context', payload: {} });
+ok(!probeTail.effort, '다음 응답에 추론 강도가 없으면 이전 값을 지움');
+codexRows.splice(0, codexRows.length, ...codexRowsBefore);
+
 // 7. 실제 응답 모델 대조
 ok(modelMatches('claude-fable-5-2', 'claude-fable-5-2') === true && modelMatches('claude-fable-5-1', 'claude-fable-5-2') === false, '대조: 같음/다름');
 ok(modelMatches('claude-opus-5-5', '<synthetic>') === null && modelMatches(null, 'x') === null, '대조: 모르면 판단 안 함');
 ok(modelMatches('claude-opus-5-5', 'claude-opus-5-5[1m]') === true, '대조: [1m] 꼬리는 같은 모델');
 // 화면 쪽(main.js)도 같은 규칙을 쓴다 — 글자 확인
 const mainJs = fs.readFileSync(path.join(ROOT, 'app', 'main.js'), 'utf8');
+const { runInNewContext } = await import('node:vm');
+const testModel = { id: 'astra', efforts: ['medium', 'persistent'] };
+const pickedEffort = { agent: 'codex', model: 'astra', effort: 'persistent' };
+const validatePick = runInNewContext(
+  mainJs.slice(mainJs.indexOf('  function effortProblem('), mainJs.indexOf("  $('#setup-apply').onclick")) +
+  '\neffortProblem', { AGENTS: { codex: { models: [testModel] } } });
+ok(!validatePick(pickedEffort), '화면에서 persistent를 그대로 허용');
+testModel.efforts.pop();
+ok(validatePick(pickedEffort).includes('persistent'), '화면에서 사라진 강도는 실행 전에 알림');
+testModel.efforts.push('future');
+ok(!validatePick({ ...pickedEffort, effort: 'future' }), '새로 추가되는 추론 강도도 허용');
+const ui = { agent: 'codex', effort: 'persistent', pidAt: 100 };
+const warning = {};
+const display = runInNewContext(
+  mainJs.slice(mainJs.indexOf('  function effortText('), mainJs.indexOf('  const label = (r)')) +
+  mainJs.slice(mainJs.indexOf('  const normModel ='), mainJs.indexOf('  function afterTranscript(')) +
+  '\n({effortText, checkModel})', { cur: () => ui, $: () => warning });
+const recorded = { effort: 'medium', effortAt: 105 };
+display.checkModel(recorded);
+ok(!warning.hidden && warning.textContent.includes('medium') && display.effortText(ui, recorded).includes('실제 medium'), '선택과 다른 코덱스 기록을 표시하고 경고');
+display.checkModel({ ...recorded, effortAt: 99 });
+ok(warning.hidden && display.effortText(ui, { ...recorded, effortAt: 99 }).includes('기록 대기'), '재개 전 기록은 현재 강도로 표시하지 않음');
+const matching = { ...recorded, effort: 'persistent' };
+display.checkModel(matching);
+ok(warning.hidden && display.effortText(ui, matching) === '실제 persistent', '일치하면 실제 persistent 표시');
+ok(/efforts\.includes\(sel\.effort\[sel\.agent\]\) \? sel\.effort\[sel\.agent\]/.test(mainJs), '화면: 모델 목록에 있는 새 사고깊이 값은 저장값을 그대로 유지');
 ok(/function checkModel\(meta\)/.test(mainJs) && /모델 불일치/.test(mainJs) && /id="vh-mwarn"/.test(fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8')), '화면: 불일치 경고 자리·문구 있음');
 ok(/afterTranscript\(meta\) \{\s*checkModel\(meta\);/.test(mainJs), '화면: 기록이 올 때마다 대조');
 
@@ -310,7 +358,7 @@ ok(['-p', '--safe-mode', '--no-session-persistence'].every((a) => spawned.args.i
 ok(!spawned.args.includes('--model') && !spawned.args.includes('--dangerously-skip-permissions') && !spawned.args.includes('--resume'), '9-3 인수: 모델 · 권한 · 재개를 건드리지 않음');
 const sent = JSON.parse(spawned.opt.input);
 ok(spawned.opt.input.endsWith('\n') && spawned.opt.input.trim().split('\n').length === 1 && sent.type === 'control_request' && sent.request.subtype === 'initialize', '9-3 보내는 것 = 초기화 제어 요청 한 줄뿐(대화 글 0 → 모델 호출 0)');
-ok(spawned.opt.env.ANTHROPIC_BASE_URL === 'http://127.0.0.1:3456' && spawned.opt.timeout > 0 && spawned.opt.windowsHide === true, '9-3 환경 = 받은 그대로(중계기 주소 유지) · 시간 제한 · 창 없음');
+ok(!('ANTHROPIC_BASE_URL' in spawned.opt.env) && spawned.opt.timeout > 0 && spawned.opt.windowsHide === true, '9-3 옛 주소를 제거하고 정해진 시간 동안 숨은 창에서 이름을 읽는다');
 M.askClaudeModels('C:\\x\\cli.js', { spawn: fakeSpawn(initOut(INIT_A)) });
 ok(/node/i.test(path.basename(spawned.cmd)) && spawned.args[0] === 'C:\\x\\cli.js', '9-3 npm 판(cli.js)은 node 로 띄움');
 const throws = (fn) => { try { fn(); return null; } catch (e) { return e; } };

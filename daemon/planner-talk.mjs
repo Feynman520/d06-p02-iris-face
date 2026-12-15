@@ -1,6 +1,6 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 // 아이리스에게 말하기(설계 조각 ④ · ⑥, 2026-11-22) — 판의 입력칸에 적은 말을 알아듣고 장부에 할 조작으로 바꾼다.
-//   · 평소에는 아무것도 떠 있지 않다. 말할 때만 숨은 AI 를 한 번 부른다(제목 생성기와 같은 길: 세션과 따로, 구독 · 중계기 그대로, 1년 열쇠).
+//   · 사용자가 말을 입력한 때에만 IRIS Gate에서 선택한 구독 계정을 확인해 요청한다.
 //     2026-11-23 이 개발 PC 실측: 클로드 한 번에 약 4초 · 약 4,700토큰(가벼운 모델), 코덱스 약 6초.
 //   · 아이리스는 장부를 직접 고치지 않는다. 조작 목록(JSON)만 내고, 창구(planner.apply)가 검사한 뒤 적는다.
 //     답이 형식에 안 맞거나 · 보여 주지 않은 번호를 가리키거나 · 검사에 걸리면 아무것도 적지 않고 다시 말해 달라고 한다.
@@ -8,7 +8,7 @@
 //   · 먼저 묻는 것("이렇게 할까요?" + 실제로 바뀔 내용): 지우기 · 두 건 이상 바꾸기 · 네 건 이상 넣기 · 단계를 잃는 고치기.
 //     하나 넣기 · 하나 고치기는 바로 하고 되돌리기를 붙인다. 묻고 기다리는 사이 수첩이 바뀌었으면 하지 않는다.
 //   · 숨은 호출은 아무 도구도 못 쓰게 부른다(클로드 = 도구 0 · MCP 0, 코덱스 = 읽기 전용 · MCP 0). 시간이 넘으면 그 프로세스의 가계도만 끝낸다.
-//   · 부를 수 없을 때(계정 없음 · 한도 · 중계기 꺼짐 · 로그인 만료): 다른 에이전트로 한 번 → 그래도 안 되면 말을 받아 두었다가(받은 시각과 함께) 연결되면 정리한다.
+//   · IRIS 창은 선택한 계정 하나만 전달한다. 연결할 수 없으면 입력 시각과 함께 저장하고 나중에 처리한다.
 //   · 로그에 말 · 일정 내용 · AI 의 답을 싣지 않는다(걸린 시간 · 낱말 · 개수만). 사용량(부른 횟수 · 토큰 · 실제 모델)은 상태 폴더에 적어 설정 화면이 읽는다.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,6 +18,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { PlannerError } from './planner-store.mjs';
 import { isDate, localDate, localTime, addDays, weekday, endOf, isPeriod, itemDone, occursOn } from './planner-core.mjs';
 import { findClaudeExe, childEnv, TITLE_MODEL, CODEX_TITLE_MODEL } from './titler.mjs';
+import { CODEX_OPTIONS, sessionProgram } from './official-cli.mjs';
 import { readTableSync, descendants } from './proctree.mjs';
 
 export const TALK_TIMEOUT_MS = 45_000;
@@ -277,6 +278,10 @@ export function runAgent({ agent, system, prompt, timeoutMs = TALK_TIMEOUT_MS, e
       file = exe === undefined ? 'cmd.exe' : exe;
       // -s read-only = 파일을 쓰지 못함(코덱스의 기본값이 전체 접근인 PC 가 있다 — 2026-11-23 실측) · mcp_servers={} = 딸린 도구 서버 없이
       args = ['/c', 'codex', 'exec', '--skip-git-repo-check', '--dangerously-bypass-hook-trust', '-s', 'read-only', '-c', 'mcp_servers={}', '-m', CODEX_TITLE_MODEL, '-c', 'model_reasoning_effort=low', '-o', name, '-'];
+      if(exe===undefined){
+        args.splice(2,0,...CODEX_OPTIONS);
+        ({file,args}=sessionProgram({file,args},agent,env));
+      }
       stdinText = `${system}\n\n${prompt}\n`;
     } else {
       file = exe === undefined ? findClaudeExe() : exe;

@@ -3,7 +3,7 @@
 // 실행 설정(설정 폴더·상태 폴더 자리)과 떨어져 있다 — 이 파일을 불러오는 것만으로는 환경 변수를 읽거나 폴더를 찾지 않는다(transcript.mjs 가 이 파일만 쓴다).
 // tail = 그 기록을 읽고 있는 TranscriptTail(누적 상태를 여기에 적는다 — transcript.mjs 머리말 참조).
 import { stripFaceNote, stripPasteMarks } from '../facenote.mjs';
-import { clip, textOf, summarizeInput } from '../recordutil.mjs';
+import { clip, textOf, summarizeInput, cacheCounts } from '../recordutil.mjs';
 
 // Esc 중단 표식(클로드코드): 사용자 글 또는 도구 결과 전체가 이 문구다. 글 중간에 인용된 것은 해당 없음(^…$).
 const INTERRUPT_RE = /^\s*\[Request interrupted by user(?: for tool use)?\]\s*$/;
@@ -51,7 +51,11 @@ export function parseRecord(tail, r) {
       }
     }
   }
-  if (m.usage) tail.lastUsage = { in: (m.usage.input_tokens || 0) + (m.usage.cache_read_input_tokens || 0) + (m.usage.cache_creation_input_tokens || 0), out: m.usage.output_tokens || 0 };
+  if (m.usage) {
+    const cache = cacheCounts(m.usage.cache_read_input_tokens, m.usage.cache_creation_input_tokens);
+    tail.lastUsage = { in: (m.usage.input_tokens || 0) + (cache.cacheRead || 0) + (cache.cacheCreation || 0),
+      out: m.usage.output_tokens || 0, ...cache };
+  }
   return out;
 }
 /** 도구 결과 글에서 배경 작업의 시작을 읽는다(클로드코드 2.1.27x 실측 문구). */

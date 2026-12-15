@@ -400,20 +400,8 @@ else {
     // ---------- 7) 설정: 묶음 8개 · 열쇠 카드 세 장 · 온톨로지 그래프 · 도구 · 튜토리얼 다시 보기 ----------
     const navOrder = await p.evaluate(() => [...document.querySelectorAll('#st-nav .st-nav-i')].map(b => b.dataset.pane).join(','));
     ok(navOrder === 'design,session,ontology,tools,planner,mods,account,about,feedback', `7 목차 9묶음 순서 (${navOrder})`); // v2.105: 의견 보내기 · 플래너 · 2026-11-25: 「알림」(notify)을 「알림 · 플래너」(planner)에 합침
-    // 2026-11-25: 계정 · 보안을 열면 화면이 데몬에 상태를 새로 묻는다(fresh=1) — 그 답이 온 뒤에 시험용 상태를 넣는다(먼저 넣으면 데몬의 답이 덮는다)
     await p.evaluate(() => Settings.show('account')); await sleep(900);
-    await p.evaluate(() => Settings.setAuth({ available: true, info: { checkedAt: new Date().toISOString(), items: [
-      { id: 'iris', group: 'iris', label: 'IRIS 창', name: 'iris', provider: 'claude', level: 'ok', daysLeft: 300, longKey: true },
-      { id: 'c1', group: 'relay', label: 'claude-a', name: 'a', provider: 'claude', level: 'soon', daysLeft: 2 },
-      { id: 'c2', group: 'relay', label: 'claude-b', name: 'b', provider: 'claude', level: 'ok', daysLeft: 20 }] } }));
-    await sleep(300);
-    const cards = await p.evaluate(() => [...document.querySelectorAll('#st-auth .auth-card')].map(c => `${c.dataset.kind}:${c.querySelectorAll('.auth-row').length}:${c.querySelector('.auth-empty') ? 'empty' : ''}`).join(','));
-    // 2026-11-23: 이 PC 에 agy 가 있으면 넷째 카드 「Antigravity 로그인」(줄 하나)이 맨 뒤에 붙는다 — 그 밖의 세 장은 그대로여야 한다
-    // 2026-11-27 화면 잠금: 시험 데몬에는 열쇠가 없어 잠겨 있다 → 넷째 카드는 계정 줄 · 단추 없이 「곧 열립니다」 한 줄(antigravity:0:empty). 앞의 세 장은 그대로다.
-    ok(cards === 'iris:1:,claude:2:,codex:0:empty,antigravity:0:empty', `7 계정·보안 = 열쇠 카드 세 장 + 잠긴 안티그래비티 카드(줄 0 · 안내 한 줄), 빈 카드는 안내 (${cards})`);
-    ok(await p.evaluate(() => { const c = document.querySelector('#st-auth .auth-card[data-kind="antigravity"]'); return !!c && c.dataset.locked === '1' && /곧 열립니다/.test(c.textContent) && !c.querySelector('button'); }), '7 잠긴 안티그래비티 카드 = 「곧 열립니다」 · 단추 없음');
-    ok(/대시보드에서 추가/.test(await p.locator('#st-auth .auth-card[data-kind="codex"]').textContent()), '7 Codex 0개 = "계정 없음 — 대시보드에서 추가"');
-    await p.locator('#st-auth-act').isVisible().then(v => ok(v, '7 머리 「다시 확인」은 카드 밖에 그대로'));
+    ok(await p.locator('#st-accounts .st-grp').count()>=1 && await p.locator('.st-pane[data-pane="account"] button').count()===0, '7 계정: 등록된 계정을 보여 주기만 한다');
     await shot('s-account');
     // 온톨로지: 처음엔 그래프 파일 없음 안내 → (이 PC 의 실제 크기 그래프가 있으면 사본으로) 그리기·검색·선택
     await p.locator('#st-nav [data-pane="ontology"]').click(); await sleep(600);

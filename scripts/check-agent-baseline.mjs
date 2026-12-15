@@ -138,7 +138,12 @@ async function child(mode, tmp) {
   const envClaude = path.join(tmp, 'e-claude'), envCodex = path.join(tmp, 'e-codex');   // env 환경의 설정 폴더
   const rcClaude = path.join(tmp, 'r-claude'), rcCodex = path.join(tmp, 'r-codex');     // receipt 환경에서 영수증이 가리키는 폴더
   for (const d of [path.join(soul, '_agent', 'setup'), state, work]) fs.mkdirSync(d, { recursive: true });
-
+  // 개인 설치 경로와 실제 로그인 프로그램이 표본에 들어가지 않도록 동봉한 명령 파일을 대신 쓴다.
+  for (const name of ['claude','codex']) {
+    const tool = path.join(soul, '_agent', 'shared', 'tools', name);
+    fs.mkdirSync(tool, {recursive:true});
+    fs.writeFileSync(path.join(tool, name+'.cmd'), '@exit /b 1');
+  }
   // 바깥 환경에서 흘러든 값이 표본에 섞이지 않게 지우고, 필요한 것만 놓는다
   for (const k of Object.keys(process.env)) if (/^(CLAUDE|CODEX|ANTHROPIC|OPENAI|IRIS)/i.test(k)) delete process.env[k];
   Object.assign(process.env, { IRIS_ROOT: soul, IRIS_FACE_STATE: state, CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_PID: '1', CLAUDE_EFFORT: 'high' });
@@ -403,10 +408,19 @@ async function child(mode, tmp) {
   let alignReturn = { action: 'none' };
   const sm = new TSM(state, { onLog: (m) => logs.push(tok(m)), codexHome: homeCodex, alignCodex: (o) => { ev('alignCodex', JSON.stringify({ codexHome: o.codexHome, threadId: o.threadId })); return alignReturn; } });
   const card = (rec) => deep({ ...rec, pid: '<pid>', pidAt: '<n>', lastOutputAt: '<n>' });
+  // 같은 폴더의 두 세션이 같은 기록을 기다린다. 준비에 3초가 넘으면 첫 세션만 빈 폴더를
+  // 한 번 더 확인하던 차이를 없애기 위해, 이 시험의 첫 기록 확인만 등록 순서대로 실행한다.
+  const firstRecordChecks=[];
   const op = (name, fn) => {
     events = []; spawns = []; logs.length = 0; newCase(`op ${name}`); const u0 = uuidN, n0 = refreshN;
     let rec = null, error = null;
+    const schedule=globalThis.setTimeout;
+    globalThis.setTimeout=(callback,ms,...args)=>{
+      if(ms===3000 && callback.name==='tick')return firstRecordChecks.push(callback);
+      return schedule(callback,ms,...args);
+    };
     try { rec = fn(); } catch (e) { error = { throws: e?.constructor?.name || 'Error', message: tok(e?.message || '') }; }
+    finally { globalThis.setTimeout=schedule; }
     const id = rec?.id;
     const live = id ? sm.live.get(id) : null;
     return { name, error, events, spawns, logs: [...logs], uuidCalls: uuidN - u0, refreshCalls: refreshN - n0, card: rec ? card(rec) : null, pendingPrompt: live ? tok(live.pendingPrompt) : null };
@@ -430,7 +444,8 @@ async function child(mode, tmp) {
   x1.sessionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   ops.push(op('switchTo codex (호환 = none)', () => sm.switchTo(x1.id, {})));
   alignReturn = { action: 'aligned', from: 'openai', to: 'iris', backup: path.join(homeCodex, 'iris-backup', 'x') };
-  ops.push(op('switchTo codex (호환 = aligned)', () => sm.switchTo(x1.id, { model: 'gpt-6-luna', effort: 'ultra' })));
+  // 지원하지 않는 강도는 실행 전에 거절한다. 호환 처리 시험에는 Luna가 지원하는 max를 직접 지정한다.
+  ops.push(op('switchTo codex (호환 = aligned)', () => sm.switchTo(x1.id, { model: 'gpt-6-luna', effort: 'max' })));
   alignReturn = { action: 'blocked', reason: '연결이 중계기가 아님' };
   ops.push(op('switchTo codex (호환 = blocked)', () => sm.switchTo(x1.id, {})));
   alignReturn = { action: 'none' };
@@ -694,7 +709,7 @@ async function child(mode, tmp) {
     otherClaudeHome: ls(mode === 'env' ? rcClaude : envClaude), otherCodexHome: ls(mode === 'env' ? rcCodex : envCodex),
   };
 
-  // ⑤ 기록 파일 짝짓기 — 진짜 감시기(3초 간격)가 찾는 것을 본다
+  // ⑤ 기록 파일 짝짓기 — 실제 기록 확인 함수에 준비한 파일을 한 번씩 읽힌다
   const before = [...sm.sessions.values()].map((r) => ({ id: r.id, agent: r.agent, sessionId: r.sessionId, recordPath: r.recordPath }));
   // 살아 있는 카드 가운데 가장 나중 것 하나씩만 남긴다(같은 폴더에서 여럿이 기다리면 어느 카드가 잡을지는 순서 문제 — 그것도 그대로 찍는다)
   const now = new Date();
@@ -718,7 +733,8 @@ async function child(mode, tmp) {
   // 클로드: 기다리는 기록이 없는 카드가 여럿이면 새 기록 하나를 누가 따라가는지
   const waiting = [...sm.sessions.values()].filter((r) => r.agent === 'claude' && r.recordPath && sm.live.has(r.id));
   if (waiting.length) { const dir = path.dirname(waiting[0].recordPath); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'dddddddd-0000-4000-8000-000000000001.jsonl'), line({ type: 'user', cwd: work, sessionId: 'dddddddd-0000-4000-8000-000000000001' })); }
-  await new Promise((r) => setTimeout(r, 3600));
+  if(!firstRecordChecks.length)throw new Error('기록 확인 예약을 찾지 못했습니다.');
+  for(const check of firstRecordChecks)check();
   out.pairing = {
     codexSessionsDir: tok(dayDir).replace(/\/\d{4}\/\d\d\/\d\d$/, '/<yyyy>/<mm>/<dd>'),
     cards: [...sm.sessions.values()].map((r) => { const b = before.find((x) => x.id === r.id); return deep({ id: r.id, agent: r.agent, sessionId: r.sessionId, recordPath: r.recordPath ? r.recordPath.replace(dayDir, '<CODEX_DAY>') : r.recordPath, resumeCmd: r.resumeCmd, changed: b.sessionId !== r.sessionId || b.recordPath !== r.recordPath, previous: (r.previous || []).map((p) => ({ agent: p.agent, sessionId: p.sessionId, reason: p.reason || null })) }); }),

@@ -32,15 +32,34 @@
   // 단추로 여는 대화(quickStart, 2026-11-26): 진행 중 잠금 · 보관한 입력창 글(여러 번이면 쌓임 — 나중 것부터 되돌린다) · 만들었지만 아직 목록에 없는 대화(목록에 나타나면 연다)
   // sending = 입력창의 보내기(submit)가 답을 기다리는 중 — 그동안은 단추로 여는 대화를 시작하지 않고, 그 반대도 같다(보내기는 답이 오면 입력창을 통째로 비우므로 둘이 겹치면 글이 엇갈린다)
   let quickBusy = false, sending = false, wantSel = null; const stashes = [];
-  let sendFails = 0; // 잇달아 실패한 보내기 수(성공하면 0) — 두 번째부터 IRIS Doctor 단추를 함께 낸다
   const sel = loadSel();             // { agent, model:{claude,codex}, effort:{claude,codex}, readOnly }
-  const api = async (method, path, body) => { const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; };
+  const api = async (method, path, body) => {
+    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if(r.status===409 && j.confirmCopy && !body?.confirmCopy && method==='POST'){
+        if(await Dialog.confirm(j.error, { title:'코덱스 대화를 이어갈까요?', okLabel:'사본으로 이어가기' }))
+          return api(method,path,{...body,confirmCopy:true,sourceId:j.sourceId,revision:j.revision});
+        throw new Error('대화 사본을 만들지 않았습니다. 원본은 그대로 있습니다.');
+      }
+      if(j.gateReason)window.IrisGate?.open();
+      throw Object.assign(new Error(j.error || r.statusText),{gateReason:j.gateReason});
+    }
+    return j;
+  };
   const shortPath = (p) => p.split(/[\\/]/).filter(Boolean).slice(-1)[0] || p;
   const cur = () => sessions.find(s => s.id === current) || null;
   const PERM_KO = { bypassPermissions: '전부 허용', acceptEdits: '편집 자동 허용', auto: '자동', dontAsk: '묻지 않음', manual: '매번 묻기', plan: '계획만', never: '승인 없음', 'on-request': '필요 시 승인', 'read-only': '읽기 전용', 'workspace-write': '작업 폴더 쓰기', 'danger-full-access': '전체 접근' };
   const permText = (r) => [r.permission, r.approval, r.sandbox].filter(Boolean).map(k => PERM_KO[k] || k).join(' · ');
   // 사고 깊이 칸이 없는 에이전트(안티그래비티 — 깊이는 모델 이름에 들어 있음)는 빈 깊이를 적지 않는다. 클로드 · 코덱스는 늘 깊이가 있어 그대로.
-  const label = (r) => r ? `${AGENT_KO[r.agent] || r.agent} ${r.modelLabel || r.model}${r.effort ? ` · ${r.effort}` : ''}${permText(r) ? ' · ' + permText(r) : ''}` : '';
+  let lastContext = null;
+  function effortText(s, meta) {
+    if (s.agent !== 'codex') return s.effort || '';
+    const selected = s.effort || '기본값';
+    if (!meta?.effort || !meta.effortAt || meta.effortAt < (s.pidAt || 0)) return '선택 ' + selected + ' · 기록 대기';
+    return (meta.effort === s.effort ? '' : '선택 ' + selected + ' · ') + '실제 ' + meta.effort;
+  }
+  const label = (r) => r ? `${AGENT_KO[r.agent] || r.agent} ${r.modelLabel || r.model}${r.agent === 'codex' || r.effort ? ` · ${effortText(r, lastContext?.id === r.id ? lastContext.meta : null)}` : ''}${permText(r) ? ' · ' + permText(r) : ''}` : '';
 
   IrisStars.mount($('#iris'));
   Transcript.mount($('#chat'));
@@ -92,7 +111,6 @@
   // 단추로 여는 대화(quickStart)용 — 위 "모두 꺼졌으면 막지 않는다" 예외 없이 그 에이전트 하나의 실제 상태만 본다(없는 계정 · 없는 프로그램 · 잠긴 에이전트로 대화를 만들지 않게).
   // 계정 수를 모르는 PC(영수증 없음 = accounts null)는 판단하지 않는다 = 막지 않는다.
   const agentBlock = (k) => AgentGate.block(k, AGENTS, ACCT, AGY);
-  /** 잠긴 Antigravity 로 무엇을 하려 할 때의 안내(말풍선 하나 — 고장이 아니므로 오류 창 · IRIS Doctor 권유를 띄우지 않는다) */
   const lockedNotice = (sub = '') => Dialog.notice(AgentGate.LOCK_TIP, { sub, tone: 'info' });
   /** 터미널 연결이 끊긴 대화의 알림(2026-12-03 — 데몬이 같은 카드에서 다시 열었거나 「종료됨」으로 남긴 뒤에 온다). 말풍선 하나, 고를 것은 없다. */
   function dropNotice(m) {
@@ -101,12 +119,11 @@
     if (m.resumed) Dialog.notice(`${head} 다시 열었습니다.`, { sub: m.busy ? '하던 일은 멈췄습니다. 이어서 할 일을 다시 말해 주세요.' : '대화 내용은 그대로입니다.', tone: m.busy ? 'warn' : 'info' });
     else Dialog.notice(`${head} 닫혔습니다.`, { sub: m.why === 'no-record' ? '첫 요청이 전해지기 전이었습니다. 새 대화로 다시 시작해 주세요.' : '「여기서 재개」를 누르면 같은 대화를 이어 엽니다.', tone: 'warn' });
   }
-  /** 꺼진 에이전트 단추를 눌렀을 때: 왜 꺼졌는지(단추의 설명 글)와 IRIS Doctor 로 가는 단추. Doctor 가 없는 PC 에서는 지금까지처럼 아무 일도 없다. */
   function agentOffHelp(b) {
-    if (b.classList.contains('locked')) { lockedNotice(); return; } // 화면 잠금 = 준비 중일 뿐 고장이 아니다 — Doctor 로 보내지 않는다
-    if (!window.DoctorView?.available?.()) return;
+    if (b.classList.contains('locked')) { lockedNotice(); return; }
     const [name, ...why] = String(b.title || '').split(' · ');
-    Dialog.error({ title: `${name || '이 에이전트'}를 지금 쓸 수 없습니다`, message: why.join(' · ') || '연결 상태를 확인해 주세요.', retryLabel: 'IRIS Doctor' }).then((go) => { if (go) window.DoctorView.show(); });
+    Dialog.error({ title: `${name || '이 에이전트'}를 지금 쓸 수 없습니다`, message: why.join(' · ') || 'IRIS Gate에서 계정을 확인해 주세요.', retryLabel: '계정 확인' })
+      .then((go) => { if (go) window.IrisGate?.open(); });
   }
   function renderSetup() {
     if (!AGENTS) return;
@@ -129,7 +146,11 @@
     const usable = (m) => (m && !m.disabled ? m : null);
     const model = usable(legacy) || usable(a.models.find(m => m.id === sel.model[sel.agent])) || a.models.find(m => m.id === a.default.model) || a.models.find(m => !m.disabled) || a.models[0];
     const efforts = model.efforts || a.efforts;
-    let effort = a.efforts.slice(0, a.efforts.indexOf(sel.effort[sel.agent]) + 1).reverse().find(e => efforts.includes(e)) || a.default.effort;
+    let effort = efforts.includes(sel.effort[sel.agent]) ? sel.effort[sel.agent] : (a.efforts.slice(0, a.efforts.indexOf(sel.effort[sel.agent]) + 1).reverse().find(e => efforts.includes(e)) || a.default.effort);
+    // 코덱스에서 사라진 선택은 사용자가 직접 다시 고를 때까지 유지한다.
+    const unavailable = sel.agent === 'codex' && sel.effort.codex && !efforts.includes(sel.effort.codex);
+    if (unavailable) effort = sel.effort.codex;
+    else if (sel.agent === 'codex' && !efforts.length) effort = '';
     // 사고 깊이가 모델 이름에 드는 목록(actuals — 안티그래비티): 맞춘 깊이는 반드시 그 모델이 가진 것으로(데몬 normalize 와 같은 규칙 — 기본 이하에서 가장 높은 것 → 가장 낮은 것)
     if (model.actuals && efforts.length && !efforts.includes(effort)) effort = a.efforts.slice(0, a.efforts.indexOf(a.default.effort) + 1).reverse().find(e => efforts.includes(e)) || efforts[0];
     if (sel.model[sel.agent] !== model.id || sel.effort[sel.agent] !== effort) {
@@ -138,7 +159,15 @@
     for (const b of document.querySelectorAll('.seg-agent .seg-btn')) b.classList.toggle('active', b.dataset.agent === sel.agent);
     const sm = $('#sel-model'); sm.innerHTML = a.models.map(m => `<option value="${esc(m.id)}"${m.disabled ? ' disabled title="연결된 계정으로는 쓸 수 없는 모델입니다"' : ''}>${esc(m.label)}</option>`).join(''); sm.value = sel.model[sel.agent];
     const se = $('#sel-effort'); se.innerHTML = efforts.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join(''); se.value = sel.effort[sel.agent];
-    se.hidden = !efforts.length; // 사고 깊이가 없는 모델(안티그래비티 Orchestrator 등)만 감춘다
+    if (unavailable) {
+      const missing = new Option(effort + ' 사용 불가 · 다시 선택', effort, true, true);
+      missing.disabled = true;
+      se.prepend(missing);
+      if (!efforts.length) se.add(new Option('추론 강도 지정 안 함', ''));
+      se.value = effort;
+    }
+    se.hidden = !efforts.length && !unavailable;
+    se.title = unavailable ? '선택한 강도를 지원하지 않습니다. 다시 선택해 주세요.' : '추론 강도';
     const s = cur();
     // 세션 모드에서는 조합 줄을 감춘다. 입력창의 조합 아이콘을 누르면 '이어가기' 모드로 나타난다.
     $('#setup').hidden = !!s && setupMode !== 'switch';
@@ -156,8 +185,17 @@
     setupMode = 'switch'; sel.agent = s.agent; sel.model[s.agent] = s.model; sel.effort[s.agent] = s.effort; renderSetup(); $('#sel-model').focus();
   };
   $('#setup-cancel').onclick = () => { setupMode = 'new'; renderSetup(); };
+  function effortProblem(c) {
+    if (c.agent !== 'codex' || !c.effort) return '';
+    const table = AGENTS?.codex;
+    const row = table?.models.find(m => m.id === c.model);
+    if (row && (row.efforts || table.efforts).includes(c.effort)) return '';
+    return `선택한 모델에서 추론 강도 ${c.effort}를 사용할 수 없습니다. 모델이나 추론 강도를 다시 선택해 주세요.`;
+  }
   $('#setup-apply').onclick = async () => {
     const s = cur(); if (!s) return; const c = currentSel();
+    const problem = effortProblem(c);
+    if (problem) { await Dialog.notice(problem); return; }
     // 화면 잠금: 바꾸기 화면에서는 고른 에이전트가 스스로 옮겨지지 않으므로(위 renderSetup 의 예외) 잠긴 Antigravity 로의 제출을 여기서 막는다 — 데몬에 보내지 않는다
     if (agentBlock(c.agent) === 'locked') { lockedNotice('대화는 그대로입니다.'); return; }
     const to = `${AGENT_KO[c.agent]} ${$('#sel-model').selectedOptions[0]?.textContent}${c.effort ? ` · ${c.effort}` : ''}`;
@@ -176,16 +214,21 @@
   // ---------- 연결 ----------
   function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
-    ws.onopen = () => { $('#link-dot').className = 'link-dot ok'; if (current && current !== 'preview') attach(current); };
+    ws.onopen = () => {
+      $('#link-dot').className = 'link-dot ok';
+      if (current && current !== 'preview') attach(current);
+      window.IrisGate?.onReconnect?.();
+    };
     ws.onclose = () => { $('#link-dot').className = 'link-dot bad'; setTimeout(connect, 1500); };
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data);
-      if (m.type === 'hello') { sessions = m.sessions; if (m.agy) AGY = m.agy; /* agy(2026-11-27) = 안티그래비티 판정(잠겨 있으면 처음부터 locked) — 아래 renderSetup 이 그린다 */ if (m.subs) for (const [id, l] of Object.entries(m.subs)) SubPanel.setList(id, l); bgMap.clear(); if (m.bg) for (const [id, l] of Object.entries(m.bg)) bgMap.set(id, l); if (Array.isArray(m.modules)) setModules(m.modules); if (m.update) Settings.setUpdate(m.update); if (m.updateResult) Settings.showUpdateResult(m.updateResult); renderSetup(m.setup); Handoff.apply(m.handoff); applyLeadAgent(m.handoff); Tutorial.maybeOpen(m.handoff); if (m.mem) MemGauge.onSample(m.mem); if (m.auth) Settings.setAuth(m.auth); window.Planner?.onHello(m.planner); window.NoticeBand?.onHello(m.checkin); Settings.resync(); render();} // resync = 데몬과 (다시) 붙었을 때 그사이 놓친 설정 변화를 다시 읽는다
+      if (m.type === 'hello') { sessions = m.sessions; if (m.agy) AGY = m.agy; /* agy(2026-11-27) = 안티그래비티 판정(잠겨 있으면 처음부터 locked) — 아래 renderSetup 이 그린다 */ if (m.subs) for (const [id, l] of Object.entries(m.subs)) SubPanel.setList(id, l); bgMap.clear(); if (m.bg) for (const [id, l] of Object.entries(m.bg)) bgMap.set(id, l); if (Array.isArray(m.modules)) setModules(m.modules); if (m.update) Settings.setUpdate(m.update); if (m.updateResult) Settings.showUpdateResult(m.updateResult); renderSetup(m.setup); Handoff.apply(m.handoff); applyLeadAgent(m.handoff); Tutorial.maybeOpen(m.handoff); if (m.mem) MemGauge.onSample(m.mem); window.Planner?.onHello(m.planner); window.NoticeBand?.onHello(m.checkin); Settings.resync(); render();} // resync = 데몬과 (다시) 붙었을 때 그사이 놓친 설정 변화를 다시 읽는다
       else if (m.type === 'shutdown') showQuitting();                                                       // 전부 종료 시작(v2.97) — 어느 창·탭이 시작했든 「종료하는 중」
       else if (m.type === 'mem') MemGauge.onSample(m.s);                                                    // 메모리 계기판(v2.78): 2초마다 실제 RAM·커밋
       else if (m.type === 'setup') renderSetup(m.progress);                                                // 세팅 진행 막대(v2.65)
       else if (m.type === 'handoff') { Handoff.apply(m); Tutorial.maybeOpen(m); }                                                     // 인수 안내 카드(설치 패키지 v2, Task 21)
-      else if (m.type === 'auth') Settings.onAuth(m);                                                      // 인증(v2.84): 열쇠 만료 상태·갱신 진행
+      else if (m.type === 'gate') window.IrisGate?.onChange();
+      else if (m.type === 'gateIssue') window.IrisGate?.onIssue(m);
       else if (m.type === 'update') Settings.onUpdate(m);                                                  // 업데이트(v2.58): 확인 결과·내려받기 진행
       else if (m.type === 'finalize') {                                                                   // 세팅 마무리 자동 실행(v2.60): 시작·결과 토스트
         if (m.phase === 'start') Notify.push({ title: '세팅 마무리를 시작합니다', sub: '세션을 잠시 닫고 마무리 절차를 돌린 뒤 같은 자리에서 이어 엽니다. 복구 문구 창이 뜨면 안내대로 적어 두세요.', status: 'busy', force: true });
@@ -203,7 +246,7 @@
       else if (m.type === 'subtranscript') SubPanel.onTranscript(m);          // 서랍이 보고 있는 보조의 기록
       else if (m.type === 'bg') { bgMap.set(m.id, Array.isArray(m.list) ? m.list : []); render(); Notify.onSubs(m.id, liveN(m.id), SubPanel.list(m.id).length, sessions.find(x => x.id === m.id)); } // 배경 작업(v2.80)
       else if (m.type === 'sessions') { sessions = m.list; render(); renderQuitting(); adoptWanted(); }
-      else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; render(); renderQuitting(); if (m.id === current) Transcript.setBusy(m.status === 'busy'); Notify.onStatus(m, s, liveN(m.id)); } }
+      else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; render(m); renderQuitting(); if (m.id === current) Transcript.setBusy(m.status === 'busy'); Notify.onStatus(m, s, liveN(m.id)); } }
       else if (m.type === 'drop') dropNotice(m);                                                         // 터미널 연결이 끊김(2026-12-03) — 데몬이 같은 카드에서 다시 열었거나 「종료됨」으로 남겼다
       else if (m.type === 'replay') { if (m.id === current && term) { term.reset(); term.write(m.data); } }
       else if (m.type === 'output') { if (m.id === current && term) term.write(m.data); }
@@ -236,15 +279,16 @@
     if (after) to += 1;
     sessions.splice(to, 0, rec); saveOrder(); render();
   }
-  function render() {
+  function render(statusEvent) {
     sortSessions();
+    syncGateActivity(statusEvent);
     const list = $('#session-list');
     if (!renaming) { list.innerHTML = ''; // 이름을 고치는 동안은 목록을 다시 그리지 않는다(상태 방송마다 입력칸이 날아가지 않게, v2.85)
     sessions.forEach((s, i) => {
       const li = document.createElement('li'); li.className = 'srow' + (s.id === current ? ' active' : ''); li.dataset.id = s.id; li.draggable = true;
       li.innerHTML = `<span class="dot ${viewStatus(s)}" title="${statusText(s)}"></span>
         <span class="sname" title="${esc(`${s.title || shortPath(s.cwd)}\n(두 번 클릭 · F2 = 이름 바꾸기)`)}"><span class="stitle">${esc(s.title || shortPath(s.cwd))}</span>${liveN(s.id) ? `<span class="subn${SubPanel.running(s.id) || bgN(s.id) ? '' : ' quiet'}" title="${esc([`살아 있는 보조 작업 ${SubPanel.alive(s.id)}개(실행 중 ${SubPanel.running(s.id)}) · 배경 작업 ${bgN(s.id)}개`, ...bgLines(s.id)].join('\n'))}">⁺${liveN(s.id)}</span>` : ''}</span><span class="sside"><span class="sidx">${i + 1}</span><button class="srename" title="이름 바꾸기 (F2)" aria-label="이름 바꾸기">${Icons.svg('pencil', 14)}</button></span>
-        <span class="smeta"><span class="chip ${s.agent}">${AGENT_KO[s.agent]}</span> ${s.title ? `<span class="sfold" title="${esc(s.cwd)}">${esc(shortPath(s.cwd))}</span> · ` : ''}${esc(s.modelLabel || s.model)}${s.effort ? ' · ' + esc(s.effort) : ''}${permText(s) ? ' · ' + esc(permText(s)) : ''} · ${statusText(s)}</span>`;
+        <span class="smeta"><span class="chip ${s.agent}">${AGENT_KO[s.agent]}</span> ${s.title ? `<span class="sfold" title="${esc(s.cwd)}">${esc(shortPath(s.cwd))}</span> · ` : ''}${esc(s.modelLabel || s.model)}${s.effort ? (s.agent === 'codex' ? ' · 선택 ' : ' · ') + esc(s.effort) : ''}${permText(s) ? ' · ' + esc(permText(s)) : ''} · ${statusText(s)}</span>`;
       li.onclick = () => { if (s.id === current && setupMode === 'new') { uncoverStage(); return; } select(s.id); }; // 이미 보는 줄은 다시 그리지 않는다 — 두 번 클릭의 둘째 클릭이 사라진 줄에 떨어지지 않게(v2.85) · 서랍에 가려 있었으면 서랍만 걷는다
       li.querySelector('.srename').onclick = (e) => { e.stopPropagation(); startRename(s.id, li.querySelector('.stitle')); }; // 연필(v2.86) = 선택하지 않고 그 자리에서 고친다
       // 끌어서 순서 바꾸기(HTML5 DnD): 놓는 위치는 대상 행의 위/아래 절반으로 판단
@@ -257,23 +301,31 @@
     }); }
     $('#rail-count').textContent = sessions.length ? `${sessions.length}` : '';
     if (current && current !== 'preview' && !cur()) { current = null; if (!wantSel) restoreStash(); } // 보던 대화가 목록에서 사라져 홈이 됨 — 보관한 글도 돌려준다(방금 만든 대화를 기다리는 중이면 아직)
+    if (!current) window.IrisGate?.usage(null);
     $('#view').hidden = !current;
     IrisStars.setDim(!!current);
     IrisStars.setEnergy(sessions.some(s => s.status === 'busy' || viewStatus(s) === 'delegated') ? 0.7 : 0);
     renderComposer(); renderSetup();
     if (current && current !== 'preview') renderHead();
   }
+  function renderCombo(s) {
+    $('#vh-combo').textContent = `${s.title ? shortPath(s.cwd) + ' · ' : ''}${label(s)} · ${statusText(s)}`;
+    $('#vh-combo').title = [$('#vh-combo').textContent, s.cwd, s.cmdline || '', ...bgLines(s.id)].join('\n');
+  }
   function renderHead() {
     const s = cur(); if (!s) return;
     $('#vh-dot').className = 'dot ' + viewStatus(s);
     if (!renaming) { $('#vh-title').textContent = s.title || shortPath(s.cwd); $('#vh-title').title = `${s.title ? `${s.title}\n${s.cwd}` : s.cwd}\n(누르면 이름 바꾸기 · F2)`; }
-    $('#vh-combo').textContent = `${s.title ? shortPath(s.cwd) + ' · ' : ''}${label(s)} · ${statusText(s)}`; $('#vh-combo').title = [$('#vh-combo').textContent, s.cwd, s.cmdline || '', ...bgLines(s.id)].join('\n'); // 첫 줄 = 말줄임 전 전체 글(v2.82)
+    if (lastContext?.id !== s.id || lastContext?.pidAt !== s.pidAt) {
+      lastContext = null;
+      $('#vh-mwarn').hidden = true;
+    }
+    renderCombo(s);
     if (s.status !== 'busy') $('#activity').hidden = true;
     const dead = s.status === 'dead' || s.status === 'exited' || s.status === 'orphan';
     $('#dead-bar').hidden = !dead; $('#dead-resume').textContent = s.resumeCmd || '(재개 명령 없음)';
     // 곧바로 끝난 까닭(v2.98): 데몬이 화면 마지막 줄에서 고른 원인. 글로만 넣는다(HTML 아님).
     $('#dead-reason').hidden = !(dead && s.exitReason); $('#dead-reason').textContent = dead && s.exitReason ? `원인: ${s.exitReason}` : '';
-    $('#btn-dead-doctor').hidden = !(dead && s.exitReason); // 켜지자마자 끝난 대화(원인이 적힘)에서만 IRIS Doctor 단추 — Doctor 가 없는 PC 에서는 CSS 가 숨긴다
     $('#btn-close').title = dead ? '기록 지우기' : '이 세션 종료(PID 기준)';
     Approval.render(s); // 노란불 + prompt 있을 때만 카드가 보인다(상태가 바뀌면 함께 내려감)
   }
@@ -345,6 +397,8 @@
   function goHome(o) { uncoverStage(); wantSel = null; /* 사용자가 스스로 홈으로 갔다 — 늦게 온 목록이 인터뷰 대화로 끌고 가지 않게 */ current = null; setupMode = 'new'; send({ type: 'detach' }); SubPanel.onSession(null); Transcript.clear(); Approval.render(null); if (o?.keepStash !== true) restoreStash(); render(); $('#composer-text').focus(); }
   function attach(id) { send({ type: 'attach', id }); setTimeout(doFit, 50); loadTranscript(id); }
   async function loadTranscript(id) {
+    lastContext = null;
+    window.IrisGate?.usage(null);
     Transcript.clear(); $('#vh-usage').textContent = ''; $('#vh-mwarn').hidden = true; $('#activity').hidden = true;
     try { const j = await api('GET', `/api/sessions/${id}/transcript`); if (id !== current) return; Transcript.render(j.items || [], j.meta); Transcript.setBusy(cur()?.status === 'busy'); afterTranscript(j.meta); } catch (e) { console.warn('transcript', e); }
   }
@@ -366,19 +420,36 @@
   function checkModel(meta) {
     const el = $('#vh-mwarn'), s = cur(), act = meta?.model, exp = expectedModel(s);
     const bad = !!(exp && act && act !== '<synthetic>' && normModel(exp) !== normModel(act));
-    el.hidden = !bad;
+    const mismatch = s?.agent === 'codex' && s.effort && meta?.effort && meta.effortAt &&
+      meta.effortAt >= (s.pidAt || 0) && meta.effort !== s.effort;
+    el.hidden = !bad && !mismatch;
     if (bad) { el.textContent = `모델 불일치 · 실제 ${act}`; el.title = `고른 모델: ${s.modelLabel || s.model} (${exp})\n실제 응답한 모델: ${act}\n\nIRIS 가 보여 준 이름과 실제 모델이 다릅니다. 새 세션을 열면 그 PC 의 실제 모델 이름으로 다시 맞춰집니다.`; }
+    if (mismatch) {
+      el.textContent = (bad ? el.textContent + ' · ' : '') + '추론 강도 불일치 · 실제 ' + meta.effort;
+      el.title = (bad ? el.title + '\n' : '') + '선택한 추론 강도는 ' + s.effort + '입니다. 코덱스 기록은 ' + meta.effort + '입니다.';
+    }
   }
   function afterTranscript(meta) {
     checkModel(meta);
+    window.IrisGate?.usage(meta?.usage);
+    const active = cur();
+    if (active?.agent === 'codex') {
+      lastContext = { id: active.id, pidAt: active.pidAt, meta: { effort: meta?.effort, effortAt: meta?.effortAt } };
+      renderCombo(active);
+    }
+
     const u = meta?.usage, w = meta?.window; const el = $('#vh-usage');
-    if (!u) { el.textContent = ''; return; }
+    if (!Number.isSafeInteger(u?.in) || u.in < 0) {
+      el.textContent = ''; el.title = ''; el.classList.remove('warn','bad');
+      return;
+    }
     const pct = w ? Math.min(100, Math.round(u.in / w * 100)) : null;
     el.textContent = pct == null ? `입력 ${fmtK(u.in)}` : `컨텍스트 ${pct}%`;
     el.title = `${meta.model || ''} · 마지막 입력 ${fmtK(u.in)} 토큰 / 창 ${w ? fmtK(w) : '?'} · 출력 ${fmtK(u.out)}`;
     el.classList.toggle('warn', pct != null && pct >= 70); el.classList.toggle('bad', pct != null && pct >= 90);
   }
-  const fmtK = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k' : String(n || 0);
+  const fmtK = (n) => !Number.isSafeInteger(n) || n < 0 ? '—' :
+    n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k' : String(n);
 
   // ---------- 터미널 ----------
   function ensureTerm() {
@@ -486,44 +557,52 @@
   const withAttachments = (text) => attachments.length ? `${text}\n\n[첨부 파일]\n${attachments.map(a => a.path).join('\n')}` : text;
 
   // ---------- 오른쪽 서랍(대시보드·모듈 화면 공용) ----------
-  // 서랍은 하나, 안에 무엇을 보일지는 key 로 구분: 'dash' = TeamClaude 대시보드(선택 기능), 'mod:<이름>' = 모듈 화면(계약 v1 panel 주소).
-  // 대시보드는 도구가 있는 PC에서만(features.dashboard). 모듈 버튼은 데몬이 준 목록(features.modules / ws modules)에서만 생긴다.
-  let DASH_URL = 'http://127.0.0.1:3457/';
-  let dashEnabled = true;
+  // IRIS Gate와 선택 모듈이 같은 옆 칸을 사용한다.
   let modules = [];                 // ModuleInfo[] — 데몬이 준 그대로
   let drawerKey = null;             // 지금 서랍이 보여 주는 것
   let drawerView = null;            // 모듈 서랍이 보여 주는 보기(계약 v2 — 한 모듈이 헤더에 단추를 둘 이상 낼 때의 열쇠). 보기가 없는 모듈은 null
   let railAutoHidden = false;       // 모듈 서랍이 작업목록을 대신 접었는가(v2.57, 2026-09-13 사용자 결정: 모듈 화면과 작업목록이 이중으로 보이지 않게)
   const PANEL_RE = /^http:\/\/127\.0\.0\.1:\d+\//;  // 모듈이 준 panel 주소는 로컬 127.0.0.1 뿐이어야 신뢰(콘센트가 신뢰 못 할 값을 줄 수 있음)
   const fr = $('#dash-frame');
+  function syncGateActivity(statusEvent) {
+    if (!window.IrisGate?.active()) return;
+    IrisGate.observe(sessions.map(s => ({
+      id: s.id, agent: s.agent, status: viewStatus(s), pidAt: s.pidAt,
+      model: s.model, modelLabel: s.modelLabel, modelActual: s.modelActual, effort: s.effort,
+    })), statusEvent);
+  }
   fetch('/api/health').then(r => r.json()).then((h) => {
     const f = h?.features; if (!f) return;
     MemGauge.setFeatures(f.memory);
-    if (f.dashPort) DASH_URL = `http://127.0.0.1:${f.dashPort}/`;
-    if (f.dashboard === false) { dashEnabled = false; $('#limits').hidden = true; if (drawerKey === 'dash') closeDrawer(); }
+    window.IrisGate?.configure(f, {
+      uptime: h.uptime,
+      show: () => openDrawer('gate', { title: '사용량 대시보드' }),
+      visible: visible => send({type:'gateVisible',visible}),
+      openingBrowser: () => clearTimeout(refocusTimer),
+    });
+    syncGateActivity();
     if (Array.isArray(f.modules)) setModules(f.modules);
   }).catch(() => {});
-  async function ensureDash() {
-    try { const r = await fetch('/api/dash/ensure', { method: 'POST' }); const d = await r.json().catch(() => ({})); return { alive: r.ok, started: !!d.started, port: d.port }; }
-    catch { return { alive: null, started: false }; }
-  }
-  const dashUrl = (port) => port ? `http://127.0.0.1:${port}/` : DASH_URL;
-  async function loadDash(force) { const d = await ensureDash(); if (force || d.started || !fr.src || fr.src === 'about:blank') fr.src = dashUrl(d.port); }
   let drawerCloseTimer = 0;
   const modBtnActive = (b) => drawerKey === `mod:${b.dataset.mod}` && (!b.dataset.view || b.dataset.view === drawerView);
-  function openDrawer(key, { title, url, ext = true, view = null }) {
+  function openDrawer(key, { title, url, view = null }) {
     // 서랍은 한 번에 하나(v2.96.2, 2026-10-27 사용자 신고): 설정 서랍(z 21)이 열려 있으면 대시보드·모듈 서랍(z 20)이 그 밑에 깔려 안 바뀐 것처럼 보였다
     if (Settings.isOpen()) Settings.hide();
     const d = $('#dash'); clearTimeout(drawerCloseTimer);
     const switched = drawerKey !== key;
+    if (switched && drawerKey === 'gate') IrisGate.close();
+    if (key !== 'gate') $('#gate-dashboard').hidden = true;
+    fr.hidden = key === 'gate';
     if (switched) { fr.src = 'about:blank'; }
-    drawerKey = key; drawerView = view; $('#dash-title').textContent = title; $('#dash-ext').hidden = !ext;
-    $('#limits').classList.toggle('active', key === 'dash');
+    drawerKey = key; drawerView = view; $('#dash-title').textContent = title;
+    $('#limits').classList.toggle('active', key === 'gate');
     for (const b of $('#mod-btns').querySelectorAll('.mod-btn')) b.classList.toggle('active', modBtnActive(b));
-    d.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('open')));
+    d.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (drawerKey === key) d.classList.add('open');
+    }));
     // 모듈 서랍(mod:*)은 작업목록을 접고 연다. 사용자가 이미 접어 둔 것이면 손대지 않고(닫을 때도 그대로), 우리가 접은 것만 닫을 때 되돌린다.
     if (key.startsWith('mod:') && !$('#app').classList.contains('rail-hidden')) { $('#app').classList.add('rail-hidden'); railAutoHidden = true; }
-    if (key === 'dash') loadDash(switched); else if (url && (switched || fr.src !== url)) loadFrame(url);
+    if (url && (switched || fr.src !== url)) loadFrame(url);
   }
   // 모듈 화면 넣기 + 빈 서랍 지킴이(v2.56.1): src 를 넣고도 load 가 4초 안에 안 오면(모듈 프로세스가 방금 다시 떠서 첫 연결이
   // 끊긴 경우 등) 한 번 더 넣는다. 그래도 안 뜨면 머리의 ↻ 가 남아 있다.
@@ -538,17 +617,22 @@
   }
   function closeDrawer() {
     const d = $('#dash'); if (d.hidden) return;
+    if (drawerKey === 'gate') IrisGate.close(true);
     d.classList.remove('open'); $('#limits').classList.remove('active');
     for (const b of $('#mod-btns').querySelectorAll('.mod-btn')) b.classList.remove('active');
-    drawerCloseTimer = setTimeout(() => { if (!d.classList.contains('open')) d.hidden = true; }, 360);
+    drawerCloseTimer = setTimeout(() => {
+      if (!d.classList.contains('open')) { d.hidden = true; $('#gate-dashboard').hidden = true; }
+    }, 360);
     drawerKey = null; drawerView = null; ta.focus();   // 서랍을 닫으면 초점은 반드시 입력창으로(iframe 초점 잔류 → "입력 불가" 재발 방지)
     if (railAutoHidden) { railAutoHidden = false; $('#app').classList.remove('rail-hidden'); }   // 우리가 접은 작업목록만 다시 편다
   }
   const drawerOpenFor = (key) => !$('#dash').hidden && drawerKey === key;
   function toggleDash(force) {
-    const open = force ?? !drawerOpenFor('dash');
-    if (open && !dashEnabled) return;   // 도구 없는 PC: Ctrl+D 도 조용히 무시
-    open ? openDrawer('dash', { title: '사용량 대시보드', url: DASH_URL }) : closeDrawer();
+    if (window.IrisGate?.active()) {
+      if (force ?? !drawerOpenFor('gate')) IrisGate.open();
+      else if (drawerOpenFor('gate')) closeDrawer();
+      return;
+    }
   }
   // 모듈의 보기(계약 v2): 데몬이 준 views(열쇠 · 이름 · 아이콘 · 배지)에서 모양이 맞는 것만. 보기가 없으면 빈 목록 = 지금까지처럼 단추 하나.
   const VIEW_KEY_RE = /^[a-z][a-z0-9-]{0,15}$/;
@@ -562,7 +646,7 @@
     const key = `mod:${name}`;
     if (!settings && drawerOpenFor(key) && (drawerView || null) === (v ? v.key : null)) { closeDrawer(); return true; }
     const url = v ? `${m.panel}${m.panel.includes('?') ? '&' : '?'}view=${v.key}${settings ? '&open=settings' : ''}` : m.panel;
-    openDrawer(key, { title: v ? v.label : m.label, url, ext: false, view: v ? v.key : null });
+    openDrawer(key, { title: v ? v.label : m.label, url, view: v ? v.key : null });
     return true;
   }
   // 꺼진 보기의 단추를 눌렀을 때: 그 화면을 열지 않고, 켜는 곳(같은 모듈의 켜진 보기의 설정)을 알려 준다. 글은 본체가 짓고 모듈이 준 이름은 글자로만 넣는다.
@@ -646,8 +730,14 @@
   }
   window.addEventListener('iris:mod-installing', renderModules); // 설정 화면에서 설치를 시작·끝냈을 때도 헤더 고리를 맞춘다
   $('#limits').onclick = () => toggleDash(); $('#dash-close').onclick = () => closeDrawer();
-  $('#dash-reload').onclick = () => { if (drawerKey === 'dash') loadDash(true); else if (drawerKey) { const u = fr.src; fr.src = 'about:blank'; requestAnimationFrame(() => { fr.src = u; }); } };
-  $('#dash-ext').onclick = () => { if (drawerKey === 'dash') window.open(fr.src || DASH_URL, '_blank'); };
+  $('#dash-reload').onclick = () => {
+    if (drawerKey === 'gate') return IrisGate.refresh();
+    if (drawerKey) {
+      const u = fr.src, key = drawerKey;
+      fr.src = 'about:blank';
+      requestAnimationFrame(() => { if (drawerKey === key) fr.src = u; });
+    }
+  };
 
   // ---------- 보내기: 세션이 있으면 그 세션으로, 없으면 고른 폴더·조합으로 새 세션 ----------
   const ta = $('#composer-text');
@@ -668,18 +758,17 @@
       } else {
         if (!folder) { FolderPicker.show(); return; }
         const c = currentSel();
+        const problem = effortProblem(c);
+        if (problem) { await Dialog.notice(problem); return; }
         if (agentBlock(c.agent) === 'locked') { lockedNotice('입력창의 글은 그대로입니다 — 다른 에이전트를 골라 주세요.'); return; } // 화면 잠금: 잠긴 Antigravity 로는 새 대화를 만들지 않는다(글은 입력창에 남는다)
         const rec = await api('POST', '/api/sessions', { cwd: folder.path, agent: c.agent, model: c.model, expectModel: expectOf(c), effort: c.effort, permission: c.permission, approval: c.approval, sandbox: c.sandbox, prompt: text });
         select(rec.id);
         Transcript.prime(text); // 기록파일이 생기기 전에도 요청문 + "세션 여는 중"을 바로 보여 준다(멈춘 것처럼 보이지 않게)
       }
-      ta.value = ''; autoGrow(); attachments.length = 0; renderAttach(); sendFails = 0;
+      ta.value = ''; autoGrow(); attachments.length = 0; renderAttach();
     } catch (e) {
-      // 잇달아 두 번째 실패부터는 IRIS Doctor 로 가는 단추를 함께 낸다(한 번의 실패는 다시 보내면 되는 일이 많다)
-      sendFails++;
-      const offer = sendFails >= 2 && window.DoctorView?.available?.();
-      Dialog.error({ title: '요청을 보내지 못했습니다', message: offer ? '입력창의 글은 그대로 있습니다. 계속 실패하면 IRIS Doctor 로 검진해 보세요.' : '입력창의 글은 그대로 있습니다. 다시 보내 주세요.', detail: e.message, ...(offer ? { retryLabel: 'IRIS Doctor' } : {}) })
-        .then((go) => { if (go) window.DoctorView.show(); });
+      if(e.gateReason){Dialog.error({title:'전송을 멈췄습니다',message:e.message,detail:'작성한 글과 첨부 파일은 그대로입니다.'});return;}
+      Dialog.error({ title: '요청을 보내지 못했습니다', message: '작성한 글과 첨부 파일은 그대로입니다. 전송 여부를 확인한 뒤 다시 보내 주세요.', detail: e.message });
     }
     finally { sending = false; btn.disabled = false; btn.classList.remove('busy'); }
   }
@@ -719,9 +808,11 @@
       if (!AGENTS) return { ok: false, reason: 'no-root' };
       const c = currentSel(); // 누른 순간의 값 — 아래에서 renderSetup() 을 부르지 않는다(고른 에이전트가 스스로 옮겨지지 않게)
       const where = cwd || Settings.health()?.root;
+      const problem = effortProblem(c);
+      if (problem) return { ok: false, reason: 'error', message: problem };
       if (!where) return { ok: false, reason: 'no-root' };
       const why = agentBlock(c.agent);
-      if (why) return { ok: false, reason: 'agent-off', agent: AGENT_NAME[c.agent] || c.agent, why: AgentGate.word(why) }; // 프로그램 없음 · 중계기를 쓸 수 없음 · 계정 연결 안 됨 · (화면 잠금) 곧 열립니다
+      if (why) return { ok: false, reason: 'agent-off', agent: AGENT_NAME[c.agent] || c.agent, why: AgentGate.word(why) }; // 프로그램 없음 · 계정 연결 안 됨 · (화면 잠금) 곧 열립니다
       let rec;
       try { rec = await api('POST', '/api/sessions', { cwd: where, agent: c.agent, model: c.model, expectModel: expectOf(c), effort: c.effort, permission: c.permission, approval: c.approval, sandbox: c.sandbox, prompt: text }); }
       catch (e) { return { ok: false, reason: 'error', message: e?.message || String(e) }; }
@@ -762,9 +853,15 @@
     };
   })();
   ta.addEventListener('input', () => History.reset());
+  // 선택 상자의 단축키를 입력 이력보다 먼저 처리한다. 대화 위에 다른 창이 열려 있으면 그 창에 맡긴다.
+  function choiceKey(e) {
+    return mode === 'chat' && Approval.isOpen() && $('#dash').hidden && !Dialog.isOpen() &&
+      !Settings.isOpen() && !FolderPicker.isOpen() && Approval.handleKey(e);
+  }
   // Enter = 보내기 · Ctrl+Enter / Shift+Enter = 줄바꿈 · ↑/↓ = 이력 · 한글 조합 중 키는 무시
   ta.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (choiceKey(e)) { e.stopPropagation(); return; }
     if (e.key === 'ArrowUp' && !e.altKey && !e.ctrlKey && !e.shiftKey) { if (ta.value.slice(0, ta.selectionStart).includes('\n')) return; if (History.up()) e.preventDefault(); return; }
     if (e.key === 'ArrowDown' && !e.altKey && !e.ctrlKey && !e.shiftKey) { if (ta.value.slice(ta.selectionEnd).includes('\n')) return; if (History.down()) e.preventDefault(); return; }
     if (e.key !== 'Enter') return;
@@ -872,7 +969,7 @@
   })();
   document.addEventListener('keydown', (e) => {
     // 확인 카드(v2.43): 대화 보기에서 카드가 떠 있고 입력창이 비어 있으면 숫자·y·n 한 글자 = 그 선택지(터미널과 같은 키)
-    if (mode === 'chat' && !Settings.isOpen() && !FolderPicker.isOpen() && Approval.handleKey(e)) return;
+    if (choiceKey(e)) return;
     if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); goHome(); FolderPicker.show(); }
     if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('#btn-folder').click(); }
     if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); $('#btn-rail').click(); }
@@ -891,8 +988,8 @@
   let lastEscAt = 0;
   function onEscape() {
     const now = Date.now(); if (now - lastEscAt < 300) return; lastEscAt = now;
+    if (drawerOpenFor('gate') && Dialog.isOpen()) return;
     if (renaming) { renaming.cancel(); return; }      // 이름 고치는 중 Esc = 고치기 취소만(작업 중단 아님, v2.85)
-    if (window.DoctorView?.isOpen?.()) { window.DoctorView.close(); return; } // IRIS Doctor 창이 떠 있으면 Esc = 그 창 닫기만(작업 중단 아님)
     if (window.Planner?.editing?.()) { window.Planner.onEscape(); return; } // 플래너에서 일정 이름을 고치는 중 Esc = 그 고치기 취소만(다른 서랍 · 판을 닫지 않는다)
     if (window.Manual?.isOpen?.()) { window.Manual.back(); return; } // 사용 설명서 위에서 Esc = 그 안의 한 단계만(크게 보기 → 찾기 지우기 → 닫기) — 작업 중단으로 새지 않는다
     if (Tutorial.isOpen()) { Tutorial.back(); return; } // 튜토리얼 위에서 Esc = 그 안의 한 단계 뒤로만(크게 보기 닫기·역할 다시 고르기) — 작업 중단으로 새지 않는다(v2.90 → v2.93)
@@ -922,7 +1019,7 @@
   }, 0));
 
   // ---------- 꾸미기 설정 + 사용량 배터리 (app/settings.js) ----------
-  Settings.init({ sessionCount: () => sessions.length, onShow: () => closeDrawer(), onChange: (c) => window.Planner?.applySettings(c), openDashboard: () => toggleDash(true) }); // 서랍은 한 번에 하나 — 설정을 열면 대시보드·모듈 서랍은 닫는다 · 설정이 바뀌면 플래너 화면도 바로 따라간다
+  Settings.init({ sessionCount: () => sessions.length, onShow: () => closeDrawer(), onChange: (c) => window.Planner?.applySettings(c) }); // 서랍은 한 번에 하나 — 설정을 열면 대시보드·모듈 서랍은 닫는다 · 설정이 바뀌면 플래너 화면도 바로 따라간다
   // ---------- 작업 완료 알림(app/notify.js, 2026-09-11): 데몬 status(done) → 오른쪽 아래 작은 알림(+창이 뒤면 OS 알림). 누르면 그 세션으로. ----------
   // ---------- 플래너(app/planner.js, 2026-11-22): 육각 단추 + 말풍선 + 달력 판. 폴더 열기는 영혼 안 폴더만(데몬이 검사), 대화 시작은 「첫 대화 해 보기」처럼 요청문만 채운다(보내기는 사용자). ----------
   Planner.init({
@@ -956,7 +1053,6 @@
   // 첫 실행 튜토리얼(v2.90): 「첫 대화 해 보기」 = 그 폴더를 고른 새 요청 화면 + 예시 문장을 채워 두기만(보내기는 사용자).
   window.Manual?.init(); // 사용 설명서: 설정 목차의 「사용 설명서」 → 큰 판(app/manual.js — 창 안의 글만 읽는다)
   window.NoticeBand?.init(); // 공지 띠: 제목 머리 바로 아래(첫 화면이면 무대 맨 위)의 한 줄 — 떠 있는 창이 아니라 Esc 와 무관하다(app/notice-band.js)
-  window.DoctorView?.init(); // IRIS Doctor: 작업목록 바닥의 단추 · 곳곳의 단추 → 검진표 창(Doctor 가 없는 PC 에서는 아무것도 보이지 않는다)
   Tutorial.init({ onFirstChat: ({ path: p, rel, name, agent, text }) => {
     wantSel = null; uncoverStage(); if (current) goHome({ keepStash: true });
     folder = { path: p, rel, name };
@@ -1012,9 +1108,11 @@
   // ---------- 키 입력 자가 복구(2026-09-10) ----------
   // 사용자가 창 안을 눌렀는데도 문서에 초점이 없으면(네이티브 대화상자·다른 창 간섭 뒤 OS 초점이 창 밖에 남은 상태)
   // 메인 프로세스에 blur→focus 를 부탁해 키보드 입력을 되살린다. 브라우저 모드(irisHost 없음)에서는 조용히 넘어간다.
-  let refocusAt = 0;
+  let refocusAt = 0, refocusTimer = 0;
   document.addEventListener('pointerdown', () => {
-    setTimeout(() => {
+    // 방금 누른 단추로 브라우저가 열리면 그 창을 앞에 둔다.
+    clearTimeout(refocusTimer);
+    refocusTimer = setTimeout(() => {
       if (document.hasFocus() || !window.irisHost?.refocus || Date.now() - refocusAt < 1500) return;
       refocusAt = Date.now(); window.irisHost.refocus().catch(() => {});
       setTimeout(() => { if (mode === 'term' && term) term.focus(); else ta.focus(); }, 120);

@@ -37,6 +37,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { subscriptionEnv, CODEX_OPTIONS } from './official-cli.mjs';
 
 // 옛 CLI 의 실행 파일 읽기(예비 길)만 쓰는 이름 넷 — 그 실행 파일 안의 별칭 표가 이 넷뿐이었다. CLI 에게 묻는 길은 이름을 미리 알지 않는다.
 const BIN_ALIASES = ['opus', 'sonnet', 'fable', 'haiku'];
@@ -179,13 +180,13 @@ export function claudeListFromInit(rows) {
 }
 /**
  * 그 PC 의 claude(실행 파일 또는 npm 판 cli.js)를 한 번 띄워 모델 목록을 묻는다(동기, 약 1초). 못 얻으면 이유를 담아 던진다.
- * env = 세션에 주는 환경 그대로(중계기 주소 포함 — 우회 없음). 작업 폴더는 임시 폴더(프로젝트 설정 · 신뢰 물음과 무관하게).
+ * 프로그램이 제공하는 모델 이름만 읽는다. 임시 폴더에서 실행해 프로젝트 설정과 분리한다.
  * @returns CLI 가 준 줄 그대로(배열)
  */
 export function askClaudeRows(file, { env = process.env, cwd = os.tmpdir(), timeoutMs = 10_000, spawn = spawnSync } = {}) {
   const js = /\.(js|mjs)$/i.test(file);
   const node = /^node(\.exe)?$/i.test(path.basename(process.execPath)) ? process.execPath : 'node';
-  const r = spawn(js ? node : file, [...(js ? [file] : []), ...ASK_ARGS], { input: ASK_INPUT, env, cwd, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+  const r = spawn(js ? node : file, [...(js ? [file] : []), ...ASK_ARGS], { input: ASK_INPUT, env: subscriptionEnv(env), cwd, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
   if (r?.error) throw new Error(r.error.code === 'ETIMEDOUT' ? `${timeoutMs}ms 안에 답 없음` : (r.error.code || r.error.message));
   const rows = parseClaudeInit(r?.stdout);
   if (!rows) throw new Error(`모델 목록이 없는 답(exit ${r?.status})`);
@@ -289,7 +290,7 @@ export function askCodexModels({ env = process.env, cwd = os.tmpdir(), timeoutMs
   try {
     const win = process.platform === 'win32';
     const args = ['debug', 'models', '--bundled'];
-    const r = spawn(win ? 'cmd.exe' : 'codex', win ? ['/d', '/c', 'codex', ...args] : args, { env, cwd, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
+    const r = spawn(win ? 'cmd.exe' : 'codex', win ? ['/d', '/c', 'codex', ...args] : args, { env: subscriptionEnv(env), cwd, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
     if (r?.error || r?.status !== 0) return null;
     return parseCodexModels(r.stdout);
   } catch { return null; }
@@ -333,8 +334,8 @@ export function codexVersion({ env = process.env, cwd = os.tmpdir(), timeoutMs =
 export function refreshCodexModels({ env = process.env, cwd = os.tmpdir(), timeoutMs = 12_000, spawn = spawnSync } = {}) {
   try {
     const win = process.platform === 'win32';
-    const args = ['debug', 'models'];
-    const r = spawn(win ? 'cmd.exe' : 'codex', win ? ['/d', '/c', 'codex', ...args] : args, { env, cwd, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
+    const args = [...CODEX_OPTIONS, 'debug', 'models'];
+    const r = spawn(win ? 'cmd.exe' : 'codex', win ? ['/d', '/c', 'codex', ...args] : args, { env: subscriptionEnv(env), cwd, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
     if (r?.error || r?.status !== 0) return false;
     return !!parseCodexModels(r.stdout);
   } catch { return false; }
@@ -362,20 +363,34 @@ export class ModelCatalog {
     this.claude = { file: null, key: '', source: 'none', askedAt: 0 };
     this.codexKey = '';
     this.whereAt = 0;
+    this.claudeAccount = '';
+    this.codexAccount = '';
+  }
+  // Gate의 선택과 공식 로그인이 일치할 때만 계정별 목록을 갱신한다.
+  // 선택 번호는 로컬에서 만든 임의 값이다. 주소와 로그인 정보는 저장하지 않는다.
+  syncAccounts(view) {
+    const confirmed = s => s?.state === 'ok' && !s.pending ? s.selected : null;
+    const claude = confirmed(view.claude), codex = confirmed(view.codex);
+    const changed = {claude: !!claude && claude !== this.claudeAccount, codex: !!codex && codex !== this.codexAccount};
+    if (changed.codex) this.codexKey = ''; // 공식 프로그램이 쓴 목록을 다시 읽는다.
+    if (view.claude?.state !== 'limit') this.claudeAccount = claude || '';
+    if (view.codex?.state !== 'limit') this.codexAccount = codex || '';
+    return changed.claude || changed.codex ? this.refresh({only:changed}) : false;
   }
   /** @returns {boolean} 목록이 바뀌었으면 true */
-  refresh({ force = false } = {}) {
+  refresh({ force = false, only = null } = {}) {
     let changed = false;
     // 클로드
-    try {
+    if (!only || only.claude) try {
       const chainMoved = (this.claude.chain || []).length > 0 && mtimeKey(this.claude.chain) !== this.claude.chainKey;
       if (force || !this.claude.file || chainMoved || Date.now() - this.whereAt > 10 * 60_000) {
-        const r = this.resolve({ env: this.env() });
+        const r = this.resolve({ env: this.env('claude') });
         const o = r && typeof r === 'object' ? r : { file: r || null, chain: [] };
         this.claude.file = o.file; this.claude.chain = o.chain || []; this.claude.chainKey = mtimeKey(this.claude.chain); this.whereAt = Date.now();
       }
       const st = this.claude.file ? fs.statSync(this.claude.file) : null;
-      const key = st ? `${this.claude.file}|${st.size}|${Math.round(st.mtimeMs)}` : 'none';
+      const scope = this.claudeAccount ? '|' + this.claudeAccount : '';
+      const key = st ? `${this.claude.file}|${st.size}|${Math.round(st.mtimeMs)}${scope}` : 'none';
       const keyMoved = key !== this.claude.key;
       // 같은 실행 파일이어도 다시 묻는 때: 잘 읽었으면 6시간 뒤(별칭 표가 실행 파일 밖에서 바뀔 수 있다), 못 읽었으면 30분 뒤
       const good = this.claude.source === 'cli' || this.claude.source === 'binary';
@@ -390,7 +405,7 @@ export class ModelCatalog {
             const t0 = Date.now(), base = path.basename(this.claude.file);
             // ① CLI 에게 묻는다 — 답한 줄이 곧 목록이다(창이 빼지도 더하지도 않는다)
             try {
-              const a = this.ask(this.claude.file, { env: this.env() });
+              const a = this.ask(this.claude.file, { env: this.env('claude') });
               if (hasActual(a?.models)) got = { models: cleanList(a.models), defaultId: a.defaultId ?? null, source: 'cli' };
               else this.log('models: claude CLI 의 답에 쓸 수 있는 모델 줄이 없음 — 실행 파일 읽기로');
             } catch (e) { this.log(`models: claude CLI 가 모델 목록을 답하지 않음(${e?.message || e}) — 실행 파일 읽기로`); }
@@ -431,18 +446,20 @@ export class ModelCatalog {
       if (this.claude.source !== 'error') { this.replace('claude', claudeFallback(this.staticClaude)); this.claude.source = 'error'; this.claude.key = 'error'; this.claude.askedAt = this.now(); changed = true; }
     }
     // 코덱스
-    try {
-      const f = path.join(this.codexHome, 'models_cache.json');
+    if (!only || only.codex) try {
+      const env=this.env('codex');
+      const home=typeof this.codexHome==='function'?this.codexHome(env):this.codexHome;
+      const f = path.join(home, 'models_cache.json');
       // 🔴 코덱스 판이 바뀌었으면(목록 파일을 쓴 판 ≠ 지금 코덱스) 코덱스에게 목록을 한 번 새로 받아 오게 한다(2026-12-12).
       // 목록 파일은 코덱스가 실행될 때만 새로 쓰인다 — 이 걸음이 없으면 새 판을 깔아도 코덱스 대화를 한 번 열기 전에는 새 모델이 안 보인다.
       // 판 확인은 10분에 한 번, 새로 받기는 판마다 한 번(못 받았으면 6시간 뒤 다시 — 그동안은 지난 목록 그대로).
       if (force || this.codexVerAt === null || this.now() - this.codexVerAt > CODEX_VER_CHECK_MS) {
         this.codexVerAt = this.now();
-        const ver = this.codexVer({ env: this.env() });
-        const was = ver ? readCodexCache(this.codexHome)?.clientVersion : null;
+        const ver = this.codexVer({ env });
+        const was = ver ? readCodexCache(home)?.clientVersion : null;
         if (ver && was && was !== ver && (this.codexTried.ver !== ver || this.now() - this.codexTried.at > REASK_MS)) {
           this.codexTried = { ver, at: this.now() };
-          const t0 = Date.now(), got = this.refreshCodex({ env: this.env() });
+          const t0 = Date.now(), got = this.refreshCodex({ env });
           this.log(got ? `models: codex 판이 바뀜(${was} → ${ver}) — 코덱스에게 모델 목록을 새로 받음 ${Date.now() - t0}ms`
             : `models: ⚠ codex 판이 바뀌었는데(${was} → ${ver}) 모델 목록을 새로 받지 못함 — 지난 목록 그대로, 6시간 뒤 다시 받음`);
         }
@@ -451,10 +468,10 @@ export class ModelCatalog {
       // 목록 파일이 바뀌면 바로, 파일에서 못 읽어 예비 길(코덱스에게 묻기 · 손 표)로 서 있으면 30분마다 다시 본다(코덱스가 업데이트되면 따라가게)
       const retry = this.codexSource !== 'cache' && this.now() - this.codexAt > RETRY_MS;
       if (k !== this.codexKey || retry) {
-        let cache = readCodexCache(this.codexHome), source = 'cache';
+        let cache = readCodexCache(home), source = 'cache';
         if (!cache) {
           // 파일이 없거나(코덱스를 아직 한 번도 안 켬) 못 읽었다(코덱스가 파일 모양을 바꿨을 수 있다) — 조용히 손 표로 넘어가지 않는다
-          cache = this.askCodex({ env: this.env() }); source = cache ? 'bundled' : 'static';
+          cache = this.askCodex({ env }); source = cache ? 'bundled' : 'static';
           if (source !== this.codexSource) this.log(cache
             ? `models: codex 목록 파일${k === 'none' ? '이 없어' : '에서 목록을 읽지 못해'} 코덱스에게 물음(이 판에 든 목록 ${cache.list.length}개)`
             : `models: ⚠ codex 모델 목록을 알아내지 못함(목록 파일 ${k === 'none' ? '없음' : '읽기 실패'} · 코덱스 답 없음) — 손 표 그대로 표시, 30분 뒤 다시 봄`);

@@ -46,7 +46,7 @@ export function normalize(sel = {}) {
   const efforts = modelInfo.efforts || a.efforts;
   // 모델 변경 시 지원되는 가장 가까운 이하 깊이로 조정(luna: ultra → max).
   // 3차 검토 6번: 그 PC 코덱스가 사고깊이 목록을 비워 두었으면(지원 안 함) 깊이를 넘기지 않는다(effort = '')
-  let effort = efforts.length === 0 ? '' : (a.efforts.slice(0, a.efforts.indexOf(sel.effort) + 1).reverse().find(e => efforts.includes(e)) || a.default.effort);
+  let effort = efforts.length === 0 ? '' : (efforts.includes(sel.effort) ? sel.effort : (a.efforts.slice(0, a.efforts.indexOf(sel.effort) + 1).reverse().find(e => efforts.includes(e)) || a.default.effort));
   // 사고 깊이가 모델 이름에 드는 에이전트(안티그래비티): 맞춘 깊이는 반드시 그 모델이 가진 것이어야 한다 — 공통 기본 깊이도 그 모델에 없으면
   // 그 모델의 기본에 가장 가까운 것(기본 이하에서 가장 높은 것 → 가장 낮은 것)으로. 없는 조합으로 이름을 지어 넘기지 않는다(2026-11-23 코덱스 검토 1번).
   if (ad.actualOf && efforts.length && !efforts.includes(effort)) effort = a.efforts.slice(0, a.efforts.indexOf(a.default.effort) + 1).reverse().find(e => efforts.includes(e)) || efforts[0];
@@ -69,7 +69,12 @@ export function normalize(sel = {}) {
  * 🔴 고른 순간 화면에 보이던 모델(expectModel = 그때 목록의 정확한 이름)과 지금 실제로 넘길 모델이 다르면 실행하지 않는다(v2.102 코덱스 검토 3번).
  * 고른 뒤 실행 직전에 자동 업데이트가 목록을 바꾸는 몇 초의 틈 — 조용히 다른 모델로 돌리지 않고 다시 고르게 한다. expectModel 이 없으면(옛 화면·API) 검사하지 않는다.
  */
-export function assertExpected(sel, expectModel) {
+export function assertExpected(sel, expectModel, requestedEffort) {
+  if (sel?.agent === 'codex' && requestedEffort &&
+      (requestedEffort !== sel.effort || !/^[a-z0-9_-]+$/i.test(requestedEffort))) {
+    const e = new Error(`선택한 추론 강도(${requestedEffort})로 실행할 수 없습니다. 모델과 추론 강도를 다시 선택해 주세요.`);
+    e.code = 'EFFORT_CHANGED'; throw e;
+  }
   // 고른 때는 정확한 이름이 보였는데 지금은 확인할 수 없음(읽기 실패 → 별칭) 도 거절 — 2차 검토 3번
   if (!expectModel || expectModel === sel?.modelActual) return;
   const e = new Error(`모델 목록이 방금 바뀌었습니다(고른 것: ${expectModel} → 지금: ${sel?.modelActual || '확인 못 함'}). 모델을 다시 확인하고 골라 주세요.`);
@@ -106,6 +111,7 @@ export function permLabel(s) {
 /** @returns {{ file:string, args:string[], sessionId?:string, recordPath?:string, resumeCmd:string, cmdline:string }} */
 export function buildCommand(sel, cwd, { resumeId } = {}) {
   const s = normalize(sel);
+  if (s.agent === 'codex') assertExpected(s, sel.modelActual, sel.effort);
   const ad = ADAPTERS[s.agent];
   const cmd = ad.buildCommand(s, cwd, { resumeId });
   BUILT_BY.set(cmd, ad);

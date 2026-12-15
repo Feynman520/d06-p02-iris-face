@@ -7,7 +7,7 @@
 // 🔴 기록에 중단 표식이 없다(Esc 로 끊긴 답도 status DONE) → 차례 판정은 화면으로 한다(turnState = 모름).
 // 실행 설정과 떨어져 있다 — 이 파일을 불러오는 것만으로 환경 변수를 읽거나 폴더를 찾지 않는다.
 import { stripFaceNote, stripPasteMarks } from '../facenote.mjs';
-import { clip, summarizeInput } from '../recordutil.mjs';
+import { clip, summarizeInput, cacheCounts } from '../recordutil.mjs';
 
 /** 사용자 글: <USER_REQUEST> … </USER_REQUEST> 안만(없으면 전체에서 뒤붙임 표를 뗀다) */
 export function userRequest(content) {
@@ -43,8 +43,9 @@ export function parseRecord(tail, r) {
   const t = r.created_at || null;
   if (typeof r.model === 'string' && r.model) tail.model = r.model;
   if (r.input_tokens != null || r.output_tokens != null) {
-    const i = Number(r.input_tokens) || 0, o = Number(r.output_tokens) || 0, c = Number(r.cache_read_tokens) || 0;
-    tail.lastUsage = { in: i + c, out: o, total: i + c + o };
+    const cache = cacheCounts(r.cache_read_tokens);
+    const i = Number(r.input_tokens) || 0, o = Number(r.output_tokens) || 0, c = cache.cacheRead || 0;
+    tail.lastUsage = { in: i + c, out: o, total: i + c + o, ...cache };
   }
   if (r.source === 'USER_EXPLICIT' && r.type === 'USER_INPUT') {
     const clean = stripFaceNote(stripPasteMarks(userRequest(r.content))).trim();

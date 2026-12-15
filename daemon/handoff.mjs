@@ -14,7 +14,6 @@
 // 파일 하나가 거짓말을 해도 사용자가 반쯤 된 영혼에서 대화를 시작하지 않게 하는 안전선이다.
 import fs from 'node:fs';
 import path from 'node:path';
-import http from 'node:http';
 import { spawn } from 'node:child_process';
 
 export const HANDOFF_SCHEMA = 1;
@@ -152,28 +151,6 @@ export function resumeTarget(root, handoff) {
  * 첫 실행 분기. 데몬이 한 번 부르고(서버 listen 직후), 화면은 `hello.handoff` / `{type:'handoff'}` 방송으로 받아 카드를 그린다.
  * 실제 세션 만들기·보내기는 전부 주입받은 `sm`(SessionManager) 로만 한다 — 새 전송 길을 만들지 않는다(v2.64 send 경로 재사용).
  */
-/**
- * 중계기(127.0.0.1:3456)가 그 에이전트 계정을 하나 이상(끄지 않은 것) 들고 응답하는가. 상태 주소는 같은 PC 안에서만 열린다.
- * 열쇠·계정 이름은 읽지도 남기지도 않는다 — provider·disabled 만 본다.
- */
-export function relayReady(agent, { port = Number(process.env.IRIS_RELAY_PORT || 3456), timeoutMs = 1500, get = http.get } = {}) {
-  const want = agent === 'codex' ? 'codex' : 'anthropic';
-  return new Promise((resolve) => {
-    let done = false; const end = (v) => { if (!done) { done = true; resolve(v); } };
-    try {
-      const req = get({ host: '127.0.0.1', port, path: '/teamclaude/status', timeout: timeoutMs }, (res) => {
-        let t = ''; res.setEncoding('utf8'); res.on('data', (c) => { t += c; if (t.length > 4_000_000) req.destroy(); });
-        // 401·403 = 중계기는 살아 있는데 상태를 열쇠 없이 못 본다(다른 판·설정) → 영원히 기다리지 않도록 "켜짐"으로 친다.
-        if (res.statusCode === 401 || res.statusCode === 403) { res.resume(); end(true); return; }
-        res.on('end', () => { try { const j = JSON.parse(t); end(res.statusCode === 200 && Array.isArray(j.accounts) && j.accounts.some((a) => a && a.provider === want && !a.disabled)); } catch { end(false); } });
-        res.on('error', () => end(false));
-      });
-      req.on('timeout', () => { req.destroy(); end(false); });
-      req.on('error', () => end(false));
-    } catch { end(false); }
-  });
-}
-
 /** 루트 바로 밑에 역할 폴더(`R01-…`, `R02.00-…`)가 하나라도 있나 — 있으면 이미 구조가 있는 PC(튜토리얼 자동 표시 안 함). */
 export function rootHasRoles(root) {
   try { return fs.readdirSync(root, { withFileTypes: true }).some((d) => d.isDirectory() && /^R\d{2}(?:\.\d{2})?-/.test(d.name)); } catch { return false; }

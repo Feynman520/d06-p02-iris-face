@@ -8,20 +8,20 @@
 //     어느 값이든 안전은 ~/.gemini/config/hooks.json 의 iris-safety 훅(경로 · 일괄 종료 가드)이 지킨다.
 //   · 대화 짝짓기 = 이 카드의 --log-file 에 agy 가 적는 "Created conversation <id>" 만 근거로 한다(폴더의 '마지막 대화' 캐시는 쓰지 않는다 —
 //     같은 폴더의 다른 카드 · 사용자가 직접 띄운 agy 와 섞일 수 있다는 코덱스 설계 검토 지적). 근거가 없으면 잇지 않는다.
-// 중계기(IRIS Gate)를 거친다(연결 방식 gate, 2026-11-23 사용자 "중계기 방식으로 가자"). 판정 · 환경 = antigravity.gate.mjs —
-//   중계기를 못 쓰면 세션을 열지 않는다(이 PC 로그인으로 몰래 돌리지 않음). 직결로 되돌리기 = 아래 connection 한 줄을 'direct' 로.
+// IRIS Gate에서 사용자가 선택한 공식 계정으로만 실행한다.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { prepareGoogleHome, FILE_LOGIN_VAR } from '../google-home.mjs';
 import { prepare, cliHome } from './antigravity.setup.mjs';
-import { applyRoute } from './antigravity.gate.mjs';
 import { groupModels, mapLegacySel, actualOf as rowActual, EFFORT_ORDER, HAND_LIST } from './antigravity.models.mjs';
 import { assertOpen, isLocked } from './antigravity.lock.mjs';
+import { hasChoicePrompt } from '../approval.mjs';
 
 export const id = 'antigravity';
-export const connection = 'gate';
+export const connection = 'direct';
 // 🔴 화면 잠금의 기본값(2026-11-27 사용자 결정) — 푸는 값은 이 한 줄이다: 'locked' 를 'open' 으로 바꾸면 모든 PC 에서 Antigravity 가 열린다.
 //   'locked' 인 동안에는 열쇠 파일(<영혼>\_agent\setup\iris-keys.json 의 "antigravity": "open")이 있는 PC 만 지금처럼 쓴다.
 //   판정 · 열쇠 읽기 · 잠겼을 때 잠드는 것의 목록 = antigravity.lock.mjs. 검사 = npm run verify:agy-lock.
@@ -107,10 +107,16 @@ export function preTrust(cwd, env) {
   try { fs.mkdirSync(logDir(), { recursive: true }); } catch {}
   let r; try { r = prepare(cwd); } catch (e) { r = { ok: false, why: `준비 중 오류(${String(e?.message || e)})`, line: 'error' }; }
   if (!r.ok) { const e = new Error(`안티그래비티 안전 준비가 안 되어 세션을 열지 않았습니다 — ${r.why}`); e.code = 'AGY_NOT_READY'; throw e; }
-  // 길(2026-11-23): gate 면 중계기 판정이 통과할 때만 CLOUD_CODE_URL 을 넣고, 아니면 던진다 — 세션을 띄우기 전에 멈추고 화면에 이유가 보인다.
-  // env 가 없으면(readyCheck — 바꾸기 · 재개에서 지금 프로세스를 끄기 전) 판정만 한다.
-  const { route } = applyRoute(env, connection);
-  return { agent: id, result: r.line, route };
+  // 계정 폴더로 띄우는 세션(google-home.mjs): 방금 진짜 자리에 적은 폴더 신뢰 · 지침을 계정 폴더에 다시 맞추고,
+  // 그 폴더에서 안전 훅이 보이는지 확인한다 — 보이지 않으면 열지 않는다(권한을 묻지 않는 세션을 안전 훅 없이 열지 않는다).
+  if (env?.[FILE_LOGIN_VAR] && env.USERPROFILE) {
+    let why = '';
+    try { prepareGoogleHome(env.USERPROFILE, process.env); } catch (e) { why = String(e?.message || e); }
+    if (!why && !fs.existsSync(path.join(env.USERPROFILE, '.gemini', 'config', 'hooks.json'))) why = '계정 폴더에서 안전 훅을 찾지 못함';
+    if (why) { const e = new Error(`안티그래비티 안전 준비가 안 되어 세션을 열지 않았습니다 — ${why}`); e.code = 'AGY_NOT_READY'; throw e; }
+  }
+  if (env) delete env.CLOUD_CODE_URL;
+  return { agent: id, result: r.line, route: connection };
 }
 /** 바꾸기 · 재개에서 지금 프로세스를 끄기 전에 부른다 — 준비가 안 되면 던진다(끈 뒤에 실패해 세션을 잃지 않게). 결과는 preTrust 와 같다. */
 export const readyCheck = (cwd) => { preTrust(cwd); };
@@ -130,6 +136,7 @@ const ATT_RE = /(Do you trust|trust the contents|\(y\/n\)|\[Y\/n\]|Enter to sele
 //   고른 선택지 줄("> 1. …")은 요구하지 않는다 — 선택지 설명이 길게 꺾이면 화면 끝 14줄 밖으로 밀린다(코덱스 재검토 2번).
 // idleCheck 는 화면 끝 14줄(빈 줄 제외)만 넘긴다 — 여기서도 그만큼만 본다.
 const permAsk = (s) => {
+  if (hasChoicePrompt(s)) return true;
   const ls = String(s).split('\n').filter((l) => l.trim()).slice(-14);
   const b = ls.slice(-3).join('\n');
   if (/\? for shortcuts/i.test(b) || !WORK_RE.test(b)) return false;

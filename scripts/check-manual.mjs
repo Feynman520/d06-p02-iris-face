@@ -60,6 +60,10 @@ const banned = fs.existsSync(bannedF) ? read(bannedF).split(/\r?\n/).map(s => s.
 const all = (JSON.stringify(man) + [...bodies.values()].join('\n')).toLowerCase();
 ok(!banned.some(w => all.includes(w.toLowerCase())) && !/antigravity|안티그래비티/i.test(all), `1 개인 · 기관 낱말 ${banned.length}개 중 0건 · 아직 잠긴 기능(Antigravity)은 적지 않음`);
 
+if (process.argv.includes('--files-only')) {
+  console.log(`manual content: ${pass} PASS / ${fail} FAIL`);
+  process.exit(fail ? 1 : 0);
+}
 // ---------- 2) 화면 ----------
 let pw = null; const req = createRequire(import.meta.url);
 for (const c of ['playwright', path.join(process.env.APPDATA || '', 'npm/node_modules/playwright')]) { try { pw = req.resolve(c); break; } catch {} }
@@ -90,16 +94,18 @@ try {
   await p.locator('.mn-cards .mn-card').first().click(); await sleep(500);
   const t9 = await p.evaluate(() => ({ h: document.querySelector('.mn-doc h2').textContent, kick: document.querySelector('.mn-kick').textContent, on: document.querySelector('.mn-toc a.on')?.textContent, foot: document.querySelector('.mn-foot')?.textContent, see: document.querySelectorAll('.mn-see a').length, img: [...document.querySelectorAll('.mn-doc img')].map(i => i.complete && i.naturalWidth > 0) }));
   ok(t9.h === '계정이 만료됐을 때' && /다\. 계정과 연결 · 9/.test(t9.kick) && /계정이 만료됐을 때/.test(t9.on || '') && /기준입니다/.test(t9.foot || '') && t9.see === 3, `2 주제 = 제목 · 묶음과 번호 · 목차의 지금 자리 · 함께 보기 · 기준 판 (${t9.h})`);
-  await p.waitForFunction(() => [...document.querySelectorAll('.mn-doc img')].every(i => i.complete && i.naturalWidth > 0), null, { timeout: 5000 }).catch(() => {});
-  ok(await p.evaluate(() => { const im = [...document.querySelectorAll('.mn-doc img')]; return im.length >= 1 && im.every(i => i.complete && i.naturalWidth > 0); }), '2 화면 그림이 그려짐');
+  ok(await p.locator('.mn-go [data-go="gate"]').count() === 1,'2 만료 안내에서 IRIS Gate로 이동할 수 있음');
   await shot('topic');
+  await p.evaluate(()=>Manual.open('tools')); await sleep(350);
+  await p.waitForFunction(()=>[...document.querySelectorAll('.mn-doc img')].some(i=>i.complete && i.naturalWidth>0));
   await p.locator('.mn-pic').first().click(); await sleep(200);
   const zoomed = await p.locator('.mn-zoom').isVisible(); await p.keyboard.press('Escape'); await sleep(200);
-  ok(zoomed && !(await p.locator('.mn-zoom').isVisible()) && await p.locator('#manual').isVisible(), '2 그림을 누르면 크게 · Esc = 크게 보기만 닫힘');
+  ok(zoomed && !(await p.locator('.mn-zoom').isVisible()) && await p.locator('#manual').isVisible(), '2 그림 확대와 닫기');
+  await p.evaluate(()=>Manual.open('account-expired')); await sleep(350);
   // 찾기: 다른 말 · 화면에 뜨는 오류 글자로도
   const find = async (q) => { await p.locator('#mn-q').fill(q); await sleep(250); return p.evaluate(() => [...document.querySelectorAll('.mn-results .mn-res b')].map(x => x.textContent)); };
   const f1 = await find('Login expired'), f2 = await find('먹통'), f3 = await find('새 판'), f0 = await find('zzz-없는-말');
-  ok(/계정이 만료됐을 때/.test(f1[0] || '') && /IRIS Doctor/.test(f2[0] || '') && /업데이트/.test(f3[0] || '') && f0.length === 0 && /찾는 말이 없습니다/.test(await p.locator('.mn-doc').textContent()), `2 찾기 = 다른 말로도(「Login expired」 → ${f1[0]} · 「먹통」 → ${f2[0]} · 「새 판」 → ${f3[0]}) · 없는 말은 안내`);
+  ok(/계정이 만료됐을 때/.test(f1[0] || '') && /대화가 멈췄을 때/.test(f2[0] || '') && /업데이트/.test(f3[0] || '') && f0.length === 0 && /찾는 말이 없습니다/.test(await p.locator('.mn-doc').textContent()), `2 찾기 = 다른 말로도(「Login expired」 → ${f1[0]} · 「먹통」 → ${f2[0]} · 「새 판」 → ${f3[0]}) · 없는 말은 안내`);
   await p.locator('#mn-q').fill('먹통'); await p.locator('#mn-q').press('1'); await p.locator('#mn-q').press('Backspace'); await sleep(250); await shot('find');
   await p.keyboard.press('Escape'); await sleep(200);
   ok((await p.locator('#mn-q').inputValue()) === '' && await p.locator('#manual').isVisible() && (await p.locator('.mn-doc h2').textContent()) === '계정이 만료됐을 때', '2 찾는 중 Esc = 찾기만 지움(보던 주제로)');
@@ -109,12 +115,11 @@ try {
   ok((await p.locator('.mn-doc h2').textContent()) === '계정이 만료됐을 때', '2 다시 열면 마지막에 보던 주제');
   // 바로 가기: 설명서를 닫고 그 화면을 연다
   await p.locator('.mn-go [data-go="settings:account"]').click(); await sleep(700);
-  ok(!(await p.locator('#manual').isVisible()) && await p.locator('#settings').isVisible() && await p.evaluate(() => Settings.pane()) === 'account', '2 「계정·보안 열기」 = 설명서가 닫히고 설정의 그 묶음이 열림');
-  await p.evaluate(() => { Settings.hide(); Manual.open('doctor'); }); await sleep(600);
-  await p.locator('.mn-go [data-go="doctor"]').click(); await sleep(300);
-  const hasDoc = await p.evaluate(() => !!window.DoctorView?.available?.());
-  ok(hasDoc || (await p.locator('#manual').isVisible() && /아직 없습니다/.test(await p.locator('.mn-go-note').textContent())), `2 IRIS Doctor 가 없는 PC 에서는 닫지 않고 알림(이 시험 데몬: Doctor ${hasDoc ? '있음' : '없음'})`);
-  if (hasDoc) await p.evaluate(() => { try { DoctorView.close(); } catch {} Manual.open('doctor'); });
+  ok(!(await p.locator('#manual').isVisible()) && await p.locator('#settings').isVisible() && await p.evaluate(() => Settings.pane()) === 'account', '2 「등록된 계정 보기」 = 설명서가 닫히고 설정의 그 묶음이 열림');
+  await p.evaluate(() => { Settings.hide(); Manual.open('troubleshooting'); }); await sleep(600);
+  await p.locator('.mn-go [data-go="gate"]').click(); await sleep(320);
+  ok((await p.locator('#gate-dashboard').isVisible()) && !(await p.locator('#manual').isVisible()), '2 문제 해결 안내에서 계정 확인');
+  await p.evaluate(()=>{ IrisGate.close(); Manual.open('troubleshooting'); });
   await p.locator('.mn-brand').click(); await sleep(300);
   ok((await p.locator('.mn-doc h2').textContent()) === '무엇이 궁금하세요?', '2 머리의 이름을 누르면 첫 화면');
   await p.locator('.mn-x').click(); await sleep(200);

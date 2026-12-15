@@ -4,7 +4,21 @@
 
 A desktop desk for **Claude Code** and **Codex** sessions on Windows. One window, many sessions: pick a folder, pick the agent, model and thinking depth exactly as you would in a terminal, then type. IRIS-Face launches the **unmodified CLI** in a hidden virtual terminal, reads the session's own transcript file, and renders it as a clean conversation — with inline previews, sub-agent chips and completion notices.
 
-It never touches your CLI configuration, subscriptions, or instruction files. Delete the folder and it is gone.
+## Switching accounts in IRIS Gate
+
+If your installation uses official sign-in, press **Ctrl+D** to open IRIS Gate. Choose an account separately for Claude Code and Codex. Your choice applies to the next request in each new or existing conversation with that service.
+
+Use **Add account** to sign in once for each Claude or Codex account. The official clients keep each sign-in separate on this PC. Adding another account, switching accounts and restarting IRIS preserve valid sign-ins. Use the key icon for an address that has never been connected or whose sign-in has expired.
+
+The header shows the selected account’s **remaining** weekly allowance. Dashboard bars and numbers show the percentage **used** for each account. If you’ve used 30% this week, the header shows 70%. The dashboard checks signed-in accounts when opened and refreshes additional accounts about once a minute while visible. **전체 한도 조회** checks all accounts immediately. A clock marks the last known value. A dash means usage is unknown.
+
+1. Wait for active work on that service to finish, then click the two-way arrow next to the account once.
+2. Check which account is active. If it reaches a usage limit, wait for the limit to reset or choose another account yourself.
+3. Return to your conversation and send the next instruction. IRIS Gate leaves interrupted requests paused to avoid repeating work.
+
+Continuing an existing conversation can send earlier messages and attachments under the new account. For older Codex conversations created through the relay, IRIS may ask to make a copy. If you agree, the original is preserved and you continue in the same window.
+
+Each official client manages its own credentials. IRIS Gate stores account email addresses, selections, profile identifiers, and the last verified balances and timestamps on this PC. Removing a listing with **×** keeps the client’s sign-in and the conversation history intact. For older installations, update the installer package first and sign in through the official client.
 
 ![IRIS-Face home](docs/readme-home.png)
 
@@ -50,7 +64,7 @@ It never touches your CLI configuration, subscriptions, or instruction files. De
 |---|---|
 | Windows 10/11 | ConPTY via node-pty. |
 | Node.js ≥ 22 (24 tested) | `npm install` builds `node-pty` and downloads Electron. |
-| Claude Code CLI and/or Codex CLI | Installed and logged in. IRIS-Face only launches what is on your PATH. |
+| Claude Code CLI and/or Codex CLI | Install and sign in to the official client for each service you use. |
 
 Optional (auto-detected; the feature simply stays off when missing):
 
@@ -58,7 +72,7 @@ Optional (auto-detected; the feature simply stays off when missing):
 |---|---|
 | 🎤 Voice input | Python 3 + `pip install faster-whisper` (CUDA if available). Set `IRIS_FACE_PYTHON` if Python is not on PATH. |
 | Hangul / Office → PDF preview | Python with `pywin32` (Office) and a `pyhwpx` venv (Hangul). `IRIS_FACE_PY`, `IRIS_FACE_HWP_PY`. |
-| Usage batteries + Ctrl+D dashboard | The IRIS Gate dashboard tool. `TEAMCLAUDE_DASH_DIR`, `TEAMCLAUDE_DASH_PORT`. Without it the header battery and the drawer are hidden. |
+| Usage and account management | Use IRIS Gate to review and select the signed-in account. |
 | Folder picker tree | An IRIS workspace (`_ontology/graph.json`). Otherwise you type/paste a folder path. |
 | "Leftover preview" in the memory gauge | The IRIS orphan sweeper `orphan-sweeper.py` + Python. `IRIS_FACE_SWEEPER`. Preview only — nothing is terminated. Hidden when missing. |
 
@@ -85,7 +99,6 @@ node launch.mjs            # starts the daemon if needed, opens the Electron win
 | `IRIS_ROOT` | auto (nearest folder with `_agent/` or `_ontology/graph.json`) | Workspace root shown in the header and used by the folder picker. |
 | `IRIS_FACE_PYTHON` | auto (`%LOCALAPPDATA%\Programs\Python`, then PATH) | Python for voice input. |
 | `IRIS_FACE_PY` / `IRIS_FACE_HWP_PY` | `python` / auto | Python for Office / Hangul document conversion. |
-| `TEAMCLAUDE_DASH_DIR` / `TEAMCLAUDE_DASH_PORT` | auto / `3457` | IRIS Gate dashboard tool location and viewer port. |
 | `CLAUDE_CONFIG_DIR` | `<root>/_agent/claude` | Where Claude Code keeps its config (passed through). |
 | `IRIS_FACE_ENTER_QUIET_MS` / `IRIS_FACE_ENTER_MAX_WAIT_MS` | `300` / `3000` | Paste-then-Enter timing for the CLI input line (see `daemon/sessions.mjs`). |
 
@@ -99,7 +112,7 @@ node launch.mjs            # starts the daemon if needed, opens the Electron win
 | Ctrl+1…9 | jump to session |
 | Ctrl+T | terminal view |
 | Ctrl+M | voice input |
-| Ctrl+D | usage dashboard (when available) |
+| Ctrl+D | Open IRIS Gate. |
 | Ctrl+, | settings |
 | Esc | interrupt the running request / close drawer |
 

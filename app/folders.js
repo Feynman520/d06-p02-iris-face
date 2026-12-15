@@ -7,6 +7,8 @@ window.FolderPicker = (() => {
 
   async function load() {
     const r = await fetch('/api/folders'); data = await r.json();
+    // 목록, 검색, 최근 사용에 같은 기준을 적용한다. 새 프로젝트가 옛 번호를 다시 쓸 수 있다.
+    data.folders = data.folders.filter(f => !(f.type === 'project' && f.lifecycle === 'archived'));
     byPath = new Map(); tree = [];
     const nodes = [data.root, ...data.folders];
     for (const f of nodes) { f.children = []; byPath.set(f.rel, f); }

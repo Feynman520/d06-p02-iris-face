@@ -3,18 +3,32 @@
 // 실행 설정(설정 폴더·상태 폴더 자리)과 떨어져 있다 — 이 파일을 불러오는 것만으로는 환경 변수를 읽거나 폴더를 찾지 않는다(transcript.mjs 가 이 파일만 쓴다).
 // tail = 그 기록을 읽고 있는 TranscriptTail(누적 상태를 여기에 적는다 — transcript.mjs 머리말 참조).
 import { stripFaceNote, stripPasteMarks } from '../facenote.mjs';
-import { clip, textOf, safeJson, summarizeInput } from '../recordutil.mjs';
+import { clip, textOf, safeJson, summarizeInput, cacheCounts } from '../recordutil.mjs';
+
+const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
 
 export function parseRecord(tail, r) {
   const t = r.timestamp || null; const p = r.payload || {};
   switch (r.type) {
     case 'session_meta': return [];
-    case 'turn_context': if (p.model) tail.model = p.model; return [];
+    case 'turn_context':
+      if (p.model) tail.model = p.model;
+      tail.effort = typeof p.effort === 'string' ? p.effort : null;
+      tail.effortAt = Date.parse(t) || 0;
+      return [];
     case 'compacted': return [{ t, kind: 'compact', text: '' }];
     case 'token_usage_record': return [];
     case 'world_state': return [];
     case 'event_msg': {
-      if (p.type === 'token_count') { const u = p.info?.last_token_usage || p.info?.total_token_usage; if (u) tail.lastUsage = { in: u.input_tokens || 0, out: u.output_tokens || 0, total: u.total_tokens || 0 }; if (p.info?.model_context_window) tail.window = p.info.model_context_window; return []; }
+      if (p.type === 'token_count') {
+        const u = p.info?.last_token_usage;
+        // 입력 합계에는 재사용한 입력이 이미 포함된다. 누적 합계를 최근 요청의 값으로 쓰지 않는다.
+        if (u) tail.lastUsage = { in: count(u.input_tokens), out: count(u.output_tokens),
+          total: count(u.total_tokens), ...cacheCounts(u.cached_input_tokens) };
+        else if (p.info?.total_token_usage || p.info?.last_token_usage === null) tail.lastUsage = null;
+        if (p.info?.model_context_window) tail.window = p.info.model_context_window;
+        return [];
+      }
       if (p.type === 'task_started') { tail.turnOpen = true; if (p.model_context_window) tail.window = p.model_context_window; return []; }
       if (p.type === 'task_complete') { tail.turnOpen = false; tail.turnDoneAt = t; return []; } // 코덱스 보조 rollout의 완료 신호(2026-08-31 실측: task_started/complete 7:7)
       if (p.type === 'turn_aborted') { tail.turnOpen = false; return [{ t, kind: 'interrupt' }]; } // Esc 중단(v2.80): 코덱스는 task_complete 없이 turn_aborted 만 남긴다(실측 started 217 · complete 144 · aborted 48)

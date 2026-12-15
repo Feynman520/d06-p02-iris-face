@@ -29,7 +29,7 @@ const navOrder = [...aside.matchAll(/class="st-nav-i" data-pane="([a-z]+)"/g)].m
 ok(JSON.stringify(navOrder) === JSON.stringify(PANES), `1 목차 ${PANES.length}줄 = 묶음과 같은 순서`);
 ok(aside.indexOf('id="st-nav"') > aside.lastIndexOf('class="st-pane'), '1 목차가 묶음 뒤 = 오른쪽');
 ok(PANES.slice(1).every(p => new RegExp(`data-pane="${p}" hidden`).test(aside)), '1 처음엔 디자인만 보이고 나머지는 숨김');
-const IDS = ['st-themes', 'st-stages', 'st-density', 'st-density-v', 'st-fps', 'st-remeasure', 'st-pause', 'st-perm', 'st-approval', 'st-sandbox', 'st-agy-grp', 'st-agy-perm', 'st-notify', 'st-notify-os', 'st-notify-test', 'st-mods', 'st-auth-sec', 'st-auth', 'st-auth-act', 'st-update', 'st-update-act', 'st-update-auto', 'st-recovery', 'st-root', 'st-onto', 'st-tools', 'st-tutorial', 'btn-shutdown', 'maker', 'st-close'];
+const IDS = ['st-themes', 'st-stages', 'st-density', 'st-density-v', 'st-fps', 'st-remeasure', 'st-pause', 'st-perm', 'st-approval', 'st-sandbox', 'st-agy-grp', 'st-agy-perm', 'st-notify', 'st-notify-os', 'st-notify-test', 'st-mods', 'st-accounts', 'st-update', 'st-update-act', 'st-update-auto', 'st-root', 'st-onto', 'st-tools', 'st-tutorial', 'btn-shutdown', 'maker', 'st-close'];
 const missing = IDS.filter(id => (aside.match(new RegExp(`id="${id}"`, 'g')) || []).length !== 1);
 ok(!missing.length, `1 기존 요소 id ${IDS.length}개 보존(각 1번)${missing.length ? ' — 빠짐: ' + missing.join(',') : ''}`);
 ok(!/class="st-foot"/.test(aside), '1 옛 바닥줄(st-foot) 없음 — 전부 종료는 목차 아래');
@@ -73,14 +73,9 @@ else {
   const mod = await import(pathToFileURL(pw).href); const chromium = (mod.default || mod).chromium;
   const PORT = 3459, capDir = process.env.IRIS_CAPTURE_DIR || '';
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-face-settings-'));
-  // 안티그래비티 화면 잠금(2026-11-27): 이 절은 열린 화면(구글 계정 줄 · 「대시보드에서 다시 로그인」 · Antigravity 권한 고르기)을 본다 — 시험 상태 폴더에 열쇠를 놓아 연다.
-  // 열린 시험 데몬이 진짜 중계기 · agy · ~/.gemini 에 닿지 않게 자리를 가짜로 준다(중계기에 닿지 않음 = 판정 gate → 권한 카드는 보인다). 잠긴 화면은 verify:agy-lock 이 본다.
+  // 임시 폴더를 열고 시험용 프로그램만 사용한다.
   fs.writeFileSync(path.join(state, 'iris-keys.json'), JSON.stringify({ antigravity: 'open' }), 'utf8');
-  const AGY_OPEN = { IRIS_AGY_GATE_URL: 'http://127.0.0.1:9', IRIS_AGY_EXE: path.join(state, 'no-agy.exe'), IRIS_GEMINI_DIR: path.join(state, 'gemini'), IRIS_AGY_STATUS_FILE: path.join(state, 'agy-status.json') };
-  // 전체 서비스 격리(2026-11-27 코덱스 코드 검토): 위는 안티그래비티 조회만 막는다. 시험 데몬이 진짜 영혼 폴더를 루트로 삼으면 그 안의 로그인 도구(iris-auth —
-  // 20초 뒤 윈도 알림과 함께 돈다) · 대시보드 뷰어(구글 줄의 「대시보드에서 다시 로그인」을 누르면 켜지고 진짜 중계기를 묻는다) · 한도 읽기를 그대로 쓴다.
-  // → 빈 임시 폴더를 영혼 루트로 준다(로그인 도구 · 대시보드가 없는 PC 의 모습). 이 절의 항목은 그 둘이 있고 없음에 기대지 않는다:
-  //   계정 줄은 화면에 넣은 자료(setAuth)로 보고, 대시보드 단추는 "갱신 요청을 보내지 않음 · 확인 창이 뜨지 않음"만 본다.
+  const AGY_OPEN = { IRIS_AGY_EXE: path.join(state, 'no-agy.exe'), IRIS_GEMINI_DIR: path.join(state, 'gemini'), IRIS_AGY_STATUS_FILE: path.join(state, 'agy-status.json') };
   // 남는 것(읽기만): 설정 폴더 환경 변수(CLAUDE_CONFIG_DIR · CODEX_HOME)가 가리키는 자리의 도구 목록 · 모델 목록 읽기.
   const soul = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-face-settings-soul-'));
   fs.mkdirSync(path.join(soul, '_agent'), { recursive: true });
@@ -240,55 +235,25 @@ else {
         ok((await p.evaluate(() => window.Settings.get().plannerStartMin)) === 15, '2 화면 밖에서 저장한 값(방송)도 사본에 반영됨');
         await p.evaluate(async () => { const c = JSON.parse(localStorage.getItem('iris.settings')); c.plannerStartMin = 5; c.updatedAt = '2020-01-01T00:00:00.000Z'; localStorage.setItem('iris.settings', JSON.stringify(c)); await window.Settings.resync(); }); await sleep(300);
         ok((await p.evaluate(() => window.Settings.get().plannerStartMin)) === 15, '2 다시 붙을 때(resync): 데몬의 값이 더 새것이면 그것으로 맞춤');
-        // 계정 · 보안: 계정은 공급자 이름으로 가른다(2026-11-25 사용자 신고 — 구글(Antigravity) 계정 2개가 Claude 칸에 들어가 「갱신」이 Claude 로그인을 열었다)
-        await p.locator('#st-nav .st-nav-i[data-pane="account"]').click(); await sleep(300);
-        let renewCalls = 0; p.on('request', (r) => { if (/\/api\/auth\/renew/.test(r.url())) renewCalls++; });
-        const accRows = async () => p.evaluate(() => {
-          const it = (id, provider, label, level) => ({ id, group: 'teamclaude', provider, name: label, label, longKey: false, expiresAt: null, daysLeft: null, level, renew: 'teamclaude-login', optional: false });
-          window.Settings.setAuth({ available: true, job: null, info: { worst: 'ok', due: [], checkedAt: '2026-11-25T00:00:00.000Z', items: [
-            it('tc:anthropic:a@example.com', 'anthropic', 'a', 'ok'), it('tc:codex:codex-1', 'codex', 'codex-1', 'ok'),
-            it('tc:google:google-1', 'google', 'google-1', 'ok'), it('tc:google:google-2', 'google', 'google-2', 'expired'), it('tc:newco:n-1', 'newco', 'n-1', 'ok')] } });
-          const rows = (k) => [...document.querySelectorAll(`#st-auth [data-kind="${k}"] [data-auth]`)].map((e) => `${e.dataset.auth}${e.querySelector('[data-renew]') ? '+renew' : ''}${e.querySelector('[data-dash]') ? '+dash' : ''}`).join(' ');
-          return { claude: rows('claude'), codex: rows('codex'), agy: rows('antigravity'), other: rows('other'), n: document.querySelector('#st-auth [data-kind="antigravity"] .auth-n')?.textContent || '' };
-        });
-        const ac = await accRows();
-        ok(ac.claude === 'tc:anthropic:a@example.com+renew' && ac.codex === 'tc:codex:codex-1+renew', `2 계정: Claude 칸에는 Claude 계정만 · Codex 칸에는 Codex 계정만 — ${JSON.stringify(ac)}`);
-        ok(ac.agy === 'tc:google:google-2+dash tc:google:google-1' && ac.n === '2개', '2 계정: 구글 계정은 Antigravity 칸(급한 줄이 위) · 정상인 줄에는 단추 없음 · 끊긴 줄만 「대시보드에서 다시 로그인」');
-        ok(ac.other === 'tc:newco:n-1', '2 계정: 모르는 공급자는 Claude 칸이 아니라 단추 없는 「다른 계정」 칸');
-        // IRIS 열쇠 칸: 쓰지 않는 예비 열쇠(optional = 1년 열쇠가 살아 있을 때의 터미널 로그인)는 줄을 내놓지 않는다 · 1년 열쇠가 없으면(optional 아님) 로그인 줄이 그대로 보인다(2026-11-25 사용자 요청)
-        const irisRows = async (withLong) => p.evaluate((withLong) => {
-          const longKey = { id: 'iris:longkey', group: 'iris', provider: 'anthropic', name: 'me', label: 'IRIS 1년 열쇠', longKey: true, expiresAt: Date.now() + 300 * 86400e3, daysLeft: 300, level: 'ok', renew: 'iris-longkey', optional: false };
-          const login = { id: 'iris:login', group: 'iris', provider: 'anthropic', name: 'me', label: withLong ? 'IRIS 터미널 로그인' : 'IRIS 로그인', longKey: false, expiresAt: null, daysLeft: null, level: 'expired', renew: 'claude-login', optional: withLong };
-          if (!withLong) delete login.optional; // 옛 도구는 optional 칸을 주지 않는다 — 칸이 없다고 숨기면 안 된다(코덱스 검토)
-          window.Settings.setAuth({ available: true, job: null, info: { worst: withLong ? 'ok' : 'expired', due: withLong ? [] : ['iris:login'], checkedAt: '2026-11-25T00:00:00.000Z', items: withLong ? [longKey, login] : [login] } });
-          const card = document.querySelector('#st-auth [data-kind="iris"]');
-          return { ids: [...card.querySelectorAll('[data-auth]')].map((e) => e.dataset.auth).join(' '), n: card.querySelector('.auth-n')?.textContent || '', text: card.textContent };
-        }, withLong);
-        const ir1 = await irisRows(true);
-        ok(ir1.ids === 'iris:longkey' && ir1.n === '1개' && !/터미널 로그인/.test(ir1.text), `2 계정: 1년 열쇠가 살아 있으면 쓰지 않는 터미널 로그인 줄은 보이지 않음 — ${JSON.stringify({ ids: ir1.ids, n: ir1.n })}`);
-        const ir2 = await irisRows(false);
-        ok(ir2.ids === 'iris:login' && ir2.n === '1개' && /IRIS 로그인/.test(ir2.text), `2 계정: 1년 열쇠가 없으면 「IRIS 로그인」 줄은 그대로 보임 — ${JSON.stringify({ ids: ir2.ids, n: ir2.n })}`);
-        // 낱말은 대시보드와 같게(2026-11-25): 중계기 판정(health)이 있으면 「확인 중」 · 「재로그인 필요」. 확인 중인 구글 줄에는 단추가 없다(스스로 돌아올 수 있다).
-        const words = await p.evaluate(() => {
-          const it = (id, provider, label, level, health) => ({ id, group: 'teamclaude', provider, name: label, label, longKey: false, expiresAt: null, daysLeft: null, level, renew: 'teamclaude-login', optional: false, health });
-          window.Settings.setAuth({ available: true, job: null, info: { worst: 'expired', due: ['tc:anthropic:a@example.com'], checkedAt: '2026-11-25T00:00:00.000Z', items: [
-            it('tc:anthropic:a@example.com', 'anthropic', 'a', 'expired', 'needs-login'), it('tc:codex:codex-1', 'codex', 'codex-1', 'ok', 'checking'),
-            it('tc:google:google-1', 'google', 'google-1', 'ok', 'checking'), it('tc:google:google-2', 'google', 'google-2', 'expired', 'needs-login'), it('tc:google:google-3', 'google', 'google-3', 'ok', 'ok')] } });
-          const word = (id) => { const e = document.querySelector(`#st-auth [data-auth="${id}"]`); return `${e?.querySelector('.auth-d')?.textContent || ''}${e?.querySelector('[data-dash]') ? '+dash' : ''}`; };
-          return { a: word('tc:anthropic:a@example.com'), c: word('tc:codex:codex-1'), g1: word('tc:google:google-1'), g2: word('tc:google:google-2'), g3: word('tc:google:google-3'), all: document.querySelector('#st-auth').textContent };
-        });
-        ok(words.a === '재로그인 필요' && words.c === '확인 중', `2 계정: 클로드 · 코덱스 줄의 낱말 = 중계기 판정 그대로 — ${JSON.stringify({ a: words.a, c: words.c })}`);
-        ok(words.g1 === '확인 중' && words.g2 === '재로그인 필요+dash' && words.g3 === '정상', `2 계정: 구글 줄 = 확인 중(단추 없음) · 재로그인 필요(대시보드 단추) · 정상 — ${JSON.stringify({ g1: words.g1, g2: words.g2, g3: words.g3 })}`);
-        ok(!/끊김/.test(words.all), '2 계정: 옛 낱말 「끊김」이 남지 않음');
-        // 계정 · 보안을 열 때 데몬에 "오래됐으면 다시 읽어" 표시(fresh=1)를 붙여 묻는다
-        const freshCalls = []; const onReq = (r) => { if (/\/api\/auth\?fresh=1/.test(r.url())) freshCalls.push(1); }; p.on('request', onReq);
-        await p.locator('#st-nav .st-nav-i[data-pane="session"]').click(); await sleep(200);
+        // 계정(2026-12-15 사용자 지정): 등록된 계정을 보여 주기만 한다. 변경은 IRIS Gate에서만 한다.
+        const posted=[];
+        const mail=(email,quota={linked:true},plan)=>({id:email,email,plan,quota});
+        const sample={claude:{state:'ok',selected:'b@example.org',accounts:[mail('b@example.org',undefined,'Claude Max 20x'),mail('a@example.org')]},
+          codex:{state:'ok',selected:null,accounts:[]},
+          antigravity:{state:'ok',selected:'gh03@example.org',accounts:[mail('gh03@example.org',undefined,'Google AI Pro'),mail('gh01@example.org',{linked:false}),mail('<img src=x>@example.org')]}};
+        await p.route('**/api/gate',r=>{ if(r.request().method()!=='GET')posted.push(r.request().url()); return r.fulfill({json:sample}); });
         await p.locator('#st-nav .st-nav-i[data-pane="account"]').click(); await sleep(500);
-        p.off('request', onReq);
-        ok(freshCalls.length === 1, `2 계정: 묶음을 열 때 /api/auth?fresh=1 한 번 (${freshCalls.length}회)`);
-        await accRows();
-        await p.locator('#st-auth [data-kind="antigravity"] [data-dash]').click(); await sleep(400);
-        ok(renewCalls === 0 && await p.evaluate(() => !document.querySelector('#dlg') || document.querySelector('#dlg').hidden), '2 계정: 구글 계정의 단추는 갱신(로그인) 요청을 보내지 않음 · 확인 창도 뜨지 않음');
+        const seen=await p.evaluate(()=>({cards:[...document.querySelectorAll('#st-accounts .st-grp')].map(g=>({name:g.querySelector('h3').innerText.replace(/\s+/g,' '),
+          rows:[...g.querySelectorAll('.acct-row')].map(r=>r.querySelector('.acct-mail').textContent+'|'+r.querySelector('small').textContent+'|'+r.querySelector('.acct-tags').innerText.trim()),empty:/등록된 계정이 없습니다/.test(g.innerText)})),
+          buttons:document.querySelectorAll('.st-pane[data-pane="account"] :is(button,input,select,a)').length,imgs:document.querySelectorAll('#st-accounts img').length}));
+        ok(JSON.stringify(seen.cards[0])===JSON.stringify({name:'Claude 2개',rows:['a@example.org|구독제 미확인|','b@example.org|Claude Max 20x|사용 중'],empty:false}) && seen.cards[1].empty,'2 계정: 서비스마다 카드 하나 · 이름순 · 구독제 · 「사용 중」 · 없으면 안내 '+JSON.stringify(seen.cards[0]));
+        ok(seen.cards[2].rows.slice(1).join()==='gh01@example.org|구독제 미확인|로그인 필요,gh03@example.org|Google AI Pro|사용 중','2 계정: 안티그래비티도 이름순 · 로그인이 필요한 계정 표시 '+JSON.stringify(seen.cards[2]));
+        ok(seen.buttons===0 && seen.imgs===0 && !posted.length,'2 계정: 보여 주기만 한다(단추 없음 · 보낸 요청 없음) · 주소는 글자로만');
+        ok(await p.locator('#st-sum-account').textContent()==='등록된 계정 5개','2 계정: 목차에 등록된 수');
+        if(capDir)await p.screenshot({path:path.join(capDir,'설정-계정-목록.png')});
+        sample.antigravity.accounts.pop(); await p.evaluate(()=>window.dispatchEvent(new Event('iris:gate-change'))); await sleep(400);
+        ok(await p.locator('#st-accounts .acct-row').count()===4,'2 계정: 계정이 바뀌면 열어 둔 화면도 따라온다');
+        await p.unroute('**/api/gate');
         // 세션 기본값: Antigravity 권한 모드(2026-11-25) — 데몬이 목록을 줄 때만 카드가 보인다. 처음 값 = 전부 허용(저장된 키 없음)
         if (!(await p.locator('#settings').isVisible())) { await p.locator('#btn-settings').click(); await sleep(400); }
         await p.locator('#st-nav .st-nav-i[data-pane="session"]').click(); await sleep(300);

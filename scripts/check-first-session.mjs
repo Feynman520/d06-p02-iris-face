@@ -22,7 +22,7 @@ const ok = (cond, name) => { if (cond) { pass++; console.log(`PASS ${name}`); } 
   const after = applyReceiptEnv({ ...before }, receipt);
   ok(after.CLAUDE_CONFIG_DIR === receipt.env.CLAUDE_CONFIG_DIR, '영수증 있음: CLAUDE_CONFIG_DIR 채워짐');
   ok(after.CODEX_HOME === receipt.env.CODEX_HOME, '영수증 있음: CODEX_HOME 채워짐');
-  ok(after.ANTHROPIC_BASE_URL === receipt.env.ANTHROPIC_BASE_URL, '영수증 있음: ANTHROPIC_BASE_URL 채워짐');
+  ok(!('ANTHROPIC_BASE_URL' in after), '이전 설치 기록에서 중계기 주소를 가져오지 않는다');
   const parts = after.PATH.split(path.delimiter);
   ok(parts[0].toLowerCase().endsWith(path.join('_agent', 'shared', 'shims').toLowerCase()), 'PATH 맨 앞 = <root>\\_agent\\shared\\shims');
   ok(parts[1].toLowerCase().endsWith(path.join('_agent', 'shared', 'tools', 'node').toLowerCase()), '두 번째 = <tools>\\node');
@@ -37,7 +37,7 @@ const ok = (cond, name) => { if (cond) { pass++; console.log(`PASS ${name}`); } 
   const before = { CLAUDE_CONFIG_DIR: 'C:\\IRIS\\_agent\\claude', PATH: 'C:\\Windows' };
   const after = applyReceiptEnv({ ...before }, receipt);
   ok(after.CLAUDE_CONFIG_DIR === 'C:\\IRIS\\_agent\\claude', '이미 있는 CLAUDE_CONFIG_DIR 은 덮어쓰지 않음');
-  ok(after.ANTHROPIC_BASE_URL === receipt.env.ANTHROPIC_BASE_URL, '없던 ANTHROPIC_BASE_URL 은 채움');
+  ok(!('ANTHROPIC_BASE_URL' in after), '중계기 주소가 없으면 비워 둔다');
 }
 
 // 4) 같은 env 에 두 번 적용해도 PATH 가 계속 늘어나지 않음(dedupe) — 실제 soulRoot() 기준 shims·node 가 이미 들어간 뒤 재적용
@@ -70,7 +70,7 @@ const ok = (cond, name) => { if (cond) { pass++; console.log(`PASS ${name}`); } 
   ok(parts[0].toLowerCase().endsWith(path.join('_agent', 'shared', 'shims').toLowerCase()), '제목 생성기: PATH 맨 앞 = <root>\\_agent\\shared\\shims (codex.cmd · claude 심을 찾는 자리)');
   ok(parts[1].toLowerCase().endsWith(path.join('_agent', 'shared', 'tools', 'node').toLowerCase()), '제목 생성기: 두 번째 = <tools>\\node (세션과 같은 순서)');
   ok(String(env.PATH).endsWith(base.PATH), '제목 생성기: 원래 PATH 는 뒤에 그대로');
-  ok(env.CODEX_HOME === receipt.env.CODEX_HOME && env.ANTHROPIC_BASE_URL === receipt.env.ANTHROPIC_BASE_URL, '제목 생성기: 영수증의 CODEX_HOME · ANTHROPIC_BASE_URL 채움');
+  ok(env.CODEX_HOME === receipt.env.CODEX_HOME && !('ANTHROPIC_BASE_URL' in env), '제목 생성기는 계정 폴더만 사용한다');
   ok(env.MAX_THINKING_TOKENS === '0' && env.KEEP === 'x' && !('CLAUDE_CODE_ENTRYPOINT' in env) && !('CLAUDECODE' in env), '제목 생성기: 생각 끄기 · 자식 세션 표식 걷기는 그대로');
   ok(base.PATH === 'C:\\Windows;C:\\Windows\\System32' && !('MAX_THINKING_TOKENS' in base), '제목 생성기: 받은 환경 객체는 고치지 않음(사본에 만든다)');
   const plain = childEnv({ receipt: null, base });
