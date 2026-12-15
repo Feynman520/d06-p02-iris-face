@@ -10,6 +10,7 @@ import { claudeUsage,googleUsage } from './official-usage.mjs';
 import {readGooglePlan} from './google-plan.mjs';
 import {watchGoogleLogin} from './google-login.mjs';
 import {googleProfileEnv,prepareGoogleHome} from './google-home.mjs';
+import {directCommand,which} from './mac.mjs';
 export {claudeUsage};
 
 export const SERVICES = Object.freeze(['claude', 'codex', 'antigravity']);
@@ -113,7 +114,7 @@ export function codexUsage(value) {
 export function program(agent, args, env, tools=defaultToolsDir()) {
   if (!SERVICES.includes(agent)) throw new Error('지원하지 않는 서비스입니다.');
   const name = names[agent];
-  if (process.platform !== 'win32') return {file:name,args};
+  if (process.platform !== 'win32') return {file:which(name,env)||name,args};
   const bin = agent === 'antigravity' ? path.join(env.LOCALAPPDATA || path.join(os.homedir(),'AppData','Local'), 'agy','bin','agy.exe') : path.join(tools,name,name+'.cmd');
   if (fs.existsSync(bin)) {
     if (!bin.endsWith('.cmd')) return {file:bin,args};
@@ -131,7 +132,9 @@ export function program(agent, args, env, tools=defaultToolsDir()) {
 }
 // 세션을 여는 명령도 로그인 상태를 확인한 것과 같은 실행 파일을 사용한다.
 export function sessionProgram(cmd,agent,env) {
-  if(process.platform!=='win32'||agent==='antigravity')return cmd;
+  // 맥: 윈도우 꼴 명령(cmd.exe /c 이름 …)을 가상 터미널에 넘기기 직전에 직접 실행 꼴로 바꾼다(mac.mjs). 윈도우 길은 그대로다.
+  if(process.platform!=='win32')return directCommand(cmd,env);
+  if(agent==='antigravity')return cmd;
   if(cmd.args[0]!=='/c'||cmd.args[1]!==agent)throw new Error('실행 명령을 확인하지 못했습니다.');
   const args=cmd.args.slice(2);
   const resolved=program(agent,[],env);

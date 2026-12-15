@@ -5,6 +5,9 @@
 //   - 표를 못 읽으면(PowerShell 실패·시간 초과) null 을 돌려주고, 부르는 쪽은 "확인 불가"로 보고한다(거짓 완료 금지).
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { readTableUnix, readTableUnixSync, killTreeUnix, killExactUnix } from './mac.mjs';
+
+const WIN = process.platform === 'win32'; // 윈도우가 아니면(맥) 아래 네 함수가 mac.mjs 의 구현으로 간다 — 윈도우 길은 그대로다
 
 const PS = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 // FileTime(1601년부터 100ns) → 유닉스 ms 로 바꾸는 것은 JS 에서 한다(PowerShell 쪽은 숫자만 낸다).
@@ -27,6 +30,7 @@ export function parseTable(text) {
 
 /** 프로세스 표(비동기). 실패·시간 초과면 null. */
 export function readTable({ timeoutMs = 8000 } = {}) {
+  if (!WIN) return readTableUnix({ timeoutMs });
   return new Promise((resolve) => {
     let out = '', done = false;
     const finish = (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } };
@@ -39,6 +43,7 @@ export function readTable({ timeoutMs = 8000 } = {}) {
 }
 /** 프로세스 표(동기 — 개별 ✕의 "이전 실행이 남긴 카드" 확인에만 쓴다). 실패면 null. */
 export function readTableSync({ timeoutMs = 8000 } = {}) {
+  if (!WIN) return readTableUnixSync({ timeoutMs });
   try { const r = spawnSync(PS, ARGS, { windowsHide: true, encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'ignore'] }); return r.status === 0 ? parseTable(r.stdout) : null; } catch { return null; }
 }
 
@@ -74,6 +79,7 @@ export function stillRunning(list, table) {
 }
 
 export function taskkillTree(pid) {
+  if (!WIN) return killTreeUnix(pid);
   try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10_000 }); } catch {}
 }
 
@@ -91,6 +97,7 @@ const KILL_EXACT = "$ErrorActionPreference='Stop';$held=@();$now={[long][math]::
   + "catch{$gone=$false;try{$gone=$p.HasExited}catch{};if($gone){('G|'+$id+'|'+(& $now))}else{('E|'+$id)}}}";
 const KILL_WORD = { K: 'killed', X: 'other', G: 'gone', E: 'error' };
 export function killExact(list, { timeoutMs = 10_000 } = {}) {
+  if (!WIN) return killExactUnix(list, { timeoutMs });
   const items = (list || []).filter((p) => Number.isInteger(p?.pid) && p.pid > 0 && Number.isFinite(p?.start) && p.start > 0);
   if (!items.length) return Promise.resolve(new Map());
   const spec = items.map((p) => `${p.pid}:${Math.round(p.start)}`).join(','); // 숫자 · 쌍점 · 쉼표뿐이다

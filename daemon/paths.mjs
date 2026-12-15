@@ -67,6 +67,8 @@ export function pythonExe() {
   }
   for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
     if (!dir || /WindowsApps/i.test(dir)) continue;
+    // 맥의 /usr/bin/python3 은 애플 개발 도구가 없으면 "설치하시겠습니까" 창만 띄우는 껍데기다 — 개발 도구가 깔려 있을 때만 후보로 본다
+    if (process.platform === 'darwin' && dir.replace(/\/+$/, '') === '/usr/bin' && !fs.existsSync('/Library/Developer/CommandLineTools/usr/bin/python3')) continue;
     found.push(path.join(dir, process.platform === 'win32' ? 'python.exe' : 'python3'));
   }
   pyCache = found.find(p => { try { return fs.existsSync(p); } catch { return false; } }) || null;

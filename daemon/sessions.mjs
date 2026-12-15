@@ -15,6 +15,12 @@ import { readReceipt, soulRoot, toolPath } from './paths.mjs';
 import { exitReasonFrom } from './codexcompat.mjs';
 import { readTable, readTableSync, descendants, isOwnProcess, stillRunning, taskkillTree, killExact as killExactProc, waitGone, sleep } from './proctree.mjs';
 import { ptyHostFor, isTerminalReply, winBuild } from './pty-host.mjs';
+import { killTreeUnix, fillEnv } from './mac.mjs';
+
+// 그 PID 와 자손을 끝낸다. 윈도우 = 지금까지와 같은 taskkill /T /F, 맥 = mac.mjs 의 가계도 끝내기(이름으로 고르지 않는다).
+const killPidTree = (pid) => (process.platform === 'win32'
+  ? spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+  : killTreeUnix(pid));
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -178,7 +184,9 @@ export function childEnv() {
     if (k === 'CLAUDE_CONFIG_DIR') continue;
     if (/^CLAUDE_CODE_/.test(k) || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT') delete env[k];
   }
-  return subscriptionEnv(applyReceiptEnv(env));
+  const out = subscriptionEnv(applyReceiptEnv(env));
+  // 맥: 독에서 띄운 앱은 PATH 가 기본값뿐이고 언어 설정이 없다 — 에이전트가 프로그램을 찾고 한글을 제대로 쓰도록 채운다(윈도우는 그대로)
+  return process.platform === 'win32' ? out : fillEnv(out);
 }
 
 // 설치기 영수증(package-receipt.json, installer Task 16)이 있으면 그 값으로 env를 보강한다 — 이 PC(영수증 없음)는 무접촉·현행 그대로.
@@ -205,7 +213,11 @@ export function applyReceiptEnv(env, receipt = readReceipt()) {
   const already = new Set(cur.split(path.delimiter).map((s) => s.trim().toLowerCase()).filter(Boolean));
   // shims → node → git → python 순으로 PATH 맨 앞에(2026-09-14 실기: 다른 PC 의 시스템 Git 2.51 이 먼저 잡혀 v7 기반 검사기가 WinGet 업그레이드를 시도하다 멈췄다.
   // 동봉본이 정본(가이드 8-1)이므로 세션·마무리 파이프라인 모두 동봉 Git·Node·Python 을 먼저 본다).
-  const add = [shims, nodeDir, toolPath('git', 'cmd'), toolPath('python')].filter((p) => !already.has(p.toLowerCase()));
+  // 맥의 동봉 도구는 실행 파일이 각 도구의 bin 폴더에 있다(윈도우는 지금까지와 같은 자리)
+  const dirs = process.platform === 'win32'
+    ? [shims, nodeDir, toolPath('git', 'cmd'), toolPath('python')]
+    : [shims, path.join(nodeDir, 'bin'), toolPath('git', 'bin'), toolPath('python', 'bin')];
+  const add = dirs.filter((p) => !already.has(p.toLowerCase()));
   if (add.length) env[key] = [...add, cur].filter(Boolean).join(path.delimiter);
   return env;
 }
@@ -365,7 +377,7 @@ export class SessionManager {
     this.hooks.official?.forAccount?.(sel.agent); // 이전 대화를 닫기 전에 기록 폴더를 확인한다.
     const st = this.live.get(id); clearTimeout(st?.timer);
     const cols = st?.pty.cols || 120, rows = st?.pty.rows || 36;
-    if (pidAlive(rec.pid) && (!this.hooks.official || st?.pty.pid===rec.pid)) spawnSync('taskkill', ['/PID', String(rec.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    if (pidAlive(rec.pid) && (!this.hooks.official || st?.pty.pid===rec.pid)) killPidTree(rec.pid);
     this.live.delete(id);
     const proc = this.spawn(cmd, rec.cwd, cols, rows, id);
     Object.assign(rec, sel, { cmdline: cmd.cmdline, pid: proc.pid, pidAt: Date.now(),status: 'busy', exitCode: null, exitReason: null, switchedAt: new Date().toISOString(), resumeCmd: cmd.resumeCmd || rec.resumeCmd });
@@ -386,7 +398,7 @@ export class SessionManager {
     if (rec.dropHold) throw new Error(DROP_HOLD_MSG); // 끊김 처리가 프로그램을 남긴 채 멈춘 카드(switchTo 와 같다)
     const st = this.live.get(id); clearTimeout(st?.timer);
     const cols = st?.pty.cols || 120, rows = st?.pty.rows || 36;
-    if (pidAlive(rec.pid)) spawnSync('taskkill', ['/PID', String(rec.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    if (pidAlive(rec.pid)) killPidTree(rec.pid);
     this.live.delete(id);
     const proc = this.spawn(cmd, rec.cwd, cols, rows, id);
     if (rec.title && rec.titleSource !== 'user') rec.titleSource = 'fixed'; // 이어받기 요청문("이전 대화…")으로 이름이 바뀌지 않게 고정(사용자가 지은 이름은 그대로)
@@ -878,7 +890,7 @@ export class SessionManager {
     // 이전 실행이 남긴 카드는 PID 재사용부터 확인한다(v2.97) — 남의 프로그램이면 건드리지 않고 카드만 치운다
     const owner = this.live.has(id) ? 'own' : pidAlive(rec.pid) ? this.ownership(id, readTableSync()) : 'gone';
     if (owner === 'reused') this.hooks.onLog?.(`${id} close: pid ${rec.pid} now belongs to another program — not killed`);
-    else if (pidAlive(rec.pid)) spawnSync('taskkill', ['/PID', String(rec.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    else if (pidAlive(rec.pid)) killPidTree(rec.pid);
     this.live.delete(id); this.sessions.delete(id); this.save(); this.hooks.onList?.();
     return rec;
   }
@@ -886,7 +898,7 @@ export class SessionManager {
   pause(id) {
     const rec = this.sessions.get(id); if (!rec) throw new Error(`no session: ${id}`);
     const st = this.live.get(id); clearTimeout(st?.timer);
-    if (pidAlive(rec.pid)) spawnSync('taskkill', ['/PID', String(rec.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    if (pidAlive(rec.pid)) killPidTree(rec.pid);
     this.live.delete(id); rec.pid = null; this.setStatus(id, 'exited'); this.save();
     return rec;
   }
