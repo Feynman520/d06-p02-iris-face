@@ -239,6 +239,43 @@ let up;
   ok(String(i2.checkError || '').includes('release has no matching zip'), '마지막 확인 판: 없는 카탈로그는 전과 같이 「맞는 zip 없음」', String(i2.checkError));
 }
 
+// ---- 7d) 맥 판의 구조판: 같은 릴리스의 맥 묶음을 본다. 맥 묶음이 없는 릴리스는 "새 판 없음"이다(확인 오류가 아니다) ----
+{
+  const MAC = 'IRIS-Setup-mac-arm64_v2.1.0_2026-12-16.tar.gz';
+  const WIN = 'IRIS-Setup_v2.1.0_2026-12-16.zip';
+  const mk = (fetchImpl, dir) => new Updater({ root, faceRoot: faceHome, stateDir: fs.mkdtempSync(path.join(tmp, dir)), modulesDir, keys: KEYS, platform: 'darwin', now: () => nowMs, log: () => {}, broadcast: () => {}, fetchImpl });
+  const stableNoMac = JSON.stringify({ face: { version: '2.58.0', asset: 'iris-face-v2.58.0.zip', url: 'https://pub-6bb549660d7d4bd79ed07a7b6523f5c5.r2.dev/iris-face-v2.58.0.zip' } });
+  // ① 윈도우 묶음만 있는 릴리스 + 미러 표에도 맥 칸이 없음
+  const winOnly = (url, opts) => {
+    if (/d09-p03-iris-installer\/releases\/latest$/.test(url)) return Promise.resolve(R(200, rel('iris-installer--v2.1.0', [asset(WIN, 10), asset(`${WIN}.sha256`, 80), asset(`${WIN}.sha256.sig`, 90)], '윈도우만')));
+    if (/\/latest\.json$/.test(url)) return Promise.resolve(R(200, stableNoMac));
+    return fakeFetch(url, opts);
+  };
+  const a = await mk(winOnly, 'st-mac1-').check();
+  ok(a.latest.package == null, '맥: 릴리스에 맥 묶음이 없으면 구조판의 새 판은 없다', JSON.stringify(a.latest.package || null));
+  ok(!/구조판|package|IRIS 본체|matching zip/.test(String(a.checkError || '')), '맥: 맥 묶음이 없는 것을 확인 오류로 적지 않는다', String(a.checkError));
+  ok(!a.available.includes('package'), '맥: 윈도우 묶음을 맥의 새 판으로 올리지 않는다');
+  // ② 릴리스에는 없지만 미러 표의 맥 칸에 있음
+  const viaMirror = (url, opts) => {
+    if (/\/latest\.json$/.test(url)) return Promise.resolve(R(200, JSON.stringify({ ...JSON.parse(stableNoMac), 'package-mac-arm64': { version: '2.1.0', asset: MAC, url: `https://pub-6bb549660d7d4bd79ed07a7b6523f5c5.r2.dev/${MAC}`, size: 5 } })));
+    return winOnly(url, opts);
+  };
+  const b = await mk(viaMirror, 'st-mac2-').check();
+  ok(b.latest.package?.version === '2.1.0' && b.latest.package.asset === MAC && b.latest.package.viaMirror === true, '맥: 미러 표의 맥 칸(package-mac-arm64)을 읽는다', JSON.stringify(b.latest.package || null));
+  ok(/\.tar\.gz\.sha256$/.test(String(b.latest.package?.sha256Url)) && /\.tar\.gz\.sha256\.sig$/.test(String(b.latest.package?.sigUrl)), '맥: 지문 파일과 서명도 맥 묶음의 것');
+  // ③ 같은 릴리스에 두 묶음이 나란히 있음
+  const both = (url, opts) => {
+    if (/d09-p03-iris-installer\/releases\/latest$/.test(url)) return Promise.resolve(R(200, rel('iris-installer--v2.1.0', [asset(WIN, 10), asset(`${WIN}.sha256`, 80), asset(`${WIN}.sha256.sig`, 90), asset(MAC, 11), asset(`${MAC}.sha256`, 81), asset(`${MAC}.sha256.sig`, 91)], '둘 다')));
+    return winOnly(url, opts);
+  };
+  const c = await mk(both, 'st-mac3-').check();
+  ok(c.latest.package?.asset === MAC && c.latest.package.version === '2.1.0' && !c.latest.package.viaMirror, '맥: 같은 릴리스의 맥 묶음을 고른다(윈도우 zip 이 아니다)', JSON.stringify(c.latest.package || null));
+  ok(String(c.latest.package?.sha256Url).endsWith(`${MAC}.sha256`) && String(c.latest.package?.sigUrl).endsWith(`${MAC}.sha256.sig`), '맥: 지문 파일과 서명은 맥 묶음 이름으로 찾는다');
+  // 윈도우는 전과 같다: 같은 릴리스에서 윈도우 zip 을 고른다
+  const w = await new Updater({ root, faceRoot: faceHome, stateDir: fs.mkdtempSync(path.join(tmp, 'st-mac4-')), modulesDir, keys: KEYS, platform: 'win32', now: () => nowMs, log: () => {}, broadcast: () => {}, fetchImpl: both }).check();
+  ok(w.latest.package?.asset === WIN, '윈도우: 맥 묶음이 함께 있어도 윈도우 zip 을 고른다', JSON.stringify(w.latest.package || null));
+}
+
 // ---- 8) 설정 토글 · 타이머 끔 플래그 ----
 {
   const t = new Updater({ root, faceRoot: faceHome, stateDir, modulesDir, keys: KEYS, fetchImpl: fakeFetch, now: () => nowMs });

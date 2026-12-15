@@ -271,6 +271,22 @@ export class Updater {
     }
     let re; try { re = new RegExp(src.asset); } catch { re = /\.zip$/; }
     const zip = assets.find(a => re.test(String(a?.name || '')) && typeof a?.browser_download_url === 'string');
+    if (!zip && src.mirrorKey) {
+      // 맥 판의 구조판: 읽은 릴리스에 맥 묶음이 없다(윈도우 묶음만 낸 옛 안정판이거나, 맥 묶음을 아직 붙이는 중).
+      // 미러 표의 맥 칸이 있으면 그 판을 보고, 거기에도 없으면 "새 판 없음"이다 — 확인 오류로 적지 않는다.
+      const latest = await this.json(mirrorUrl('latest.json')).catch(() => null);
+      const m = latest && latest[src.mirrorKey];
+      if (m && m.version && m.asset && m.url) {
+        this.log?.(`update: ${name || src.api} release has no bundle for this system → mirror latest.json ${m.version}`);
+        return {
+          version: String(m.version), tag: String(m.tag || ''), asset: String(m.asset), url: fastMirror(m.url), size: Number(m.size) || 0,
+          sha256Url: fastMirror(m.sha256Url || mirrorUrl(`${m.asset}.sha256`)), sigUrl: fastMirror(m.sigUrl || mirrorUrl(`${m.asset}.sha256.sig`)),
+          publishedAt: m.publishedAt || null, notes: '', viaMirror: true,
+        };
+      }
+      this.log?.(`update: ${name || src.api} release ${rel?.tag_name || ''} has no bundle for this system → nothing new`);
+      return null;
+    }
     if (!zip) {
       // 릴리스는 읽었는데 이 부품의 묶음이 거기 없다(묶음 이름이 바뀌었거나, 묶음을 미러로만 내는 모듈). 카탈로그의 마지막 확인 판이 있으면
       // 그 판을 새 판으로 본다(catalog.mjs fetchReleaseZip 과 같은 규칙) — 묶음 · .sha256 은 미러에서 받고 서명 검사는 같은 설치 길이 한다.
