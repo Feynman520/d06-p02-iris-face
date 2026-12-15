@@ -180,7 +180,7 @@ export function createStructure(root, spec, { log = () => {} } = {}) {
 /** 파이썬: IRIS_PYTHON → 영혼 동봉 심 → 데몬이 아는 파이썬 → PATH (설치기 ontology.mjs resolvePython 과 같은 순서 + 데몬 쪽 한 칸). */
 export function ontologyPython(root, fallback) {
   if (process.env.IRIS_PYTHON) return process.env.IRIS_PYTHON;
-  const shim = path.join(root, '_agent', 'shared', 'shims', 'python.cmd');
+  const shim = path.join(root, '_agent', 'shared', 'shims', process.platform === 'win32' ? 'python.cmd' : 'python');
   if (fs.existsSync(shim)) return shim;
   return fallback || 'python';
 }
