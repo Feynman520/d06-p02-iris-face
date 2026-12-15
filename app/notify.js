@@ -70,6 +70,7 @@ window.Notify = (() => {
 
   // ---- 윈도 OS 알림(창이 뒤에 있을 때) ----
   function osNotify({ id, title, sub, onClick = null }) {
+    try { window.irisHost?.attention?.()?.catch?.(() => {}); } catch {} // 맥: 서명 없는 앱은 OS 알림이 뜨지 않아 독 아이콘으로 알린다(윈도우에서는 아무 일도 없음)
     if (!('Notification' in window)) return;
     const fire = () => {
       try {

@@ -108,7 +108,11 @@ if (firstSessionSpec) {
   }
 }
 // 기본 = Electron 창(설치돼 있으면), --browser = 기본 브라우저, --no-open = 데몬만
-const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
+const WIN = process.platform === 'win32';
+const ELECTRON = WIN ? path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
+  : (process.env.IRIS_FACE_ELECTRON || path.join(ROOT, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron'));
+const openBrowser = () => (WIN ? spawn('cmd.exe', ['/c', 'start', '', URL_], { windowsHide: true, detached: true, stdio: 'ignore' })
+  : spawn(process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open', [URL_], { detached: true, stdio: 'ignore' })).unref();
 if (process.argv.includes('--no-open')) { /* 데몬만 */ }
 else if (!process.argv.includes('--browser') && fs.existsSync(ELECTRON)) {
   const out = fs.openSync(path.join(STATE, 'app.out.log'), 'a');
@@ -116,12 +120,12 @@ else if (!process.argv.includes('--browser') && fs.existsSync(ELECTRON)) {
   const child = spawn(ELECTRON, [path.join(ROOT, 'app', 'electron', 'main.cjs')], { cwd: ROOT, detached: true, stdio: ['ignore', out, out], windowsHide: false, env: { ...process.env, IRIS_FACE_PORT: String(PORT) } });
   // 창이 5초 안에 죽으면(SAC·백신이 electron.exe 를 막음, 그래픽 드라이버 문제 등) 기본 브라우저로 대신 연다 — 사용자가 빈손이 되지 않게.
   let gone = false;
-  child.once('exit', (code) => { gone = true; if (code !== 0) { say(`[iris-face] electron window exited early (code ${code}) — opening the browser instead`, true); spawn('cmd.exe', ['/c', 'start', '', URL_], { windowsHide: true, detached: true, stdio: 'ignore' }).unref(); } });
+  child.once('exit', (code) => { gone = true; if (code !== 0) { say(`[iris-face] electron window exited early (code ${code}) — opening the browser instead`, true); openBrowser(); } });
   setTimeout(() => { if (!gone) child.unref(); }, 5000).unref?.();
   say('[iris-face] electron window launched');
 } else {
   if (!process.argv.includes('--browser')) say('[iris-face] electron.exe not found — opening the browser instead', true);
-  spawn('cmd.exe', ['/c', 'start', '', URL_], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
+  openBrowser();
 }
 say(`[iris-face] ${URL_}`);
 say('[iris-face] launcher done');

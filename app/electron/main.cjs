@@ -13,6 +13,7 @@ const { initialSize, refit, watchDisplays } = require('./winsize.cjs'); // 창 �
 const { screen } = require('electron'); // 화면 정보(작업 영역 · 화면 사건) — winsize 는 Electron 을 모르므로 여기서 불러 넘긴다
 
 const ROOT = path.resolve(__dirname, '..', '..');
+const MAC = process.platform === 'darwin';
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 // 포트 단일 소스(launch.mjs 와 같은 순서): --port > IRIS_FACE_PORT > 3458. 예전엔 3458 고정이라 다른 포트에서 빈 창이 떴다(2026-09-19).
 const PORT = Number((process.argv.find((a) => a.startsWith('--port=')) || '').slice(7)) || Number(process.env.IRIS_FACE_PORT) || 3458;
@@ -59,7 +60,9 @@ function spawnDaemon() {
   fs.mkdirSync(STATE, { recursive: true });
   const out = fs.openSync(path.join(STATE, 'daemon.out.log'), 'a');
   // Electron 안의 node가 아니라 시스템 node로 데몬을 띄운다(node-pty ABI = Node). node.exe라 shell 불필요.
-  const child = spawn('node', [path.join(ROOT, 'daemon', 'server.mjs')], { cwd: ROOT, detached: true, stdio: ['ignore', out, out], windowsHide: true });
+  // 맥: 독에서 띄운 앱은 PATH 가 기본값뿐이라 'node' 를 찾지 못한다 — 앱 껍데기가 넘긴 IRIS_FACE_NODE(절대 경로)를 쓴다. 윈도우는 그대로.
+  const nodeBin = MAC ? (process.env.IRIS_FACE_NODE || 'node') : 'node';
+  const child = spawn(nodeBin, [path.join(ROOT, 'daemon', 'server.mjs')], { cwd: ROOT, detached: true, stdio: ['ignore', out, out], windowsHide: true });
   child.unref();
 }
 async function ensureDaemon() {
@@ -70,7 +73,7 @@ async function ensureDaemon() {
       spawnDaemon();
       for (let i = 0; i < 25 && !h; i++) { await sleep(400); h = await health(); }
     }
-    if (!h) { dialog.showErrorBox('IRIS', '데몬을 시작하지 못했습니다. state\\daemon.out.log 를 확인하세요.'); app.exit(1); return null; }
+    if (!h) { dialog.showErrorBox('IRIS', MAC ? `데몬을 시작하지 못했습니다. ${path.join(STATE, 'daemon.out.log')} 를 확인하세요.` : '데몬을 시작하지 못했습니다. state\\daemon.out.log 를 확인하세요.'); app.exit(1); return null; }
   } else if (h.version !== PKG.version) {
     // 버전 불일치: 세션이 없으면 조용히 재시작, 있으면 사용자에게 묻는다(재시작하면 세션이 끊긴다)
     const restart = h.sessions === 0 ? 1 : dialog.showMessageBoxSync({ type: 'question', buttons: ['그대로 사용', '재시작(세션 끊김)'], defaultId: 0, cancelId: 0, title: 'IRIS', message: `데몬 버전(${h.version})이 앱 버전(${PKG.version})과 다릅니다. 살아 있는 세션 ${h.sessions}개는 재시작하면 끊깁니다.` });
@@ -98,6 +101,7 @@ function logLine(s) { try { fs.mkdirSync(STATE, { recursive: true }); fs.appendF
 
 function trayIcon() {
   // app/iris.ico 가 있으면 그것(윈도가 트레이 크기에 맞는 판을 고른다), 없으면 아래 그려 쓰는 마름모(◈).
+  if (MAC) { try { const img = nativeImage.createFromPath(path.join(ROOT, 'app', 'iris.png')); if (!img.isEmpty()) return img.resize({ width: 18, height: 18 }); } catch {} }
   if (ICON) { try { const img = nativeImage.createFromPath(ICON); if (!img.isEmpty()) return img; } catch {} }
   const S = 32, buf = Buffer.alloc(S * S * 4, 0);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -135,7 +139,17 @@ function createWindow() {
   // 끌어다 놓기 안전망(v2.85): 페이지가 놓기를 못 막은 경우에도 창·프레임이 놓은 파일(file://)로 넘어가지 않게(화면은 전부 http 데몬 주소라 file:// 이동은 쓸 일이 없다)
   win.webContents.on('will-frame-navigate', (e) => { if (/^file:/i.test(e.url || '')) { e.preventDefault(); } });
   const menu = Menu.buildFromTemplate([{ label: '보기', submenu: [{ role: 'reload', accelerator: 'F5' }, { role: 'toggleDevTools', accelerator: 'F12' }, { type: 'separator' }, { label: '창 내려놓기 (세션 유지)', accelerator: 'Ctrl+W', click: () => { if (win && !win.isDestroyed()) win.minimize(); } }] }]);
-  Menu.setApplicationMenu(menu);
+  Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate(macMenu()) : menu);
+}
+// 맥 메뉴: 편집 메뉴가 없으면 입력칸에서 복사·붙여넣기 단축키가 듣지 않는다. 종료(Cmd+Q)는 창 닫기와 같은 길(물어본 뒤 전부 종료)로 보낸다.
+function macMenu() {
+  const view = { label: '보기', submenu: [{ role: 'reload', accelerator: 'Cmd+R' }, { role: 'toggleDevTools', accelerator: 'Alt+Cmd+I' }, { type: 'separator' }, { role: 'togglefullscreen' }] };
+  const appMenu = { label: 'IRIS', submenu: [
+    { label: 'IRIS 정보…', click: () => { showWindow(); try { win.webContents.send('iris:about'); } catch {} } },
+    { type: 'separator' }, { role: 'hide', label: 'IRIS 가리기' }, { role: 'hideOthers', label: '기타 가리기' }, { role: 'unhide', label: '모두 보기' }, { type: 'separator' },
+    { label: 'IRIS 종료', accelerator: 'Cmd+Q', click: () => { showWindow(); requestClose(); } } ] };
+  const windowMenu = { label: '윈도우', submenu: [{ label: '창 내려놓기 (세션 유지)', accelerator: 'Cmd+W', click: () => { if (win && !win.isDestroyed()) win.minimize(); } }, { role: 'minimize', label: '최소화' }, { role: 'zoom', label: '확대/축소' }, { type: 'separator' }, { role: 'front', label: '모두 앞으로 가져오기' }] };
+  return [appMenu, { role: 'editMenu', label: '편집' }, view, windowMenu];
 }
 function showWindow() { if (!win) createWindow(); win.show(); win.focus(); }
 // 사용자가 계정 추가를 누른 최상위 IRIS 창만 허용한다. 페이지가 열 주소를 지정할 수 없다.
@@ -143,6 +157,8 @@ ipcMain.handle('iris:connect-codex', codexWindowHandler(URL_, () => win, address
 // 사용자가 방금 이 창을 눌렀을 때만 페이지가 부르므로, 앞창 자리를 되찾는(steal) 것이 곧 사용자의 뜻이다(윈도의 앞창 잠금 우회).
 ipcMain.handle('iris:refocus', () => { if (!win || win.isDestroyed()) return false; try { win.show(); win.focus(); app.focus({ steal: true }); win.webContents.focus(); } catch {} return true; });
 // 무대 실측(2026-09-13, v2.51): 프로세스별 CPU%(한 코어 = 100, 지난 호출 이후 평균; 첫 호출은 0) — 페이지의 stars.js calibrate() 가 GPU 프로세스+렌더러의 추가 부담을 잰다
+// 주의 끌기: 페이지가 OS 알림을 띄우는 순간 함께 부른다. 맥은 서명 없는 앱의 OS 알림이 뜨지 않으므로 독 아이콘을 한 번 튀게 한다. 윈도우에서는 아무것도 하지 않는다.
+ipcMain.handle('iris:attention', () => { if (!MAC) return false; try { if (win && !win.isDestroyed() && win.isFocused()) return false; app.dock?.bounce('informational'); return true; } catch { return false; } });
 ipcMain.handle('iris:metrics', () => { try { return app.getAppMetrics().map(m => ({ type: m.type, pid: m.pid, cpu: m.cpu?.percentCPUUsage ?? 0 })); } catch { return []; } });
 
 function buildTrayMenu() {
@@ -234,6 +250,7 @@ function quitAll() {
 ipcMain.handle('iris:quit-all', () => { quitAll(); return true; }); // 화면 ⏻(페이지가 이미 확인을 받음)
 
 async function main() {
+  if (MAC) { try { const png = path.join(ROOT, 'app', 'iris.png'); if (fs.existsSync(png)) app.dock?.setIcon(png); } catch {} }
   ensureStartMenuShortcut(); // 창보다 먼저 — 작업표시줄이 단추를 만들 때 이 바로가기의 아이콘을 읽는다
   const h = await ensureDaemon(); if (!h) return;
   lastHealth = h;
@@ -258,3 +275,5 @@ async function main() {
 }
 app.on('window-all-closed', (e) => { /* 트레이 상주 */ });
 app.on('before-quit', () => { quitting = true; });
+// 맥: 독 아이콘을 누르면 내려놓았거나 가린 창을 다시 띄운다(윈도우의 트레이 「창 열기」와 같은 일)
+app.on('activate', () => { if (quitFlow || !app.isReady() || !tray) return; showWindow(); });
