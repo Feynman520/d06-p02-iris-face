@@ -507,7 +507,8 @@ export class Updater {
   }
 
   /** 동봉 Node(없으면 PATH 의 node)로 적용기를 분리 실행. 데몬은 응답 뒤 스스로 끝난다(서버가 shutdown). */
-  nodeExe() { const tools = path.join(this.root, '_agent', 'shared', 'tools', 'node'); const bundled = this.platform === 'win32' ? path.join(tools, 'node.exe') : path.join(tools, 'bin', 'node'); return fs.existsSync(bundled) ? bundled : 'node'; }
+  // 윈도우 줄의 글자는 설치 패키지의 대조 시험(tests/upgrade-applier.test.mjs)이 그대로 본다 — 꼴을 바꾸지 않는다. 맥은 그 아래 bin/node.
+  nodeExe() { const bundled = this.platform === 'win32' ? path.join(this.root, '_agent', 'shared', 'tools', 'node', 'node.exe') : path.join(this.root, '_agent', 'shared', 'tools', 'node', 'bin', 'node'); return fs.existsSync(bundled) ? bundled : 'node'; }
   updaterPath() { return path.join(this.root, '_agent', 'shared', 'tools', 'updater', 'apply.mjs'); }
   applyNow() {
     if (this.mode !== 'package') return { ok: false, reason: DEV_REASON };
