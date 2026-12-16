@@ -22,17 +22,19 @@ export function activeAgentsMap(AGENTS, receipt) { // eslint-disable-line no-unu
 }
 
 /** 그 에이전트의 실행 파일(설치기가 놓는 전달 .cmd). 심은 이 파일을 부르므로, 없으면 깨워도 켜지지 않는다. */
-export function toolCmdPath(root, agent) {
+export function toolCmdPath(root, agent, platform = process.platform) {
   const { tool } = AGENT_SHIMS[agent];
-  return path.join(root, '_agent', 'shared', 'tools', tool, `${tool}.cmd`);
+  // 맥 설치는 .cmd 를 놓지 않는다 — 같은 폴더의 실행 파일(claude · codex)이 그 자리다. 이 갈래가 없으면 맥에서 둘 다 "프로그램 없음"으로 나와
+  // 단추로 여는 대화(온톨로지 인터뷰 · 업데이트 대화)가 막힌다(2026-12-16 맥미니에서 발견).
+  return path.join(root, '_agent', 'shared', 'tools', tool, platform === 'win32' ? `${tool}.cmd` : tool);
 }
 
 /** 영수증이 있는 설치본에서 프로그램 자체가 아직 없는 에이전트(예: 2.0.37 이하 코덱스 단독 설치의 Claude). */
-export function missingAgents(receipt = readReceipt(), root = soulRoot()) {
+export function missingAgents(receipt = readReceipt(), root = soulRoot(), platform = process.platform) {
   if (!receipt) return [];
-  return KNOWN_AGENTS.filter((a) => !fs.existsSync(toolCmdPath(root, a)));
+  return KNOWN_AGENTS.filter((a) => !fs.existsSync(toolCmdPath(root, a, platform)));
 }
 
-export function agentStatus(receipt = readReceipt(), root = soulRoot()) {
-  return { accounts: null, missing: missingAgents(receipt, root), sleeping: sleepingAgents(receipt) };
+export function agentStatus(receipt = readReceipt(), root = soulRoot(), platform = process.platform) {
+  return { accounts: null, missing: missingAgents(receipt, root, platform), sleeping: sleepingAgents(receipt) };
 }

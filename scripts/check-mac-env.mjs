@@ -32,6 +32,25 @@ const main = fs.readFileSync(path.join(ROOT, 'app', 'electron', 'main.cjs'), 'ut
 ok(/^if \(NOT_WIN\) dropRemoteMarks\(process\.env\);/m.test(server), '데몬: 윈도우가 아닐 때만, 시작하자마자 한 번 지운다');
 ok(/^if \(MAC && process\.env\.__CFBundleIdentifier\) for \(const k of \['SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY'\]\) delete process\.env\[k\];$/m.test(main), '창 프로그램: 맥에서 앱으로 떴을 때만 같은 셋을 지운다(윈도우는 이 줄을 타지 않는다)');
 
+// 고장 기록(2026-12-16 맥미니): 맥 설치는 비서 프로그램의 .cmd 를 놓지 않는데 "프로그램 없음" 판정이 .cmd 만 찾아서,
+// 맥에서 클로드 · 코덱스가 둘 다 없다고 나왔다(단추로 여는 대화가 막힌다). 윈도우 판정은 그대로다.
+{
+  const { agentStatus, toolCmdPath } = await import('../daemon/wake.mjs');
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-macenv-'));
+  try {
+    const receipt = { installed: { claude: { active: true }, codex: { active: true } } };
+    const put = (...seg) => { const f = path.join(dir, '_agent', 'shared', 'tools', ...seg); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); };
+    put('claude', 'claude'); put('codex', 'codex');
+    ok(J(agentStatus(receipt, dir, 'darwin').missing) === '[]', '맥: 실행 파일(claude · codex)이 있으면 "프로그램 없음"이 아니다', J(agentStatus(receipt, dir, 'darwin').missing));
+    ok(J(agentStatus(receipt, dir, 'win32').missing) === J(['claude', 'codex']), '윈도우: 여전히 .cmd 를 본다(.cmd 가 없으면 둘 다 없음)');
+    put('claude', 'claude.cmd');
+    ok(J(agentStatus(receipt, dir, 'win32').missing) === J(['codex']) && path.basename(toolCmdPath(dir, 'codex', 'win32')) === 'codex.cmd' && path.basename(toolCmdPath(dir, 'codex', 'darwin')) === 'codex', '윈도우는 <이름>.cmd · 맥은 <이름>');
+    fs.rmSync(path.join(dir, '_agent', 'shared', 'tools', 'codex', 'codex'));
+    ok(J(agentStatus(receipt, dir, 'darwin').missing) === J(['codex']), '맥: 실행 파일이 없으면 그 비서만 없음으로 나온다');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
 // 설치 패키지의 묶음 검사(build/sanitize-rules.json)는 'iris:' 뒤에 소문자·숫자 8자가 이어진 글을 온톨로지 등록번호로 보고
 // 묶음을 만들지 않는다(자리표시자 0000000N 만 통과). 2026-12-16: 맥용 통로 이름 하나가 이 모양과 겹쳐 윈도우 묶음이 멈췄다.
 // 창이 싣는 글(app · daemon)에 그 모양이 하나도 없어야 한다.
