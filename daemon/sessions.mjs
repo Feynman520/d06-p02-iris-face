@@ -60,6 +60,25 @@ const PROMPT_RE = /(^|\n)\s*(❯|›|»|>)(\s|$)/;
 // 줄 머리에서 사라진다 → 대기 판정이 입력 칸을 못 찾아 끝까지 "작업 중"으로 읽고 첫 요청문을 보내지 않았다. 테두리 글자로 끝나는 줄은 잘린 낱말이 아니다.
 // 검사 = npm run verify:send(scripts/check-first-prompt.mjs)
 const FRAME_END_RE = /[─━═╌╍┄┅┈┉│┃╮╯┐┘┤]$/;
+// 입력 칸의 안내 글(2026-12-16 맥미니 실측, 코덱스 0.167.0 — 사용자 신고 "확인 필요가 떴는데 선택해도 터미널로 안 넘어감"):
+// 코덱스는 빈 입력 칸에 흐린 글씨로 안내 글("› Ask Codex to do anything")을 그린다. 화면 글자만 보면 입력 표시 뒤에 글이 있어 빈 입력 칸이 아니고,
+// 답의 마지막 줄이 물음표로 끝나면 작업 시간 줄 · 안내 글 · 상태 줄을 번호 없는 선택지 세 개로 읽어 확인 카드를 띄웠다(물음이 없으니 무엇을 눌러도 반응이 없다).
+// 선택 화면을 판정하려고 읽을 때는 안내 글을 지우고 입력 표시만 남긴다 = 빈 입력 칸. 조건을 좁게 둔다(inputHint): 입력 표시 뒤의 글이 **모두** 흐리고,
+// 위아래 줄이 비었거나 테두리일 때만. 선택 목록은 줄이 붙어 있고 커서가 있는 줄이 흐리지 않아 걸리지 않는다. 검사 = npm run verify:approval
+const HINT_ROW_RE = /^(\s*)(?:❯|›|»|>)\s+\S/;
+const QUIET_ROW_RE = /^[\s─━═╌╍┄┅┈┉│┃╭╮╰╯┌┐└┘├┤▔▁]*$/;
+function inputHint(buf, y, line) {
+  const m = line.match(HINT_ROW_RE); if (!m) return false;
+  const quiet = (r) => !r || QUIET_ROW_RE.test(r.translateToString(true));
+  if (!quiet(y > 0 ? buf.getLine(y - 1) : null) || !quiet(buf.getLine(y + 1))) return false;
+  const row = buf.getLine(y); let seen = 0;
+  for (let x = m[1].length + 1; x < row.length; x++) {   // 입력 표시(한 칸) 다음 칸부터
+    const cell = row.getCell(x); if (!cell || !cell.getChars().trim()) continue;
+    if (!cell.isDim()) return false;
+    seen++;
+  }
+  return seen > 0;
+}
 
 // 데몬 재시작 뒤 잃어버린 세션 자동 재개(2026-09-11 16:31 사고 — 데몬 PID 종료 = ConPTY 자식인 세션 전부 동반 종료):
 //   저장 상태가 살아 있던 것(busy·idle·attention)인데 PID가 없으면 "예기치 않게 잃은 세션(lost)"으로 보고 시작 뒤 같은 카드에서 --resume 한다.
@@ -716,7 +735,7 @@ export class SessionManager {
     // 확인 카드(v2.43): 노란불이면 화면 글자에서 질문·선택지를 뽑아 rec.prompt 에 두고 방송한다(같은 내용이면 조용). 꺼지면 setStatus 가 비운다.
     if (status === 'attention') {
       const p = parseApproval(screen), ad = strictAdapter(rec.agent);
-      this.setPrompt(id, ad?.promptKeys ? ad.promptKeys(p) : p);
+      this.setPrompt(id, ad?.promptKeys ? ad.promptKeys(p, screen) : p);
     }
     // 진행 문구: 스피너 줄의 동사("Propagating…")를 우선 쓰고, 없으면 옛 형식(스피너와 안내가 한 줄)에서 뽑는다
     const actLine = status === 'busy' ? (lines.find(l => WORKING_RE.test(l)) || '') : '';
@@ -770,7 +789,8 @@ export class SessionManager {
     again();
     return true;
   }
-  screenText(id, n = 14, joinWrapped = false) {
+  /** 화면 글자. joinWrapped = 선택 화면 · 대기 판정용(잘린 줄을 붙이고, 입력 칸의 흐린 안내 글은 지워 빈 입력 칸으로 읽는다 — blankHints). */
+  screenText(id, n = 14, joinWrapped = false, blankHints = joinWrapped) {
     const st = this.live.get(id); if (!st) return '';
     const buf = st.screen.buffer.active; const lines = [];
     let afterFrame = false; // 바로 윗줄이 구분선 · 상자 테두리로 끝났는가
@@ -781,7 +801,8 @@ export class SessionManager {
       // 구분선 · 상자 테두리로 끝나는 줄은 잘린 낱말이 아니므로 다음 줄과 붙이지 않는다(FRAME_END_RE 의 설명).
       const frame = joinWrapped && FRAME_END_RE.test(row.translateToString(true));
       const wrap = joinWrapped && !frame && buf.getLine(y + 1)?.isWrapped;
-      const line = row.translateToString(!wrap);
+      let line = row.translateToString(!wrap);
+      if (blankHints && !wrap && !row.isWrapped && inputHint(buf, y, line)) line = line.slice(0, line.search(/\S/) + 1);
       if (joinWrapped && row.isWrapped && !afterFrame && lines.length) lines[lines.length - 1] += line;
       else if (line.trim()) lines.push(line);
       afterFrame = frame;

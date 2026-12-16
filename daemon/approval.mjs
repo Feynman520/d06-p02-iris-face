@@ -19,6 +19,9 @@ const LETTERED_RE = new RegExp(`^(\\s*)(${MARK})?\\s*(\\S.*?)\\s*\\((y|n|a|s|esc
 const MARKED_RE = new RegExp(`^(\\s*)(${MARK})\\s+(\\S.*?)\\s*$`);
 const YN_RE = /[(\[]\s*y\s*\/\s*n\s*[)\]]\s*[:?]?\s*$/i;
 const EMPTY_INPUT = new RegExp('^\\s*'+MARK+'\\s*$');
+// 입력 칸의 안내 글은 빈 입력 칸과 같다(2026-12-16 맥미니 실측, 코덱스 0.167.0). 보통은 화면을 읽는 쪽(sessions.mjs inputHint)이 흐린 글씨인 안내 글을 지워서 준다.
+// 흐린 글씨 정보가 오지 않는 화면(옛 콘솔)에서도 걸러지도록, 실측한 기본 안내 글 하나만 여기에 적는다(짐작으로 더 넣지 않는다).
+const HINT_INPUT = new RegExp('^\\s*'+MARK+'\\s+Ask Codex to do anything\\s*$');
 const PLAN_NUMBER = /^Enter plan number \(1-([1-9]\d?), or q to cancel\):$/i;
 const NAVIGATION = /^(?:[↑↓←→/ ]+(?:\s*(?:\/\s*tab\s+)?(?:navigate|change option|to navigate|select|to select|to change|to move)\b|$)|(?:navigate|tab amend|ctrl\+g edit\/expand command)\b|(?:press )?enter (?:to )?(?:submit|select|confirm|continue|choose|accept|apply|approve|proceed|send|answer)\b|space (?:to )?(?:select|toggle)\b|tab (?:to )?(?:switch|change|navigate|next)\b|press a number to choose\b)/i;
 const HOTKEY_RE = /^\s*\[(y|n|a|s|esc|enter)\]\s+(\S.*)$/i;
@@ -39,7 +42,7 @@ const footer = l => STATUS_LINE_RE.test(l) || NAVIGATION.test(l.trim());
 export function hasChoicePrompt(text, draft = '') {
   const lines = menuLines(text).filter(l => typeof l === 'string');
   const last = lines.at(-1)?.trim() || '';
-  if (!last || lines.slice(-4).some(l => EMPTY_INPUT.test(l))) return false;
+  if (!last || lines.slice(-4).some(l => EMPTY_INPUT.test(l) || HINT_INPUT.test(l))) return false;
   if (draft) {
     // 입력 칸에 사용자가 방금 붙인 글이 그대로 보이는 경우만 제외한다. ‘1’은 ‘1. 허용’과 다르다.
     const end = lines.findLastIndex(l => !footer(l));

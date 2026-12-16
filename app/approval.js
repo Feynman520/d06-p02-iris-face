@@ -8,6 +8,8 @@
    - raw(모르는 형식)일 때는 원문과 함께 글 입력칸을 붙인다 — 적은 글 + Enter 를 터미널에 그대로 보낸다("Type something" 같은 자유 입력 대응).
    - 누른 뒤에는 데몬의 다음 prompt 방송(내용이 바뀌거나 null)이 올 때까지 버튼을 잠근다(두 번 눌림 방지, 4초 안전 해제).
    - "터미널에서 보기"는 파싱이 이상할 때의 도망길. render()는 status === 'attention' 일 때만 보인다.
+   - terminal(2026-12-16): 터미널에서 직접 답해야 하는 화면(안티그래비티의 첫 실행 안내 = 색 테마 · 약관과 자료 사용 동의). 무엇을 묻는지 알려 주고
+     "터미널에서 답하기" 단추만 준다. 이 카드에서는 어떤 키도 터미널로 보내지 않는다(동의는 사용자가 화면을 보고 직접 한다).
    사용: Approval.init({ send, current, onTerm }) · Approval.render(session|null) · Approval.isOpen() · Approval.choose(key) · Approval.handleKey(e) */
 window.Approval = (() => {
   const $ = (s) => document.querySelector(s);
@@ -21,6 +23,12 @@ window.Approval = (() => {
     plan:       { icon: '☰', name: '계획 승인', hint: '계획을 읽고 실행 여부를 정합니다.' },
     update:     { icon: '↑', name: '업데이트', hint: '' },
     generic:    { icon: '!', name: '확인 필요', hint: '' },
+    setup:      { icon: '!', name: '첫 실행 안내', hint: '' },
+  };
+  // 터미널에서 직접 답해야 하는 화면의 설명(prompt.step). 모르는 화면이면 맨 끝의 글만 쓴다.
+  const SETUP_STEP = {
+    theme: '지금은 터미널 화면의 색 테마를 고르는 단계입니다. 다음 단계에서 약관과 자료 사용 동의를 묻습니다.',
+    terms: '지금은 약관과 자료 사용 동의를 확인하는 단계입니다. 내용을 읽고 직접 정해 주세요.',
   };
   let opts = { send: () => {}, current: () => null, onTerm: () => {} };
   let shown = null;   // { id, prompt } 지금 그려진 카드
@@ -41,6 +49,18 @@ window.Approval = (() => {
     const draft = shown?.id === s.id && shown.prompt.kind === 'raw' && p.kind === 'raw' ? box.querySelector('.ap-free input')?.value || '' : '';
     shown = { id: s.id, prompt: p, signature }; unlock();
     const k = KIND[p.dialog] || KIND.generic;
+    if (p.kind === 'terminal') {
+      box.innerHTML = `
+      <div class="ap-head"><span class="ap-badge" data-kind="${esc(p.dialog || 'generic')}">${esc(k.icon)}</span><span class="ap-kind">${esc(k.name)}</span><span class="ap-title">${esc(p.agent ? p.agent + ' ' : '')}처음 실행 안내가 터미널에 떠 있습니다</span>
+        <span class="ap-hint">터미널 화면에서 직접 골라 주세요.</span><button class="text-btn ap-term" type="button" title="터미널 보기로 전환 (Ctrl+T)">터미널에서 보기</button></div>
+      <div class="ap-question">${esc(SETUP_STEP[p.step] || '터미널 화면에 고를 것이 떠 있습니다.')} 안내를 마치면 보낸 요청이 이어서 전달됩니다.</div>
+      <div class="ap-actions"><button class="ap-act ap-go" type="button">터미널에서 답하기</button></div>`;
+      box.dataset.dialog = p.dialog || 'generic';
+      box.querySelector('.ap-term').onclick = () => opts.onTerm();
+      const go = box.querySelector('.ap-go'); if (go) go.onclick = () => opts.onTerm();
+      box.hidden = false;
+      return;
+    }
     const raw = p.kind === 'raw';
     const title = raw ? '터미널이 입력을 기다립니다' : (p.title || p.question || k.name);
     const noHot = !raw && !p.options.some(o => o.hotkey);
@@ -84,6 +104,7 @@ window.Approval = (() => {
   /** 키를 그 세션의 터미널에 보낸다. any=true 면 선택지에 없는 키(자유 입력·화살표)도 허용. */
   function choose(key, { any = false } = {}) {
     if (!shown || !key || opts.current() !== shown.id) return false;
+    if (shown.prompt.kind === 'terminal') return false; // 터미널에서 직접 답하는 화면 — 카드에서는 Esc 도 보내지 않는다
     if (key === '\x1b' && shown.prompt.cancelKey) key = shown.prompt.cancelKey;
     const box = el(); if (!box || box.classList.contains('sending')) return true; // 이미 보냄 — 방송이 올 때까지 잠금
     const id = shown.id;
@@ -111,6 +132,7 @@ window.Approval = (() => {
     if (e.target !== ta && (e.target?.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName))) return false;
     const k = String(e.key || '');
     const p = shown.prompt;
+    if (p.kind === 'terminal') return false;
     if (k === 'ArrowUp' || k === 'ArrowDown') { if (p.kind !== 'choice' || p.cancelKey) return false; e.preventDefault(); choose(k === 'ArrowUp' ? '\x1b[A' : '\x1b[B', { any: true }); return true; }
     if (k === 'Enter') { const sel = p.options.find(o => o.selected); if (!sel) return false; e.preventDefault(); choose(sel.hotkey ? sel.key : '\r', { any: true }); return true; }
     const low = k.toLowerCase();

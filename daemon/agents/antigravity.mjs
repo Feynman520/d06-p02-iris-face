@@ -149,14 +149,38 @@ const permAsk = (s) => {
   const head = ls.some((l) => /^\s*Requesting permission for:\s*$/.test(l));
   return option && (foot || head);
 };
+// 첫 실행 안내(2026-12-16 맥미니 실측, 1.5.31~1.5.32 — 사용자 신고 "처음 쓸 때 터미널에서 골라야 하는데 대화창에 뜨지도 않음"):
+// 홈 폴더마다(= IRIS 의 계정 폴더마다) 한 번, 로그인 뒤 두 화면이 차례로 뜬다. 끝내면 그 홈 폴더의 antigravity-cli/cache/onboarding.json 에 적힌다.
+//   ① "Welcome to Antigravity CLI!" · "Choose your color scheme:" · 색 목록 · "[Next]" · 안내줄 "↑/↓ Navigate · enter Confirm"
+//   ② "Terms of Service & Data Use" · "[x] Yes, I agree to help improve …"(자료 사용 동의 — 처음부터 체크돼 있다) · "[Previous]  [Done]" · "↑/↓ Navigate · enter Toggle"
+// 둘 다 입력 칸도 "? for shortcuts" 도 없어 "준비 전(일하는 중)"으로 읽혔다 → 대화 화면에 아무것도 안 뜨고 첫 요청도 보내지 못했다.
+// 🔴 ②는 약관과 자료 사용 동의다 — 사용자가 직접 해야 하는 일이므로 데몬이 대신 누르지 않고, 설정 파일을 미리 적어 건너뛰지도 않는다.
+//    확인 필요로 올리고 카드는 "터미널에서 답하기"만 준다(kind 'terminal' — 카드에서는 어떤 키도 보내지 않는다. app/approval.js).
+// 대화 글의 같은 낱말에 속지 않게 넷을 모두 본다: 화면 끝 두 줄 안에 안내줄 · 그 위 세 줄 안에 단추 줄([Next] 또는 [Previous] [Done]) · 일하는 중이 아님 · 입력 칸이 없음.
+const SETUP_FOOT_RE = /^\s*↑\/↓ Navigate · enter (?:Confirm|Toggle)\s*$/;
+const SETUP_BTN_RE = /^\s*(?:\[Previous\]\s+)?\[(?:Next|Done)\]\s*$/;
+export function firstRun(s) {
+  const ls = String(s).split('\n').filter((l) => l.trim()).slice(-14);
+  const b = ls.slice(-3).join('\n');
+  if (/\? for shortcuts/i.test(b) || WORK_RE.test(b)) return false;
+  if (ls.slice(-4).some((l) => /^\s*>\s*$/.test(l))) return false;
+  const foot = ls.slice(-2).findIndex((l) => SETUP_FOOT_RE.test(l));
+  if (foot < 0) return false;
+  const at = ls.length - Math.min(2, ls.length) + foot;   // 안내줄의 자리
+  return ls.slice(Math.max(0, at - 3), at).some((l) => SETUP_BTN_RE.test(l));
+}
+/** 첫 실행 안내의 어느 화면인가(카드의 설명 글을 고르는 데만 쓴다). 화면 전체(40줄)를 받는다 — 제목이 끝 14줄 밖에 있다. */
+const firstRunStep = (s) => (/^\s*Choose your color scheme:/m.test(s) ? 'theme' : /^\s*Terms of Service & Data Use\s*$/m.test(s) ? 'terms' : '');
+
 export const screen = {
   /** send() 의 Enter 확인용: 일하는 중인가 */
   working: { test: (s) => !permAsk(s) && WORK_RE.test(BOTTOM(String(s).split('\n'))) },
   /** send() 의 Enter 확인용: 확인 물음이 떠 있는가 */
-  attention: { test: (s) => { if (permAsk(s)) return true; const b = BOTTOM(String(s).split('\n')); return !/\? for shortcuts/i.test(b) && !WORK_RE.test(b) && ATT_RE.test(s); } },
+  attention: { test: (s) => { if (firstRun(s) || permAsk(s)) return true; const b = BOTTOM(String(s).split('\n')); return !/\? for shortcuts/i.test(b) && !WORK_RE.test(b) && ATT_RE.test(s); } },
   /** idleCheck: 화면 끝 몇 줄 → busy | idle | attention */
   status(tail, lines) {
     const b = BOTTOM(lines);
+    if (firstRun(tail)) return 'attention';
     if (permAsk(tail)) return 'attention';
     if (WORK_RE.test(b)) return 'busy';
     if (/\? for shortcuts/i.test(b)) return 'idle';
@@ -173,7 +197,9 @@ export const screen = {
 };
 
 /** 확인 카드 다듬기(2026-11-25 실측): 권한 물음의 마지막 선택지 아래에 붙는 안내줄("↑/↓ Navigate · tab Amend · …")이 그 선택지의 설명으로 읽힌다 — 뺀다. 키는 그대로(숫자 한 글자로 확정됨). */
-export function promptKeys(prompt) {
+export function promptKeys(prompt, shown = '') {
+  // 첫 실행 안내는 선택지 카드로 만들지 않는다 — 터미널에서 직접 답하라는 안내만 준다(위 firstRun 의 설명).
+  if (firstRun(shown)) return { kind: 'terminal', dialog: 'setup', step: firstRunStep(shown), agent: 'Antigravity', title: '', body: '', question: '', tabs: null, multi: false, options: [], actions: [] };
   if (!prompt || !Array.isArray(prompt.options)) return prompt;
   return { ...prompt, options: prompt.options.map((o) => (/↑\/↓ Navigate/.test(o.desc || '') ? { ...o, desc: '' } : o)) };
 }

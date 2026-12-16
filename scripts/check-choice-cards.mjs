@@ -307,3 +307,97 @@ test('선택한 답의 검토 화면과 한국어 설명을 함께 표시하고 
   assert.match(f.box.html,/어떤 색/);assert.match(f.box.html,/파랑/);assert.match(f.box.html,/사과/);
   assert.doesNotMatch(f.box.html,/Which |Blue|Apple/);
 });
+
+// 2026-12-16 맥미니 실측(코덱스 0.167.0, 사용자 신고 "노란색 확인 필요가 떴는데 선택해도 터미널로 안 넘어감"):
+// 코덱스가 답을 마치고 기다리는 화면인데, 답의 마지막 줄이 물음표로 끝나고 입력칸에 흐린 안내 글이 있으면
+// 화면의 세 줄(작업 시간 · 안내 글 · 상태 줄)을 선택지로 읽어 확인 카드를 띄웠다. 물음이 없으니 무엇을 눌러도 반응이 없었다.
+const DIM='\x1b[2m',NOT_DIM='\x1b[22m';
+const codexIdle=hint=>['• 안녕하세요! IRIS 준비됐어요. 오늘은 무엇을 도와드릴까요?','','  Worked for 9s • 5:34 PM','',
+  '› '+hint,'','  GPT-6.3-Astra high Fast · ~/IRIS · 파일 경로로 미리보기 제공'].join('\n');
+test('코덱스가 물음표로 끝나는 답을 마치고 기다리는 화면은 확인 카드로 만들지 않는다',async t=>{
+  for(const hint of ['Ask Codex to do anything','Explain this codebase','Summarize recent commits']){
+    const f=fixture(t,'codex');
+    await f.show(codexIdle(DIM+hint+NOT_DIM));
+    assert.equal(f.s.status,'idle',hint);
+    assert.equal(f.s.prompt??null,null,hint);assert.equal(f.ui.isOpen(),false,hint);
+  }
+});
+test('흐린 글씨 정보가 없는 화면에서도 코덱스의 기본 안내 글은 빈 입력칸으로 읽는다',async t=>{
+  const f=fixture(t,'codex');
+  await f.show(codexIdle('Ask Codex to do anything'));
+  assert.notEqual(f.s.status,'attention');
+  assert.equal(f.s.prompt??null,null);assert.equal(f.ui.isOpen(),false);
+});
+test('입력칸의 안내 글을 걸러도 번호 없는 진짜 선택 화면과 사용자가 치던 글은 그대로 읽는다',async t=>{
+  // 고르지 않은 줄만 흐리게 그리는 화면도 선택 화면이다(커서가 있는 줄은 흐리지 않다).
+  const dimmed='Trust this folder?\n> No, exit\n'+DIM+'  Yes, I trust this folder'+NOT_DIM+'\n  ↑/↓ Navigate · enter Confirm\nesc to cancel';
+  for(const screen of [trust,dimmed]){
+    const f=fixture(t,'antigravity');
+    await f.show(screen);
+    assert.equal(f.s.status,'attention');assert.equal(f.buttons.length,2);
+  }
+  // 커서가 있는 줄까지 흐린 선택 화면이 있더라도(조작 안내가 함께 보이면) 입력칸으로 읽지 않는다.
+  const allDim='Trust this folder?\n> '+DIM+'No, exit\n  Yes, I trust this folder'+NOT_DIM+'\n  ↑/↓ Navigate · enter Confirm\nesc to cancel';
+  const g=fixture(t,'antigravity');
+  await g.show(allDim);
+  assert.equal(g.s.status,'attention');assert.equal(g.buttons.length,2);
+});
+
+// 2026-12-16 맥미니 실측(안티그래비티 1.5.31~1.5.32, 사용자 신고 "처음 쓸 때 터미널에서 골라야 하는데 대화창에 뜨지도 않음"):
+// 홈 폴더마다(= IRIS 의 계정 폴더마다) 한 번, 로그인 뒤 첫 실행 안내 두 화면이 뜬다. 입력 칸이 없어 "준비 전(일하는 중)"으로 읽혀
+// 대화 화면에는 아무것도 뜨지 않았고 첫 요청도 보내지 못했다. 둘째 화면은 약관과 자료 사용 동의라서 대신 눌러 주지 않는다.
+const agyTheme=['    ▄▀▀▄','   ▀▀▀▀▀▀','Welcome to Antigravity CLI!',
+  'Choose your color scheme:        ╭─────────────────────────────────────────────────────────────╮',
+  '                                 │ > you: add a greeting function                              │',
+  '  > terminal                     │                                                             │',
+  "    light                        │   Here's the change:                                        │",
+  '    solarized light              │                                                             │',
+  '    colorblind-friendly light    │   3     import "fmt"                                        │',
+  '    dark                         │   4                                                         │',
+  '    solarized dark               │   5  -  func main() {                                       │',
+  '    colorblind-friendly dark     │   5  +  func greet(name string) {                           │',
+  '    tokyo night                  │   6  +      fmt.Printf("Hello, %s!\\n", name)                │',
+  '                                 │   ⚙ tool: write_file main.go                                │',
+  '                                 │   ✗ error: compilation failed                               │',
+  '                                 │   → link: file:///path/to/main.go                           │',
+  '                                 │   · dim: press Enter to continue                            │',
+  '                                 ╰─────────────────────────────────────────────────────────────╯',
+  '    [Next]','','  ↑/↓ Navigate · enter Confirm','',
+  '                                                                               auto · Gemini 4 Hydrogen · high'].join('\n');
+const agyTerms=['    ▄▀▀▄','   ▀▀▀▀▀▀','Terms of Service & Data Use',
+  'AI coding agents are known to have certain security risks, including autonomous code execution, data',
+  'exfiltration, prompt injection and supply chain risks. Ensure that you monitor and verify all actions taken by',
+  'the agent.','--------------------------------------------------------------------------------------------------------------',
+  '  > [x] Yes, I agree to help improve Antigravity CLI by allowing','      Google to collect and use my Interactions data,',
+  '      subject to the Google Antigravity CLI Terms of Service','      and Google Privacy Policy. I understand I can',
+  '      choose to opt out later whenever I want via my','      settings.','      Links:',
+  '      - Terms of Service: https://antigravity.google/terms','      - Privacy Policy: https://policies.google.com/privacy','',
+  '    [Previous]      [Done]','','  ↑/↓ Navigate · enter Toggle','',
+  '                                                                               auto · Gemini 4 Hydrogen · high'].join('\n');
+test('안티그래비티의 첫 실행 안내는 확인 필요로 알리고, 대신 누르지 않고 터미널에서 답하게 한다',async t=>{
+  for(const [screen,step,words] of [[agyTheme,'theme',/색 테마/],[agyTerms,'terms',/약관/]]){
+    const f=fixture(t,'antigravity');
+    await f.show(screen);
+    assert.equal(f.s.status,'attention',step);
+    assert.deepEqual([f.s.prompt?.kind,f.s.prompt?.dialog,f.s.prompt?.step],['terminal','setup',step]);
+    assert.equal(f.ui.isOpen(),true,step);
+    assert.equal(f.buttons.length,0,'키를 보내는 단추를 만들지 않는다');assert.equal(f.actions.length,0);
+    assert.match(f.box.html,/첫 실행 안내/);assert.match(f.box.html,words);assert.match(f.box.html,/터미널에서 답하기/);
+    assert.doesNotMatch(f.box.html,/ap-free/,'글 입력칸도 붙이지 않는다');
+    // 카드에서는 어떤 키도 터미널로 가지 않는다(Esc · Enter · 숫자 · 화살표)
+    for(const key of ['\x1b','\r','1','\x1b[B'])assert.equal(f.ui.choose(key,{any:true}),false,step);
+    for(const key of ['Enter','Escape','1','y','ArrowDown'])assert.equal(f.ui.handleKey({key,preventDefault(){}}),false,step);
+    assert.equal(f.written.length,0,step);assert.equal(f.typed.length,0,'데몬도 스스로 답하지 않는다');
+    // 사용자가 터미널에서 마치면 카드가 내려간다
+    await f.show('>\n? for shortcuts');
+    assert.equal(f.s.status,'idle',step);assert.equal(f.ui.isOpen(),false);assert.equal(f.s.prompt,null);
+  }
+});
+test('대화 글에 첫 실행 안내와 같은 낱말이 나와도 입력 칸이 보이면 확인 필요로 읽지 않는다',async t=>{
+  const f=fixture(t,'antigravity');
+  await f.show('처음 켜면 이런 화면이 나옵니다.\n    [Next]\n  ↑/↓ Navigate · enter Confirm\n─────────\n>\n─────────\n? for shortcuts');
+  assert.equal(f.s.status,'idle');assert.equal(f.ui.isOpen(),false);
+  // 일하는 중에 같은 글이 화면 끝에 있어도 일하는 중이다
+  await f.show('    [Previous]      [Done]\n  ↑/↓ Navigate · enter Toggle\n⡿  Generating...\nesc to cancel');
+  assert.equal(f.s.status,'busy');assert.equal(f.ui.isOpen(),false);
+});
