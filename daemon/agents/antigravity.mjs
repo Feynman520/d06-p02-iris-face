@@ -23,10 +23,11 @@ import { hasChoicePrompt } from '../approval.mjs';
 
 export const id = 'antigravity';
 export const connection = 'direct';
-// 🔴 화면 잠금의 기본값(2026-11-27 사용자 결정) — 푸는 값은 이 한 줄이다: 'locked' 를 'open' 으로 바꾸면 모든 PC 에서 Antigravity 가 열린다.
-//   'locked' 인 동안에는 열쇠 파일(<영혼>\_agent\setup\iris-keys.json 의 "antigravity": "open")이 있는 PC 만 지금처럼 쓴다.
+// 🔴 화면 잠금의 기본값 — 모든 PC 의 잠금을 정하는 값은 이 한 줄이다. 2026-12-16 사용자 결정으로 'open'(윈도우 · 맥의 모든 사용자에게 Antigravity 를 연다).
+//   2026-11-27 부터 2026-12-16 까지는 'locked' 였다(열쇠 파일 <영혼>\_agent\setup\iris-keys.json 의 "antigravity": "open" 이 있는 PC 만 썼다).
+//   다시 잠그려면 이 줄을 'locked' 로 되돌린다. 시험 데몬(IRIS_FACE_STATE 가 정해진 데몬)은 이 값과 상관없이 잠긴 것이 기본이다(antigravity.lock.mjs effectiveDefault).
 //   판정 · 열쇠 읽기 · 잠겼을 때 잠드는 것의 목록 = antigravity.lock.mjs. 검사 = npm run verify:agy-lock.
-export const lockDefault = 'locked';
+export const lockDefault = 'open';
 /** 지금 잠겨 있는가 — 세션 관리자가 자동 재개에서 이 에이전트의 카드를 뺄 때 묻는다(sessions.mjs resumeLost). 클로드 · 코덱스 어댑터에는 없는 함수다. */
 export const locked = () => isLocked();
 const FACE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

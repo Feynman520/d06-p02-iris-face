@@ -1,11 +1,14 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 // 안티그래비티 화면 잠금 — 판정은 이 파일 한 곳(2026-11-27 사용자 결정: "프론트엔드에서 안티그래비티만 전부 비활성 … 검증이 끝나면 이것만 풀면 된다").
-//   뜻       일반 PC 에서 Antigravity 는 "보이지만 쓸 수 없고 「곧 열립니다」". 코드는 전부 실려 있고 잠들 뿐이다. 클로드 · 코덱스는 이 파일을 모른다.
-//   잠금 값  'locked' | 'open'. 기본값은 antigravity.mjs 의 lockDefault 한 줄 — 그 줄을 'open' 으로 바꾸면 모든 PC 에서 열린다(푸는 값은 그 하나).
-//   열쇠     <영혼 루트>\_agent\setup\iris-keys.json 의 "antigravity": "open" — **정확히 그 글자일 때만** 연다.
-//            파일 없음 · 읽기 실패 · 깨진 JSON · 다른 값 = 기본값 그대로. 비밀이 아니라 스위치다(보안 장치가 아니다 — 아는 사람은 켤 수 있다).
+//   지금     2026-12-16 사용자 결정으로 윈도우 · 맥의 모든 PC 에 열었다(기본값 'open'). 잠금의 코드와 화면의 「곧 열립니다」는 시험과 되돌리기를 위해 그대로 둔다.
+//   뜻       잠긴 PC 에서 Antigravity 는 "보이지만 쓸 수 없고 「곧 열립니다」". 코드는 전부 실려 있고 잠들 뿐이다. 클로드 · 코덱스는 이 파일을 모른다.
+//   잠금 값  'locked' | 'open'. 기본값은 antigravity.mjs 의 lockDefault 한 줄 — 'open' 이면 모든 PC 에서 열리고, 'locked' 로 되돌리면 열쇠가 있는 PC 만 열린다.
+//   열쇠     <영혼 루트>\_agent\setup\iris-keys.json 의 "antigravity": "open" — **정확히 그 글자일 때만** 연다. 기본값이 'locked' 일 때만 읽는다.
+//            파일 없음 · 읽기 실패 · 깨진 JSON · 다른 값 = 기본값 그대로(열쇠는 열기만 한다 — 열린 기본값을 잠그지 못한다). 비밀이 아니라 스위치다(보안 장치가 아니다 — 아는 사람은 켤 수 있다).
 //   읽는 때  처음 물을 때 한 번(데몬은 켜지자마자 묻는다 — server.mjs). 그 값을 끝까지 쓴다. 도는 중에 파일이 바뀌어도 따라가지 않는다(반영 = 다시 켤 때).
-//   시험     IRIS_FACE_STATE 가 정해져 있으면 그 폴더의 iris-keys.json 만 본다 — 진짜 영혼의 열쇠는 절대 보지 않는다. 환경 변수로 여는 길은 만들지 않는다.
+//   시험     IRIS_FACE_STATE 가 정해진 데몬(시험 데몬)은 antigravity.mjs 의 기본값과 상관없이 **잠긴 것이 기본**이다(effectiveDefault 한 곳) — 그 폴더의 iris-keys.json 이
+//            열 때만 열린다. 진짜 영혼의 열쇠는 절대 보지 않는다. 까닭 = 검사가 띄우는 시험 데몬이 그 PC 의 진짜 agy 를 실행하거나 진짜 ~/.gemini 에 쓰거나
+//            진짜 구글 계정의 한도를 묻지 않게 하려는 것이다. 환경 변수는 더 잠그는 쪽으로만 작용한다 — 환경 변수로 여는 길은 만들지 않는다.
 // 잠겨 있으면 하지 않는 것: 세션 열기 · 바꾸기 · 재개(antigravity.mjs preTrust, server.mjs agyGateReady) · agy 실행 · 한도 조회 · 모델 목록 갱신 ·
 //   구글 로그인 확인 · ~/.gemini 에 지침 · 훅 · 신뢰 폴더 쓰기 · 상태 파일 쓰기 · 기록 폴더 만들기 · 전용 타이머. 검사 = npm run verify:agy-lock.
 // 이 파일은 불러오는 것만으로 아무것도 읽지 않는다(antigravity.mjs 와 서로 불러오므로 맨 위에서 값을 쓰지 않는다 — 함수 안에서만).
@@ -41,13 +44,23 @@ export function judgeLock(def, keyText) {
   return keyOpens(keyText) ? { state: 'open', source: 'key' } : { state: 'locked', source: 'default' };
 }
 
+/**
+ * 이 프로세스에 쓰는 기본값(순수 함수). 시험 데몬(IRIS_FACE_STATE 가 정해짐)은 antigravity.mjs 의 기본값이 무엇이든 'locked' 로 본다 —
+ * 시험 데몬은 자기 상태 폴더의 열쇠가 열 때만 열린다(시험이 진짜 agy · 진짜 ~/.gemini · 진짜 구글 계정에 닿지 않게). 그 밖에는 받은 기본값 그대로다.
+ * 환경 변수는 여기서 더 잠그는 쪽으로만 쓰인다(여는 쪽으로는 쓰이지 않는다).
+ */
+export function effectiveDefault(def, env = process.env) {
+  return env.IRIS_FACE_STATE ? 'locked' : def;
+}
+
 let decided = null; // { state, source, at } — 한 번 정하면 프로세스가 끝날 때까지 그대로
 /** 이 프로세스의 잠금 판정(처음 부를 때 한 번 읽는다) */
 export function lockInfo() {
   if (decided) return decided;
+  const def = effectiveDefault(lockDefault);
   let text = null;
-  if (lockDefault !== 'open') { try { text = fs.readFileSync(keyFile(), 'utf8'); } catch { text = null; } } // 기본값이 열림이면 열쇠를 읽을 일이 없다
-  decided = Object.freeze({ ...judgeLock(lockDefault, text), at: new Date().toISOString() });
+  if (def !== 'open') { try { text = fs.readFileSync(keyFile(), 'utf8'); } catch { text = null; } } // 기본값이 열림이면 열쇠를 읽을 일이 없다
+  decided = Object.freeze({ ...judgeLock(def, text), at: new Date().toISOString() });
   return decided;
 }
 /** 잠겨 있는가 */

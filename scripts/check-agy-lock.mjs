@@ -1,7 +1,11 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 // verify:agy-lock — 안티그래비티 화면 잠금 검사(2026-11-27 사용자 결정, 판정 = daemon/agents/antigravity.lock.mjs).
-//   지키는 것: 일반 PC(열쇠 없음)에서 Antigravity 는 "보이지만 쓸 수 없고 「곧 열립니다」" — 안쪽 코드는 실려 있되 잠든다. Claude · Codex 의 판정은 이 잠금과 무관하다.
+//   2026-12-16 사용자 결정: 윈도우 · 맥의 모든 PC 에 열었다(기본값 'open'). 이 검사는 내리지 않고 새 뜻에 맞춰 남긴다 —
+//   ⓐ 실제 자리(IRIS_FACE_STATE 없음)는 열쇠가 없어도 열린다 ⓑ 시험 데몬(IRIS_FACE_STATE)은 기본값이 open 이어도 잠긴 것이 기본이고 그 상태 폴더의 열쇠로만 열린다
+//   ⓒ 잠긴 길(2절 · 3절 · 5절)은 그 시험 데몬으로 그대로 본다 — 다시 잠글 때(기본값을 'locked' 로 되돌릴 때) 쓰일 길이 썩지 않게.
+//   지키는 것: 잠긴 PC 에서 Antigravity 는 "보이지만 쓸 수 없고 「곧 열립니다」" — 안쪽 코드는 실려 있되 잠든다. Claude · Codex 의 판정은 이 잠금과 무관하다.
 //   1절 열쇠      정확히 "open" 만 연다(없음 · 깨짐 · 다른 값 · 머리표 둘 = 잠김 · UTF-8 머리표 하나는 벗기고 읽는다) · 한 번만 읽는다 · 시험 상태 폴더의 열쇠만 본다 · 환경 변수로 여는 길 없음
+//                 · 기본값 한 줄 = 'open' · 시험 상태 폴더면 기본값을 locked 로 본다(한 곳) · 실제 자리는 열쇠 없이 열림(열쇠 파일을 읽지 않는다)
 //   2절 잠긴 상태에서 프로그램, 로그인 설정, 사용량 조회가 모두 멈춰 있는지 확인한다.
 //   3절 임시 창에서 잠긴 대화를 다시 열지 않는지 확인하고 기존 카드를 보존한다.
 //   4절 화면 판정 app/agent-gate.js(순수 함수) — locked 가 다른 판정보다 먼저 · 안티그래비티 상태 다섯 가지를 바꿔도 Claude · Codex 판정과 "둘 다 꺼졌으면 막지 않는다" 예외가 같음
@@ -65,7 +69,7 @@ async function childKey() {
 }
 
 /**
- * 잠긴 기본값에서 모듈을 직접 불러 돌려 본다. 울타리: 바깥 요청 · 프로세스 실행은 그 자리에서 막고 센다(진짜로 나가지 않는다),
+ * 잠긴 상태(시험 상태 폴더 · 열쇠 없음 — 기본값이 'open' 인 판에서도 잠긴다)에서 모듈을 직접 불러 돌려 본다. 울타리: 바깥 요청 · 프로세스 실행은 그 자리에서 막고 센다(진짜로 나가지 않는다),
  * 타이머 등록 · 파일 쓰기는 적는다, node-pty 는 가짜, taskkill 은 적기만 한다.
  */
 async function childSleep() {
@@ -176,10 +180,11 @@ async function parent() {
     try { return JSON.parse(String(r.stdout).trim().split(/\r?\n/).pop()); } catch { return { error: `exit ${r.status}: ${String(r.stderr || r.stdout).slice(-700)}` }; }
   };
   const cleanups = [];
-  // 이 검사는 "잠긴 기본값"의 검사다. 기본값을 'open' 으로 바꾼 판(잠금을 푸는 판)에서는 아래 항목 대부분이 뜻을 잃으므로 먼저 한 줄로 알리고 멈춘다 —
-  // 실수로 열린 채 나가는 것을 막는 문턱이기도 하다. 사용자 결정으로 푸는 판이라면 이 검사를 그 판에서 함께 내린다(열쇠 · 화면 판정처럼 남길 것은 옮겨 남긴다).
-  if (!/^export const lockDefault = 'locked';$/m.test(src('daemon/agents/antigravity.mjs'))) {
-    console.log("FAIL 기본값이 'locked' 가 아니다(daemon/agents/antigravity.mjs 의 lockDefault) — 잠금을 푸는 판이면 사용자 결정을 확인한 뒤 이 검사(verify:agy-lock)를 함께 내리고, 아니면 그 한 줄을 'locked' 로 되돌린다");
+  // 문턱: 기본값은 정확히 'open' 한 줄이어야 한다(2026-12-16 사용자 결정 — 모든 PC 에 연다). 그 줄이 다른 값이면 먼저 한 줄로 알리고 멈춘다 —
+  // 실수로 잠긴 채(또는 뜻 모를 값으로) 나가는 것을 막는 문턱이다. 사용자 결정으로 다시 잠그는 판이라면 이 문턱과 1절의 "실제 자리" 항목을 그 뜻에 맞게 함께 고친다.
+  // (2026-11-27 ~ 12-16 에는 거꾸로 "기본값이 'locked' 가 아니면 멈춤"이었다. 아래 잠긴 길의 항목은 시험 데몬이 여전히 잠긴 것이 기본이라 그대로 돈다.)
+  if (!/^export const lockDefault = 'open';$/m.test(src('daemon/agents/antigravity.mjs'))) {
+    console.log("FAIL 기본값이 정확히 'open' 한 줄이 아니다(daemon/agents/antigravity.mjs 의 lockDefault) — 2026-12-16 사용자 결정은 모든 PC 에 여는 것이다. 다시 잠그는 판이면 사용자 결정을 확인한 뒤 이 문턱과 1절의 실제 자리 항목을 함께 고치고, 아니면 그 한 줄을 'open' 으로 되돌린다");
     console.log('0 PASS / 1 FAIL'); process.exit(1);
   }
   try {
@@ -204,9 +209,17 @@ async function parent() {
     ok(J(lock.judgeLock('locked', OPEN)) === J({ state: 'open', source: 'key' }) && J(lock.judgeLock('locked', null)) === J({ state: 'locked', source: 'default' }) && J(lock.judgeLock('locked', '{')) === J({ state: 'locked', source: 'default' }), '1 판정: 기본값 locked + 여는 열쇠 = 열림 · 열쇠 없음 · 깨짐 = 잠김');
     ok(J(lock.judgeLock('open', null)) === J({ state: 'open', source: 'default' }) && ['OPEN', 'Open', '', undefined, true, 1, 'unlock'].every((d) => lock.judgeLock(d, null).state === 'locked'), "1 판정: 기본값이 정확히 'open' 이면 모든 PC 에서 열림 · 그 밖의 기본값 = 잠김");
     ok(lock.LOCKED_MESSAGE === 'Antigravity 는 아직 열리지 않았습니다. 곧 열립니다.' && lock.lockedError().code === 'AGY_LOCKED' && lock.lockedError().message === lock.LOCKED_MESSAGE && lock.KEY_FILE_NAME === KEY, '1 거절 글 · 오류 코드 · 열쇠 파일 이름');
+    // 시험 상태 폴더면 기본값을 locked 로 본다(순수 함수 — 환경을 인수로 준다. 이 PC 의 환경 변수 · 열쇠를 읽지 않는다)
+    const ED = lock.effectiveDefault, ST = { IRIS_FACE_STATE: path.join(TMP, 'any-state') };
+    ok(ED('open', ST) === 'locked' && ED('locked', ST) === 'locked' && ED('OPEN', ST) === 'locked' && ED(undefined, ST) === 'locked', "1 쓰는 기본값: 시험 상태 폴더(IRIS_FACE_STATE)가 정해지면 기본값이 'open' 이어도 locked 로 본다");
+    ok(ED('open', {}) === 'open' && ED('locked', {}) === 'locked' && ED('open', { IRIS_FACE_STATE: '' }) === 'open' && ED('locked', { IRIS_FACE_STATE: '' }) === 'locked', '1 쓰는 기본값: 시험 상태 폴더가 없으면(빈 값 포함) 받은 기본값 그대로');
+    const openTry = [{ IRIS_AGY_LOCK: 'open' }, { IRIS_AGY_OPEN: '1' }, { IRIS_ANTIGRAVITY: 'open' }, { IRIS_UNLOCK: 'antigravity' }, { IRIS_KEYS: OPEN }, { ANTIGRAVITY: 'open' }];
+    ok(openTry.every((e) => ED('locked', e) === 'locked' && ED('locked', { ...ST, ...e }) === 'locked' && ED('open', { ...ST, ...e }) === 'locked'), '1 쓰는 기본값: 환경 변수는 더 잠그는 쪽으로만 — 어떤 환경 변수도 locked 를 open 으로 바꾸지 못한다');
+    ok(J(lock.judgeLock(ED('open', ST), null)) === J({ state: 'locked', source: 'default' }) && J(lock.judgeLock(ED('open', ST), OPEN)) === J({ state: 'open', source: 'key' }) && J(lock.judgeLock(ED('open', {}), null)) === J({ state: 'open', source: 'default' }), '1 판정(이 판의 기본값 open): 시험 상태 폴더 + 열쇠 없음 = 잠김 · 시험 상태 폴더 + 여는 열쇠 = 열림(열쇠) · 실제 자리 + 열쇠 없음 = 열림(기본값)');
     // 소스: 기본값 한 줄 · 판정 한 곳 · 환경 변수로 여는 길 없음
     const adSrc = src('daemon/agents/antigravity.mjs'), lockSrc = src('daemon/agents/antigravity.lock.mjs');
-    ok((adSrc.match(/^export const lockDefault = /gm) || []).length === 1 && /^export const lockDefault = 'locked';$/m.test(adSrc), "1 기본값 한 줄: antigravity.mjs 의 lockDefault = 'locked'(푸는 값은 이 하나)");
+    ok((adSrc.match(/^export const lockDefault = /gm) || []).length === 1 && /^export const lockDefault = 'open';$/m.test(adSrc), "1 기본값 한 줄: antigravity.mjs 의 lockDefault = 'open'(2026-12-16 모든 PC 에 열었다 — 다시 잠그는 값도 이 하나)");
+    ok((lockSrc.match(/effectiveDefault\(/g) || []).length === 2 && /const def = effectiveDefault\(lockDefault\);/.test(lockSrc) && /judgeLock\(def, text\)/.test(lockSrc) && !/judgeLock\(lockDefault/.test(lockSrc) && /if \(def !== 'open'\)/.test(lockSrc), '1 소스: "시험 상태 폴더면 잠긴 것이 기본"은 effectiveDefault 한 곳 — 판정(lockInfo)은 그 값만 쓴다(기본값을 바로 쓰지 않는다)');
     const code = lockSrc.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
     const envs = [...new Set([...code.matchAll(/env\.([A-Za-z_]+)/g)].map((m) => m[1]))];
     ok(J(envs) === J(['IRIS_FACE_STATE']) && !/process\.env\[/.test(code) && !/process\.argv/.test(code), '1 판정 모듈이 보는 환경 변수 = IRIS_FACE_STATE 하나(시험 격리) — 환경 변수 · 실행 인수로 여는 길 없음', J(envs));
@@ -230,7 +243,7 @@ async function parent() {
     };
     const same = (a, b) => path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
     let r = keyRun();
-    ok(r.state === 'locked' && r.source === 'default' && r.locked === true && r.readsAtImport === 0 && r.reads?.length === 1 && same(r.reads[0], r.stKey), '1 열쇠 없음 = 잠김(기본값) · 불러오는 것만으로는 읽지 않음 · 읽는 자리 = 시험 상태 폴더', J(r));
+    ok(r.state === 'locked' && r.source === 'default' && r.locked === true && r.readsAtImport === 0 && r.reads?.length === 1 && same(r.reads[0], r.stKey), "1 시험 상태 폴더 + 열쇠 없음 = 잠김(기본값이 'open' 이어도 시험 데몬은 잠긴 것이 기본) · 불러오는 것만으로는 읽지 않음 · 읽는 자리 = 시험 상태 폴더", J(r));
     r = keyRun({ stateKey: OPEN });
     ok(r.state === 'open' && r.source === 'key' && r.locked === false, '1 시험 상태 폴더의 열쇠가 "open" = 열림', J(r));
     r = keyRun({ stateKey: Buffer.concat([BOM, Buffer.from(OPEN, 'utf8')]) });
@@ -240,16 +253,23 @@ async function parent() {
     ok(!notLocked.length, `1 열쇠 파일이 ${Object.keys(lockedFiles).join(' · ')} = 전부 잠김`, J(notLocked));
     r = keyRun({ soulKey: OPEN });
     ok(r.state === 'locked' && r.reads.every((f) => same(f, r.stKey)) && !r.reads.some((f) => same(f, r.slKey)), '1 시험 격리: IRIS_FACE_STATE 가 있으면 영혼 폴더의 열쇠("open")를 읽지 않는다 = 잠김', J(r));
-    r = keyRun({ soulKey: OPEN, useState: false });
-    ok(r.state === 'open' && r.source === 'key' && same(r.keyFile, r.slKey) && /[\\/]_agent[\\/]setup[\\/]iris-keys\.json$/.test(r.keyFile), '1 실제 자리: <영혼>\\_agent\\setup\\iris-keys.json 의 "open" = 열림(IRIS_FACE_STATE 없음)', J(r));
+    // 실제 자리(IRIS_FACE_STATE 없음 — 진짜 데몬과 같은 판정. 영혼 루트는 이 검사의 임시 폴더다): 2026-12-16 부터 열쇠가 없어도 열린다
     r = keyRun({ useState: false });
-    ok(r.state === 'locked' && same(r.keyFile, r.slKey), '1 실제 자리에 열쇠가 없으면 잠김', J(r));
+    ok(r.state === 'open' && r.source === 'default' && r.locked === false && same(r.keyFile, r.slKey) && /[\\/]_agent[\\/]setup[\\/]iris-keys\.json$/.test(r.keyFile), '1 실제 자리(IRIS_FACE_STATE 없음) + 열쇠 없음 = 열림(기본값) · 열쇠 자리는 <영혼>\\_agent\\setup\\iris-keys.json 그대로', J(r));
+    ok(r.readsAtImport === 0 && r.reads?.length === 0, '1 실제 자리: 기본값이 열림이면 열쇠 파일을 읽지 않는다(읽기 0번)', J(r.reads));
+    r = keyRun({ soulKey: OPEN, useState: false });
+    ok(r.state === 'open' && r.source === 'default' && r.reads?.length === 0, '1 실제 자리: 영혼 폴더에 "open" 열쇠가 있어도 같은 판정(열림 · 기본값) — 예전에 열쇠로 열던 PC 가 그대로 열린다', J(r));
+    const realOdd = { '잠금 값': '{"antigravity":"locked"}', '깨진 JSON': '{ "antigravity": "open"', '빈 파일': '', '파일이 아니라 폴더': 'DIR' };
+    const notOpen = Object.entries(realOdd).filter(([, v]) => { const x = keyRun({ soulKey: v, useState: false }); return x.state !== 'open' || x.source !== 'default'; }).map(([k]) => k);
+    ok(!notOpen.length, `1 실제 자리: 열쇠 파일이 ${Object.keys(realOdd).join(' · ')} 이어도 열림(열쇠는 열기만 한다 — 열린 기본값을 잠그지 못한다)`, J(notOpen));
+    r = keyRun({ useState: false, after: 'write-open' });
+    ok(r.state === 'open' && r.after?.state === 'open' && r.after.reads === 0 && r.after.sameObject === true, '1 실제 자리: 한 번 정한 판정을 끝까지 쓴다(도는 중에 열쇠가 생겨도 다시 읽지 않는다)', J(r));
     r = keyRun({ after: 'write-open' });
     ok(r.state === 'locked' && r.after?.state === 'locked' && r.after.locked === true && r.after.reads === 1 && r.after.sameObject === true, '1 한 번만 읽는다: 도는 중에 열쇠가 생겨도 잠긴 채(반영 = 다시 켤 때)', J(r));
     r = keyRun({ stateKey: OPEN, after: 'delete' });
     ok(r.state === 'open' && r.after?.state === 'open' && r.after.reads === 1, '1 한 번만 읽는다: 도는 중에 열쇠가 없어져도 열린 채', J(r));
     r = keyRun({ extraEnv: { IRIS_AGY_LOCK: 'open', IRIS_AGY_OPEN: '1', IRIS_ANTIGRAVITY: 'open', IRIS_ANTIGRAVITY_LOCK: 'open', IRIS_FACE_AGY: 'open', IRIS_KEYS: OPEN, IRIS_AGY_KEY: 'open', ANTIGRAVITY: 'open', AGY_LOCK: 'open', IRIS_UNLOCK: 'antigravity' } });
-    ok(r.state === 'locked', '1 환경 변수로는 열리지 않는다(그럴듯한 이름 열 개를 줘도 잠김)', J(r));
+    ok(r.state === 'locked', '1 환경 변수로는 시험 데몬이 열리지 않는다(그럴듯한 이름 열 개를 줘도 잠김)', J(r));
     const orders = ['daemon/agents/antigravity.mjs', 'daemon/agents/antigravity.setup.mjs', 'daemon/agents/antigravity.status.mjs', 'daemon/agents.mjs', 'daemon/sessions.mjs', 'daemon/transcript.mjs'];
     const badOrder = orders.filter((f) => { const x = keyRun({ first: f }); return x.state !== 'locked' || x.readsAtImport !== 0; });
     ok(!badOrder.length, `1 어느 모듈을 먼저 불러와도 같은 판정 · 불러오기만으로는 열쇠를 읽지 않음(${orders.length}가지 순서)`, J(badOrder));
@@ -264,9 +284,9 @@ async function parent() {
     wj(path.join(home, '.gemini', 'config', 'mcp_config.json'), { mcpServers: { demo: { command: 'node' } } });
     const exe = path.join(d, 'fake-agy.exe'); fs.writeFileSync(exe, 'x'); // 실행 파일은 "있다" — 프로그램 없음(missing)이 아니라 잠금 때문에 안 도는 것을 본다
     const s = runChild('sleep', { AGYLOCK_TMP: d, IRIS_ROOT: soul, IRIS_FACE_STATE: st, IRIS_GEMINI_DIR: gem, IRIS_AGY_STATUS_FILE: path.join(d, 'agy-status.json'), IRIS_AGY_GATE_URL: 'http://127.0.0.1:9', IRIS_AGY_EXE: exe, CLAUDE_CONFIG_DIR: path.join(d, 'claude'), CODEX_HOME: path.join(d, 'codex'), TEMP: ostmp, TMP: ostmp });
-    if (s.error) { ok(false, '2 잠긴 기본값에서 모듈을 돌려 봄', s.error); return; }
+    if (s.error) { ok(false, '2 잠긴 상태에서 모듈을 돌려 봄', s.error); return; }
     const locked = (x) => x?.code === 'AGY_LOCKED' && LOCK_SAY.test(x.message);
-    ok(s.lock === 'locked', '2 잠긴 기본값(영혼 폴더의 열쇠는 보지 않음)', J(s.lock));
+    ok(s.lock === 'locked', "2 시험 상태 폴더 + 열쇠 없음 = 잠김(기본값이 'open' 이어도 · 영혼 폴더의 열쇠는 보지 않음)", J(s.lock));
     ok(s.first.current === 'locked' && s.first.brief === 'locked' && s.first.headline === null, '2 상태가 처음부터 locked — 아직 묻기 전의 current() · brief() 도(unknown 이 보이지 않음)', J(s.first));
     ok(J(s.refresh) === J(['locked', 'locked', 'locked']), '2 새로 읽기(보통 · 강제 · agy 를 실제로 띄워 보기)도 전부 locked', J(s.refresh));
     ok(s.models.changed === false && s.models.same, '2 모델 목록 갱신(refreshModels) = 하지 않음 · 목록 그대로', J(s.models));
