@@ -184,6 +184,16 @@ export function fillEnv(env, { home = os.homedir(), locale = systemLocale } = {}
   return env;
 }
 
+/** 원격 접속(SSH)의 표시. 이 값이 있으면 공식 프로그램(agy 1.5.31)은 "원격 접속"으로 보고 로그인 때 브라우저를 열지 않는다. */
+export const REMOTE_MARKS = Object.freeze(['SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY']);
+/** 맥이 앱으로 띄운 프로세스(__CFBundleIdentifier 가 있다)가 물려받은 원격 접속 표시를 env 에서 지운다.
+ *  원격 접속에서 `open` 으로 앱을 띄우면 그 접속의 환경 값이 앱에 그대로 들어온다(2026-12-16 맥미니 확인). 앱이 아닌 프로세스의 env 는 건드리지 않는다. */
+export function dropRemoteMarks(env) {
+  if (!env.__CFBundleIdentifier) return env;
+  for (const k of REMOTE_MARKS) delete env[k];
+  return env;
+}
+
 // ───────────────────────── 안티그래비티 ─────────────────────────
 /** 진짜 홈 폴더(HOME 을 계정 폴더로 바꿔 받은 환경에서도 같은 값) */
 export function realHomeMac() { try { return os.userInfo().homedir; } catch { return os.homedir(); } }

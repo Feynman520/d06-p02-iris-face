@@ -86,6 +86,7 @@
     "verify:agent-baseline": "node scripts/check-agent-baseline.mjs",
     "verify:antigravity": "node scripts/check-antigravity.mjs",
     "verify:agy-lock": "node scripts/check-agy-lock.mjs",
+    "verify:mac-env": "node scripts/check-mac-env.mjs",
     "verify:official-gate": "node scripts/check-claude-login.mjs && node scripts/check-official-gate.mjs && node scripts/check-gate-usage.mjs && node scripts/check-gate-dashboard.mjs && node scripts/check-gate-service.mjs && node scripts/check-login-window.mjs && node scripts/check-google-home.mjs",
     "verify:gate-flow": "node scripts/check-gate-flow.mjs",
     "verify:gate-auto": "node scripts/check-gate-auto.mjs",

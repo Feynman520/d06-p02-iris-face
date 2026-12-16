@@ -50,8 +50,9 @@ import { CLAUDE_CONFIG_DIR, CODEX_HOME } from './agents.mjs';
 import * as agyStatus from './agents/antigravity.status.mjs';
 import * as agyLock from './agents/antigravity.lock.mjs'; // 2026-11-27 화면 잠금 — 판정은 그 파일 한 곳
 import { taskkillTree, pidAlive } from './proctree.mjs';
-import { openWithSystem, isSystemPath, isRunnableFile } from './mac.mjs'; // 윈도우가 아닐 때만 쓰는 갈래(폴더 · 파일 열기, 시스템 자리 판정)
+import { openWithSystem, isSystemPath, isRunnableFile, dropRemoteMarks } from './mac.mjs'; // 윈도우가 아닐 때만 쓰는 갈래(폴더 · 파일 열기, 시스템 자리 판정)
 const NOT_WIN = process.platform !== 'win32';
+if (NOT_WIN) dropRemoteMarks(process.env); // 앱이 물려받은 원격 접속 표시를 지운다(공식 로그인 프로그램이 브라우저를 열게)
 
 const PORT = Number(process.env.IRIS_FACE_PORT) || 3458;          // 시험용 두 번째 데몬: IRIS_FACE_PORT=3459 IRIS_FACE_STATE=<폴더>
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

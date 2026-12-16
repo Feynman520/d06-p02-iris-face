@@ -14,7 +14,10 @@ const { screen } = require('electron'); // 화면 정보(작업 영역 · 화면
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MAC = process.platform === 'darwin';
-const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+// 맥: 원격 접속(SSH)에서 `open` 으로 띄운 앱은 그 접속의 표시(SSH_*)를 물려받는다. 앱은 화면에서 도는 프로그램이므로 지운다 —
+// 남아 있으면 공식 로그인 프로그램(agy)이 "원격 접속"으로 보고 브라우저를 열지 않는다(2026-12-16 맥미니 확인. 같은 처리 = daemon/mac.mjs dropRemoteMarks).
+if (MAC && process.env.__CFBundleIdentifier) for (const k of ['SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY']) delete process.env[k];
+const PKG =JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 // 포트 단일 소스(launch.mjs 와 같은 순서): --port > IRIS_FACE_PORT > 3458. 예전엔 3458 고정이라 다른 포트에서 빈 창이 떴다(2026-09-19).
 const PORT = Number((process.argv.find((a) => a.startsWith('--port=')) || '').slice(7)) || Number(process.env.IRIS_FACE_PORT) || 3458;
 const URL_ = `http://127.0.0.1:${PORT}/`;
