@@ -94,6 +94,11 @@ else {
     ok(await cl.getAttribute('aria-disabled') === 'false' && await cl.evaluate(e => e.classList.contains('active')), '2 골라 둔 Codex 가 꺼져 → Claude 로 자동 전환');
     await cx.click({ force: true }); await sleep(200);
     ok(await cl.evaluate(e => e.classList.contains('active')) && !(await cx.evaluate(e => e.classList.contains('active'))), '2 꺼진 Codex 를 눌러도 바뀌지 않음');
+    // 꺼진 에이전트를 누르면 까닭을 알려 주는 창이 뜬다(main.js agentOffHelp — 예전에는 말풍선뿐이었다). 이 창이 화면을 덮으므로 닫고 다음으로 간다
+    // (2026-12-16: 이 검사가 창을 닫지 않고 설정 단추를 누르려다 시간 초과로 실패하고 있었다).
+    ok(await p.locator('#dlg').evaluate(e => !e.hidden) && /Codex.*쓸 수 없습니다/.test(await p.locator('#dlg-title').textContent() || ''), '2 꺼진 Codex 를 누르면 까닭을 알려 주는 창');
+    await p.locator('#dlg-cancel').click(); await sleep(300);
+    ok(await p.locator('#dlg').evaluate(e => e.hidden), '2 그 창을 닫으면 화면이 다시 눌린다');
 
     // 서랍은 한 번에 하나
     const dashOpen = () => p.locator('#dash').evaluate(e => !e.hidden && e.classList.contains('open'));

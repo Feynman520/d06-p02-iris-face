@@ -72,7 +72,8 @@ ok(/sameOrigin\(req\)/.test(route) && /renameByUser/.test(route), '라우트 POS
 ok(/if \(!renaming\) \{ list\.innerHTML = ''/.test(main), '화면: 고치는 동안 목록을 다시 그리지 않음');
 ok(/if \(!renaming\) \{ \$\('#vh-title'\)\.textContent/.test(main), '화면: 고치는 동안 머리 제목을 다시 그리지 않음');
 const esc = main.slice(main.indexOf('function onEscape()'), main.indexOf('function onEscape()') + 400);
-ok(/lastEscAt = now;\s*\n\s*if \(renaming\) \{ renaming\.cancel\(\); return; \}/.test(esc), '화면: onEscape() 맨 앞 = 이름 고치기 취소(작업 중단으로 새지 않음)');
+// IRIS Gate 서랍의 확인 창이 떠 있을 때는 그 창이 Esc 를 받는다(한 줄이 앞에 생겼다 — 2026-12). 그 줄 말고는 이름 고치기 취소가 맨 앞이다.
+ok(/lastEscAt = now;\s*\n(?:\s*if \(drawerOpenFor\('gate'\) && Dialog\.isOpen\(\)\) return;\s*\n)?\s*if \(renaming\) \{ renaming\.cancel\(\); return; \}/.test(esc), '화면: onEscape() 맨 앞 = 이름 고치기 취소(작업 중단으로 새지 않음)');
 const sr = main.slice(main.indexOf('function startRename('), main.indexOf('// ---------- 세션 선택'));
 ok(/e\.stopPropagation\(\);/.test(sr) && /isComposing/.test(sr) && /lastEscAt = Date\.now\(\)/.test(sr), '화면: 입력칸 키 차단 · 한글 조합 Enter 무시 · Esc 중계 가드');
 ok(/maxLength = 48/.test(sr) && /'blur', \(\) => finish\(false\)/.test(sr) && /draggable = false/.test(sr), '화면: 48자 · 바깥 클릭 취소 · 끌기 끔');
