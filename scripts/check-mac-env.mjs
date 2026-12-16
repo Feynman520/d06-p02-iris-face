@@ -32,5 +32,22 @@ const main = fs.readFileSync(path.join(ROOT, 'app', 'electron', 'main.cjs'), 'ut
 ok(/^if \(NOT_WIN\) dropRemoteMarks\(process\.env\);/m.test(server), '데몬: 윈도우가 아닐 때만, 시작하자마자 한 번 지운다');
 ok(/^if \(MAC && process\.env\.__CFBundleIdentifier\) for \(const k of \['SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY'\]\) delete process\.env\[k\];$/m.test(main), '창 프로그램: 맥에서 앱으로 떴을 때만 같은 셋을 지운다(윈도우는 이 줄을 타지 않는다)');
 
+// 설치 패키지의 묶음 검사(build/sanitize-rules.json)는 'iris:' 뒤에 소문자·숫자 8자가 이어진 글을 온톨로지 등록번호로 보고
+// 묶음을 만들지 않는다(자리표시자 0000000N 만 통과). 2026-12-16: 맥용 통로 이름 하나가 이 모양과 겹쳐 윈도우 묶음이 멈췄다.
+// 창이 싣는 글(app · daemon)에 그 모양이 하나도 없어야 한다.
+const ID_SHAPE = new RegExp('iris' + ':(?!0000000[0-9])[a-z0-9]{8}');
+const shipped = [];
+const walk = (dir) => { for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+  if (d.name === 'node_modules' || d.name.startsWith('.')) continue;
+  const f = path.join(dir, d.name);
+  if (d.isDirectory()) walk(f); else if (/\.(?:js|cjs|mjs|html|css|json|md|txt|svg)$/i.test(d.name)) shipped.push(f);
+} };
+for (const top of ['app', 'daemon']) walk(path.join(ROOT, top));
+const shaped = shipped.filter((f) => ID_SHAPE.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f));
+ok(shipped.length > 50 && shaped.length === 0, "창이 싣는 글에 'iris:' + 소문자·숫자 8자 모양이 없다(설치 패키지의 묶음 검사에 걸린다)", shaped.join(', '));
+// (보기 글은 이 파일이 스스로 그 모양에 걸리지 않게 이어 붙여 만든다)
+const sample = (name) => `invoke('${'iris'}:${name}')`;
+ok(ID_SHAPE.test(sample('attention')) && !ID_SHAPE.test(sample('nudge')) && !ID_SHAPE.test(sample('close-request')) && !ID_SHAPE.test(sample('00000001')), '그 모양의 보기: 8자 이름은 걸리고 · 짧은 이름 · 붙임표가 든 이름 · 자리표시자는 통과');
+
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

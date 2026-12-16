@@ -161,7 +161,8 @@ ipcMain.handle('iris:connect-codex', codexWindowHandler(URL_, () => win, address
 ipcMain.handle('iris:refocus', () => { if (!win || win.isDestroyed()) return false; try { win.show(); win.focus(); app.focus({ steal: true }); win.webContents.focus(); } catch {} return true; });
 // 무대 실측(2026-09-13, v2.51): 프로세스별 CPU%(한 코어 = 100, 지난 호출 이후 평균; 첫 호출은 0) — 페이지의 stars.js calibrate() 가 GPU 프로세스+렌더러의 추가 부담을 잰다
 // 주의 끌기: 페이지가 OS 알림을 띄우는 순간 함께 부른다. 맥은 서명 없는 앱의 OS 알림이 뜨지 않으므로 독 아이콘을 한 번 튀게 한다. 윈도우에서는 아무것도 하지 않는다.
-ipcMain.handle('iris:attention', () => { if (!MAC) return false; try { if (win && !win.isDestroyed() && win.isFocused()) return false; app.dock?.bounce('informational'); return true; } catch { return false; } });
+// (통로 이름 주의: 'iris:' 뒤에 소문자·숫자가 8자 이어지면 설치 패키지의 묶음 검사가 온톨로지 등록번호로 보고 묶음을 만들지 않는다 — 짧게 짓거나 '-' 를 넣는다. 검사 = verify:mac-env)
+ipcMain.handle('iris:nudge', () => { if (!MAC) return false; try { if (win && !win.isDestroyed() && win.isFocused()) return false; app.dock?.bounce('informational'); return true; } catch { return false; } });
 ipcMain.handle('iris:metrics', () => { try { return app.getAppMetrics().map(m => ({ type: m.type, pid: m.pid, cpu: m.cpu?.percentCPUUsage ?? 0 })); } catch { return []; } });
 
 function buildTrayMenu() {
