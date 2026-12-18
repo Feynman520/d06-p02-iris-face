@@ -1,0 +1,132 @@
+diff --git a/daemon/toolinstall.mjs b/daemon/toolinstall.mjs
+index a7d5113..8ea2ee9 100644
+--- a/daemon/toolinstall.mjs
++++ b/daemon/toolinstall.mjs
+@@ -99,6 +99,24 @@ export function codexMcpDef(toml, name) {
+ /** IRIS 가 직접 넣는 정의(장부에 정의가 없는 복구 기록의 비교 기준) — 이것과 똑같을 때만 지운다. */
+ export function canonicalMcpDef(agent, url) { return JSON.stringify(sortDeep(agent === 'claude' ? { type: 'http', url } : { url })); }
+ 
++/** 코덱스 config.toml 에서 [mcp_servers.<name>] (하위 테이블 포함) 구역만 안전하게 제거한다. */
++export function removeCodexMcpBlock(toml, name) {
++  const escRe = String(name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
++  const headRe = new RegExp(`^\\s*\\[\\s*mcp_servers\\s*\\.\\s*(?:"${escRe}"|'${escRe}'|${escRe})(?:\\s*\\.[^\\]]+)?\\s*\\]\\s*(#.*)?$`);
++  const src = String(toml || '');
++  const eol = /\r\n/.test(src) ? '\r\n' : '\n';
++  const out = [];
++  let skipping = false;
++  for (const line of src.split(/\r?\n/)) {
++    if (/^\s*\[/.test(line)) {
++      if (headRe.test(line)) { skipping = true; continue; }
++      skipping = false;
++    }
++    if (!skipping) out.push(line);
++  }
++  return out.join(eol).replace(/(\r?\n){3,}/g, eol + eol);
++}
++
+ export class ToolManager {
+   /**
+    * root 영혼 폴더 · claudeDir CLAUDE_CONFIG_DIR · codexDir CODEX_HOME
+@@ -549,6 +567,102 @@ export class ToolManager {
+     if (has()) throw new Error(`플러그인 제거 실패: ${tail(r.err || r.out, 2)}`);
+   }
+ 
++  /** 직접 설치한 스킬·MCP 제거(기본 도구 제외). 스킬 폴더는 복구 가능하도록 keptDir 로 이동(심볼릭 링크는 연결만 해제), MCP 는 중계기 해제 후 설정 백업·제거. */
++  removeManual({ kind, name, agents = null, home = process.env.IRIS_AGENTS_HOME ?? os.homedir() } = {}) {
++    return this.enqueue(() => this.withLock(() => this.doRemoveManual({ kind, name, agents, home })));
++  }
++  async doRemoveManual({ kind, name, agents, home }) {
++    if (kind !== 'skill' && kind !== 'mcp') return { ok: false, error: '스킬과 MCP 만 삭제할 수 있습니다' };
++    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(String(name || '')) || name === '.' || name === '..') return { ok: false, error: '올바르지 않은 도구 이름입니다' };
++    const cat = this.catalog();
++    if (kind === 'mcp' && new Set(cat.base?.mcp || []).has(name)) return { ok: false, error: 'IRIS 기본 MCP 는 삭제할 수 없습니다' };
++    if (kind === 'skill' && this.baseSkillNames().has(name)) return { ok: false, error: 'IRIS 기본 스킬은 삭제할 수 없습니다' };
++    const want = Array.isArray(agents) && agents.length ? agents.filter((a) => a === 'claude' || a === 'codex') : ['claude', 'codex'];
++    const busyId = `${kind}:${name}`;
++    try {
++      if (kind === 'skill') {
++        const targets = [];
++        if (want.includes('claude')) targets.push({ label: 'claude', p: path.join(this.claudeDir, 'skills', name) });
++        if (want.includes('codex')) {
++          targets.push({ label: 'codex', p: path.join(this.codexDir, 'skills', name) });
++          if (home) targets.push({ label: 'agents', p: path.join(home, '.agents', 'skills', name) });
++        }
++        let removed = 0;
++        const errors = [];
++        for (const t of targets) {
++          let st;
++          try { st = fs.lstatSync(t.p); } catch { continue; }
++          this.setStep(busyId, 'remove', `${t.label} 스킬 제거`);
++          try {
++            if (st.isSymbolicLink()) {
++              fs.unlinkSync(t.p);
++            } else {
++              fs.mkdirSync(this.keptDir, { recursive: true });
++              const dest = path.join(this.keptDir, `removed-skill-${t.label}-${name}-${this.now()}`);
++              try { fs.renameSync(t.p, dest); }
++              catch (err) {
++                if (err.code === 'EXDEV') { fs.cpSync(t.p, dest, { recursive: true }); fs.rmSync(t.p, { recursive: true, force: true }); }
++                else throw err;
++              }
++            }
++            removed++;
++          } catch (err) {
++            errors.push(`${t.label}: ${err.code || err.message}`);
++          }
++        }
++        if (errors.length) return { ok: false, error: `일부 스킬 폴더를 지우지 못했습니다(${errors.join(' · ')}) — 열린 세션을 닫고 다시 시도하세요` };
++        if (!removed) return { ok: false, error: '삭제할 스킬 폴더를 찾지 못했습니다' };
++        return { ok: true, removed };
++      }
++
++      // kind === 'mcp'
++      let removed = 0;
++      const errors = [];
++      for (const a of want) {
++        if (this.mcpDef(a, name) === null) continue;
++        this.setStep(busyId, 'remove', `${a} MCP 해제`);
++        try {
++          await this.restoreRelayed(a, name);
++          if (this.mcpDef(a, name) === null) { removed++; continue; }
++          if (a === 'claude') {
++            await this.cli('claude', ['mcp', 'remove', name, '--scope', 'user']);
++            if (this.mcpDef('claude', name) !== null) {
++              const f = path.join(this.claudeDir, '.claude.json');
++              const j = readJson(f);
++              if (!j || !j.mcpServers || !Object.prototype.hasOwnProperty.call(j.mcpServers, name)) throw new Error('.claude.json 에서 항목을 찾지 못했습니다');
++              const hist = path.join(this.root, '_agent', 'setup', 'config-history');
++              fs.mkdirSync(hist, { recursive: true });
++              fs.writeFileSync(path.join(hist, `claude.json.before-remove-${name}-${this.now()}`), fs.readFileSync(f, 'utf8'), 'utf8');
++              delete j.mcpServers[name];
++              writeJsonAtomic(f, j);
++            }
++          } else {
++            await this.cli('codex', ['mcp', 'remove', name]);
++            if (this.mcpDef('codex', name) !== null) {
++              const before = this.codexTomlStrict();
++              const after = removeCodexMcpBlock(before, name);
++              if (!tomlTry(after).ok || codexMcpMentioned(after, name)) throw new Error('Codex config.toml 에서 안전하게 빼지 못했습니다');
++              const hist = path.join(this.root, '_agent', 'setup', 'config-history');
++              fs.mkdirSync(hist, { recursive: true });
++              fs.writeFileSync(path.join(hist, `config.toml.before-remove-${name}-${this.now()}`), before, 'utf8');
++              this.writeCodexToml(after, before);
++            }
++          }
++          if (this.mcpDef(a, name) !== null) throw new Error('설정에 여전히 남아 있습니다');
++          removed++;
++        } catch (err) {
++          errors.push(`${a}: ${err.message}`);
++        }
++      }
++      if (errors.length) return { ok: false, error: errors.join(' · ') };
++      if (!removed) return { ok: false, error: '삭제할 MCP 설정을 찾지 못했습니다' };
++      return { ok: true, removed };
++    } finally {
++      this.busy = null;
++      this.broadcast({ type: 'tools', busy: null, changed: busyId });
++    }
++  }
++
+   /** 설치기 업데이트가 이 MCP 를 중계기로 옮겨 놓았으면 그 하나만 되돌린다(전체 sync 를 부르지 않는다). */
+   async restoreRelayed(agent, id) {
+     const relayId = `${agent}.global.${id}`;
