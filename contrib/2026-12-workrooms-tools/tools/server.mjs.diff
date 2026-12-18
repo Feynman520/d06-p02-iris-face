@@ -1,0 +1,57 @@
+diff --git a/daemon/server.mjs b/daemon/server.mjs
+index be713ea..97d133e 100644
+--- a/daemon/server.mjs
++++ b/daemon/server.mjs
+@@ -32,6 +32,7 @@ import { planStructure, createStructure, runOntology, ontologyPython, ontologyGr
+ import { AuthWatch } from './auth.mjs';
+ import { sweepUploads, UPLOAD_KEEP_DAYS } from './uploads.mjs';
+ import { ToolManager, makeRunner } from './toolinstall.mjs';
++import { ToolUsageTracker } from './toolusage.mjs';
+ import { childEnv } from './sessions.mjs';
+ import { CLAUDE_CONFIG_DIR, CODEX_HOME } from './agents.mjs';
+ import { taskkillTree, pidAlive } from './proctree.mjs';
+@@ -75,6 +76,8 @@ const tools = new ToolManager({
+   // orphan 표시는 시작 때 한 번 정해져 그대로 남으므로 PID 가 지금도 살아 있을 때만(안 그러면 「제거 대기」가 영영 안 풀림).
+   liveSessions: () => sm.list().filter((r) => ['busy', 'idle', 'attention'].includes(r.status) || (r.status === 'orphan' && pidAlive(r.pid))).length,
+ });
++const toolUsage = new ToolUsageTracker({ root: WS_ROOT, stateDir: STATE, log: (m) => log(m), broadcast: (o) => broadcast(o) });
++setTimeout(() => { toolUsage.refreshAsync({ minIntervalMs: 0 }); }, 5000).unref();
+ // 세팅 마무리 자동 실행(v2.60): soul-state.json 이 pending-finalize 면 세션을 닫고 finalize-pipeline.ps1 을 돌린 뒤 이어 연다(finalize.mjs).
+ var finalizer = new Finalizer({ root: WS_ROOT, sm, stateDir: STATE, log, broadcast });
+ // 세팅 진행 막대(v2.65): 가이드가 기록하는 _agent\setup\setup-progress.json 을 읽어 화면 위에 그린다(progress.mjs).
+@@ -374,13 +378,16 @@ const server = http.createServer(async (req, res) => {
+       catch (e) { return json(res, 500, { error: e.message }); }
+     }
+     if (req.method === 'GET' && p === '/api/relay/ready') {
+-      const agent = url.searchParams.get('agent') === 'codex' ? 'codex' : 'claude';
++      const agent = url.searchParams.get('agent') === 'gemini' ? 'gemini' : url.searchParams.get('agent') === 'codex' ? 'codex' : 'claude';
+       if (!dashDir()) return json(res, 200, { ready: true, relay: false }); // 중계기 도구가 없는 설치 — 확인할 것이 없다
+       return json(res, 200, { ready: await relayReady(agent), relay: true, agent });
+     }
+     if (req.method === 'GET' && p === '/api/ontology/graph') return json(res, 200, ontologyGraph(WS_ROOT));
+     // 판 B: 설치된 도구(출처 base·iris·manual 붙임) + 엄선 목록 상태. 설치·제거는 같은 출처만, 한 번에 하나(엔진 큐).
+-    if (req.method === 'GET' && p === '/api/tools') return json(res, 200, { ...tools.annotate(listTools(WS_ROOT)), catalog: tools.status() });
++    if (req.method === 'GET' && p === '/api/tools') {
++      toolUsage.refreshAsync();
++      return json(res, 200, { ...tools.annotate(listTools(WS_ROOT)), catalog: tools.status(), usage: toolUsage.snapshot() });
++    }
+     if (req.method === 'POST' && (p === '/api/tools/install' || p === '/api/tools/remove' || p === '/api/tools/cancel')) {
+       if (!sameOrigin(req)) { log(`403 tools: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
+       const b = await readBody(req); const id = String(b?.id || '');
+@@ -388,6 +395,16 @@ const server = http.createServer(async (req, res) => {
+       const r = p.endsWith('/install') ? await tools.install(id) : p.endsWith('/remove') ? await tools.remove(id) : await tools.cancelRemove(id);
+       return json(res, r.ok ? 200 : 409, r);
+     }
++    if (req.method === 'POST' && p === '/api/tools/remove-manual') {
++      if (!sameOrigin(req)) { log(`403 tools: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
++      const b = await readBody(req);
++      const kind = b?.kind === 'mcp' ? 'mcp' : b?.kind === 'skill' ? 'skill' : '';
++      const name = String(b?.name || '');
++      const agents = Array.isArray(b?.agents) ? b.agents.filter((a) => a === 'claude' || a === 'codex') : null;
++      if (!kind || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(name) || name === '.' || name === '..') return json(res, 400, { error: 'bad request' });
++      const r = await tools.removeManual({ kind, name, agents });
++      return json(res, r.ok ? 200 : 409, r);
++    }
+     if (req.method === 'POST' && (p === '/api/handoff/resume' || p === '/api/handoff/dismiss')) {
+       if (!sameOrigin(req)) { log(`403 handoff ${p}: origin=${String(req.headers.origin || '(none)').slice(0, 120)}`); return json(res, 403, { error: 'forbidden origin' }); }
+       if (p === '/api/handoff/dismiss') { handoff.dismiss(); return json(res, 200, { ok: true, ...handoff.info() }); }

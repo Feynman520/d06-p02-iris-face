@@ -1,0 +1,288 @@
+diff --git a/app/tools.js b/app/tools.js
+index 4f62559..f552504 100644
+--- a/app/tools.js
++++ b/app/tools.js
+@@ -10,6 +10,7 @@ window.ToolsView = (() => {
+   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+   const KEY_TAB = 'iris.tools.kind';
+   let host = null, data = null, loaded = false, q = '', agent = 'all', busy = null, acting = null;
++  let sortUnused = false, onlyUnused = false;
+   let kind = (() => { try { return localStorage.getItem(KEY_TAB) || 'skills'; } catch { return 'skills'; } })();
+   const KINDS = [
+     { key: 'skills', cat: 'skill', title: 'Skill', icon: 'book', desc: '정해진 일을 잘하는 요령을 묶어 둔 설명서 — 에이전트가 필요할 때 펼쳐 봅니다' },
+@@ -18,6 +19,135 @@ window.ToolsView = (() => {
+   ];
+   if (!KINDS.some(k => k.key === kind)) kind = 'skills';
+   const AGENTS = [['all', '전체'], ['claude', 'Claude 전용'], ['codex', 'Codex 전용'], ['both', '둘 다']];
++  // 기본·직접 설치 도구의 한글 이름과 쉬운 한 줄 설명 (영문 식별자만 나와 헷갈리지 않게)
++  const KO_GUIDE = {
++    mcp: {
++      'hwp-automation':   ['한/글(HWP) 문서 자동화', '한컴 엔진으로 HWP↔HWPX 변환, 누름틀·필드 채우기, 서식 자동 처리'],
++      'excel-automation': ['엑셀(Excel) 자동화', '엑셀 수식 재계산, 셀 계산값 읽기, PDF 출력 자동화'],
++      'ppt-automation':   ['파워포인트(PPT) 자동화', 'PPT 프레젠테이션을 PDF·슬라이드 이미지로 자동 변환'],
++      'word-automation':  ['워드(Word) 자동화', '워드 목차·필드 갱신, 페이지 수 확인, PDF·문서 포맷 변환'],
++      'pdf-automation':   ['PDF 편집·자동화', 'PDF 병합·분할·회전·재배열·정보 조회 등 문서 편집'],
++      'playwright':       ['웹 브라우저 자동 조작', '브라우저를 열어 웹페이지 클릭·입력·화면 캡처·테스트 자동화'],
++      'aside':            ['어사이드(Aside) 브라우저 연결', '로그인된 내 브라우저를 조작하고 브라우징 기억·메모리를 검색'],
++      'self-improve':     ['자기 개선(자동 규칙 학습)', '작업 중 교정 내용을 기록하고 반복 실수를 방지하는 규칙으로 반영'],
++      'iris-classroom':   ['아이리스 수업 탐구 자료', '물리·과학 탐구 실험, 전시관형 활동, 인쇄용 A4 학습지 제작'],
++      'iris-training':    ['아이리스 연수 자료 제작', '교사 연수용 편집본 생성, 구조 검사, 대본 제외 배포본 발행'],
++      'muse-bridge':      ['미요툰 뮤즈(Muse) 연결', '미요툰 인스타그램 전용 뮤즈 대화 읽기·초안 준비·인사이트 분석'],
++      'notebooklm':       ['구글 노트북LM 연결', 'NotebookLM 노트북의 자료를 조회하고 요약·질의응답 연동'],
++      'miricanvas':       ['미리캔버스(MiriCanvas) 연결', '미리캔버스 디자인 템플릿·작업과 연동해 시각 자료 제작'],
++      'higgsfield':       ['힉스필드(Higgsfield) AI 영상·이미지', 'Higgsfield AI로 영상·이미지 생성 및 편집 연동'],
++      'stitch':           ['구글 스티치(Stitch) UI 디자인', 'Google Stitch 프로젝트를 생성·관리해 앱·웹 UI 화면 디자인'],
++      'vp0':              ['VP0 iOS 앱 디자인 라이브러리', 'VP0 무료 iOS 앱 화면 디자인 스타터와 화면 흐름 검색·가져오기'],
++      'node_repl':        ['자바스크립트 실시간 실행기', '상태가 유지되는 Node.js 환경에서 자바스크립트 코드를 즉시 실행'],
++    },
++    skills: {
++      'aside-browser':                 ['어사이드 브라우저 우선 사용', '웹 조사·다운로드·화면 캡처 시 로그인된 내 브라우저(Aside)를 우선 활용'],
++      'unslop':                        ['UI 다듬기 (AI 티 제거)', 'AI가 만든 티가 나는 웹·대시보드 화면을 정돈된 디자인으로 개선'],
++      'saenggibu-checker':             ['생기부(나이스 PDF) 검토·교차검사', '나이스 PDF 생기부의 오탈자·문체·기재요령을 검토하고 검토대장 작성'],
++      'student-record-writer':         ['생기부 작성 도우미', '상담·수업·동아리·자율활동 기록을 바탕으로 고등학교 생기부 초안 작성'],
++      'slides-html':                   ['HTML 발표 슬라이드 제작', '고등학교 물리 수업·교사 연수용 1920×1080 단일 HTML 슬라이드 제작'],
++      'hwp':                           ['한/글(HWP/HWPX) 문서 읽기·변환', 'HWP/HWPX 문서 파싱, 비교, 양식 필드 추출, 마크다운→HWPX 변환'],
++      'rhwp-edit':                     ['한/글(HWP) 문서 직접 편집', 'HWP 문서의 텍스트 삽입·삭제·치환, 표 생성 및 셀 편집'],
++      'rhwp-advanced':                 ['한/글(HWP) 고급 분석·잠금 해제', 'HWP 레이아웃 디버깅, 버전 비교, 썸네일 추출, 읽기 전용 해제'],
++      'korean-humanizer':              ['한국어 자연스럽게 다듬기', '번역체·AI 상투어를 자연스러운 사람 문체로 교정하고 글자수 맞춤'],
++      'korean-spell-check':            ['한국어 맞춤법 검사', '부산대 맞춤법 검사기를 통해 한국어 문장의 오탈자·띄어쓰기 교정'],
++      'korean-character-count':        ['한국어 글자수·바이트 계산', '자소서·생기부·양식 제한에 맞춰 글자수·줄수·바이트를 정확히 계산'],
++      'k-schoollunch-menu':            ['학교 급식 식단 조회', '교육청과 학교 이름으로 오늘·주간 학교 급식 메뉴 조회'],
++      'korea-weather':                 ['한국 날씨 예보 조회', '기상청 단기예보를 조회해 지역별 날씨와 강수·기온 요약'],
++      'fine-dust-location':            ['미세먼지·초미세먼지 조회', '에어코리아 기준으로 지역별 미세먼지·초미세먼지 농도 확인'],
++      'kakao-map':                     ['카카오맵 장소 검색·길찾기', '카카오 로컬 장소·주소 검색 및 자동차 길찾기 소요시간 조회'],
++      'korean-transit-route':          ['대중교통(지하철·버스) 길찾기', '출발지~도착지 지하철·버스·도보 환승 경로와 소요시간 조회'],
++      'korean-holiday-calendar':       ['한국 공휴일·24절기 달력 조회', '한국천문연구원 기준으로 공휴일·국경일·기념일·24절기 확인'],
++      'delivery-tracking':             ['택배 배송 조회', 'CJ대한통운·우체국 송장번호로 실시간 택배 배송 현황 조회'],
++      'brainstorming':                 ['아이디어 설계·브레인스토밍', '기능 개발·설계 전 요구사항과 구조를 먼저 탐색하고 방향 정리'],
++      'writing-plans':                 ['구현 계획서 작성', '복잡한 개발 작업을 실행하기 전에 단계별 상세 계획서 작성'],
++      'executing-plans':               ['구현 계획 단계별 실행', '작성된 계획서를 체크포인트마다 검토하며 차근차근 구현'],
++      'dispatching-parallel-agents':   ['병렬 작업 동시 분배', '서로 독립적인 2개 이상 작업을 여러 보조 에이전트에 동시에 배분'],
++      'subagent-driven-development':   ['보조 에이전트 기반 개발', '독립 작업을 현재 세션의 보조 에이전트로 나눠 빠르게 구현'],
++      'test-driven-development':       ['테스트 주도 개발 (TDD)', '기능 구현·버그 수정 전 테스트 코드를 먼저 작성해 품질 확보'],
++      'systematic-debugging':          ['체계적 버그 원인 분석', '오류·테스트 실패 시 추측 대신 근본 원인을 단계적으로 추적해 수정'],
++      'verification-before-completion':['완료 전 최종 검증', '작업 완료·수정 보고 전 실제 실행 결과로 정상 동작 여부를 반드시 검증'],
++      'requesting-code-review':        ['코드 리뷰 요청', '주요 기능 구현·병합 전 요구사항 충족 여부와 품질 검토 요청'],
++      'receiving-code-review':         ['코드 리뷰 피드백 반영', '리뷰 의견을 기술적으로 검증한 뒤 코드에 안전하게 반영'],
++      'using-git-worktrees':           ['Git 독립 작업 공간(Worktree)', '기존 작업과 분리된 임시 브랜치 폴더를 열어 안전하게 기능 개발'],
++      'finishing-a-development-branch':['개발 브랜치 마무리·병합', '구현과 테스트가 끝난 브랜치를 병합·PR·정리할 방식 결정'],
++      'using-superpowers':             ['스킬 자동 탐색·활용 규칙', '대화 시작 시 현재 작업에 맞는 스킬을 먼저 찾아 적용하는 기본 규칙'],
++      'writing-skills':                ['새 스킬 제작·편집 가이드', '새 에이전트 스킬을 만들거나 기존 스킬을 수정·검증하는 절차 안내'],
++    },
++    plugins: {
++      'browser':              ['내장 브라우저 제어', '코덱스 기본 제공 웹페이지 탐색·조작 플러그인'],
++      'chrome':               ['크롬 브라우저 연동', 'Google Chrome 브라우저 제어 및 페이지 상호작용'],
++      'codex-app-tools':      ['코덱스 앱 기본 도구', '코덱스 환경에서 파일·앱 작업을 돕는 기본 도구 묶음'],
++      'computer-use':         ['컴퓨터 화면 직접 조작', '화면 보기·마우스·키보드 입력으로 PC 앱 직접 조작'],
++      'unified-computer-use': ['통합 컴퓨터 조작', '브라우저와 데스크톱 화면을 통합해 조작하는 플러그인'],
++      'document-skills':      ['문서 제작 스킬 묶음', '워드·엑셀·PPT·PDF 등 오피스 문서 생성·편집 스킬 모음'],
++      'documents':            ['워드·문서 작업 도구', 'DOCX 등 문서 작성·편집·변환을 지원하는 기본 플러그인'],
++      'pdf':                  ['PDF 문서 도구', 'PDF 읽기·생성·편집 작업을 지원하는 기본 플러그인'],
++      'presentations':        ['발표자료(PPT) 도구', '슬라이드·프레젠테이션 생성과 편집을 지원하는 플러그인'],
++      'spreadsheets':         ['스프레드시트(엑셀) 도구', '엑셀·표 계산 및 데이터 정리를 지원하는 기본 플러그인'],
++      'template-creator':     ['문서 템플릿 생성기', '반복 사용할 문서·보고서 양식 템플릿 제작 지원'],
++      'frontend-design':      ['프론트엔드 UI 디자인', '웹·앱 화면(UI/UX)을 완성도 높게 설계·구현하는 디자인 스킬'],
++      'insane-search':        ['공개 웹·API 심층 검색', '공개 웹페이지·공식 API·피드 본문을 빠르고 정확하게 수집'],
++      'plan':                 ['작업 계획 수립 도구', '복잡한 요청을 단계별 실행 계획으로 구조화하는 플러그인'],
++      'self-improve':         ['자기 개선 루프', '수정·피드백 이력을 기록하고 반복 시 자동으로 규칙에 반영'],
++      'superpowers':          ['개발 워크플로 핵심 스킬 묶음', '브레인스토밍·TDD·디버깅·코드리뷰·계획 실행 등 개발 스킬 모음'],
++      'visualize':            ['데이터 시각화 도구', '차트·다이어그램 등 시각 자료를 생성하는 플러그인'],
++      'watch':                ['영상 분석(프레임·자막 추출)', '동영상의 타임스탬프 프레임과 자막(Whisper)을 추출해 내용 파악'],
++    },
++  };
++  const guideOf = (row, k) => {
++    const map = KO_GUIDE[k.key] || {};
++    const keys = [row.catalogId, row.dir, row.name].filter(Boolean).map(s => String(s).toLowerCase());
++    for (const key of keys) if (map[key]) return { title: map[key][0], desc: map[key][1] };
++    return null;
++  };
++  const STALE_DAYS = 30;
++  function usageOf(row, k) {
++    if (k.key !== 'skills' && k.key !== 'mcp') return null;
++    const bag = data?.usage?.[k.key];
++    if (!bag) return null;
++    const raw = [row.catalogId, row.dir, row.name].filter(Boolean).map(s => String(s).toLowerCase());
++    const keys = new Set(raw);
++    for (const s of raw) { keys.add(s.replace(/-/g, '_')); keys.add(s.replace(/_/g, '-')); }
++    let best = null;
++    for (const key of keys) {
++      const u = bag[key];
++      if (!u) continue;
++      if (!best) best = { lastAt: u.lastAt || 0, count: u.count || 0 };
++      else { best.count += u.count || 0; if ((u.lastAt || 0) > best.lastAt) best.lastAt = u.lastAt; }
++    }
++    return best;
++  }
++  function daysSince(ms) {
++    if (!ms) return Infinity;
++    const now = new Date(), d = new Date(ms);
++    const a = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
++    const b = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
++    return Math.max(0, Math.floor((a - b) / 86400000));
++  }
++  function fmtYmd(ms) {
++    const d = new Date(ms);
++    const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
++    return `${y}-${m}-${day}`;
++  }
++  function usageBadge(u, k) {
++    if (k.key !== 'skills' && k.key !== 'mcp') return '';
++    const st = data?.usage;
++    if (!st) return '';
++    if (!st.ready && st.scanning) return '<span class="tl-use pending">사용 이력 확인 중…</span>';
++    if (!u || !u.lastAt) return '<span class="tl-use unused" title="저장된 Claude·Codex·Gemini 대화 기록에서 사용된 적이 없습니다">사용 기록 없음</span>';
++    const days = daysSince(u.lastAt);
++    const ymd = fmtYmd(u.lastAt), md = ymd.slice(5).replace('-', '.');
++    const tip = `마지막 사용: ${ymd} · 누적 ${u.count}회`;
++    if (days <= 0) return `<span class="tl-use recent" title="${esc(tip)}">오늘 사용</span>`;
++    if (days < 7) return `<span class="tl-use recent" title="${esc(tip)}">${days}일 전 사용</span>`;
++    if (days < STALE_DAYS) return `<span class="tl-use" title="${esc(tip)}">${days}일 전 사용 (${md})</span>`;
++    return `<span class="tl-use stale" title="${esc(tip)}">${days}일째 미사용 (${ymd.replace(/-/g, '.')})</span>`;
++  }
++  const isUnusedRow = (row, k) => {
++    const u = usageOf(row, k);
++    return !u || !u.lastAt || daysSince(u.lastAt) >= STALE_DAYS;
++  };
+   const chip = (a) => `<span class="chip ${a === 'codex' ? 'codex' : 'claude'}">${a === 'codex' ? 'Codex' : 'Claude'}</span>`;
+   const whose = (agents) => agents.length > 1 ? 'both' : agents[0] === 'codex' ? 'codex' : 'claude';
+   const byAgent = (rows) => agent === 'all' ? rows : rows.filter(r => whose(r.agents) === agent);
+@@ -38,14 +168,22 @@ window.ToolsView = (() => {
+   const catById = (id) => (data?.catalog?.items || []).find(i => i.id === id) || null;
+   const iconOf = (it, k) => it?.icon ? `<img class="tl-ic" src="/app/tool-icons/${esc(it.icon)}" alt="" draggable="false">` : `<span class="tl-ic tl-ic-k">${Icons.svg(k.icon, 22)}</span>`;
+   const line = (row, k) => {
+-    if (k.key === 'mcp') return [row.kind === 'http' ? '인터넷 주소로 연결' : '이 컴퓨터에서 실행', row.program].filter(Boolean).join(' · ');
+-    if (k.key === 'plugins') return [row.market && `출처 ${row.market}`, row.version && `판 ${row.version}`, row.description].filter(Boolean).join(' · ');
+-    return row.description || '설명 없음';
++    const g = guideOf(row, k);
++    if (k.key === 'mcp') {
++      const how = row.kind === 'http' ? '인터넷 주소 연결' : '이 컴퓨터에서 실행';
++      return g ? `${g.desc} · ${how}` : [how, row.program].filter(Boolean).join(' · ');
++    }
++    if (k.key === 'plugins') {
++      const desc = g ? g.desc : row.description;
++      return [desc, row.market && `출처 ${row.market}`, row.version && `판 ${row.version}`].filter(Boolean).join(' · ') || '설명 없음';
++    }
++    return g ? g.desc : (row.description || '설명 없음');
+   };
+ 
+-  function rowHtml({ id, icon, name, sub, agents, off = [], right, err, state }) {
++  function rowHtml({ id, icon, name, code, useHtml = '', sub, agents, off = [], right, err, state }) {
++    const codeHtml = code && code !== name ? `<span class="tl-id">${esc(code)}</span>` : '';
+     return `<div class="st-opt tl-row${off.length && off.length === agents.length ? ' off' : ''}${state ? ` ${state}` : ''}"${id ? ` data-id="${esc(id)}"` : ''}>${icon}`
+-      + `<span class="st-opt-text">${esc(name)}<small>${sub}</small>${err ? `<small class="tl-err">${esc(err)}</small>` : ''}</span>`
++      + `<span class="st-opt-text"><span class="tl-name"><span>${esc(name)}</span>${codeHtml}${useHtml}</span><small>${sub}</small>${err ? `<small class="tl-err">${esc(err)}</small>` : ''}</span>`
+       + `<span class="tl-ag">${agents.map(chip).join('')}${off.length ? '<span class="tl-off">꺼짐</span>' : ''}</span>${right}</div>`;
+   }
+   const btn = (act, id, label, { danger } = {}) => `<button type="button" class="tl-btn${danger ? ' danger' : ''}" data-act="${act}" data-id="${esc(id)}"${busy || acting ? ' disabled' : ''}>${label}</button>`;
+@@ -76,20 +214,40 @@ window.ToolsView = (() => {
+     const words = q.trim().toLowerCase();
+     const match = (s) => !words || s.toLowerCase().includes(words);
+ 
+-    const instHtml = byAgent(inst).filter(r => match(`${r.name} ${r.dir || ''} ${line(r, k)} ${catById(r.catalogId)?.name || ''}`)).map(r => {
++    const hasUsageTab = k.key === 'skills' || k.key === 'mcp';
++    let instList = byAgent(inst).filter(r => {
++      const g = guideOf(r, k);
++      if (hasUsageTab && onlyUnused && data?.usage?.ready && !isUnusedRow(r, k)) return false;
++      return match(`${r.name} ${r.dir || ''} ${g?.title || ''} ${g?.desc || ''} ${line(r, k)} ${catById(r.catalogId)?.name || ''}`);
++    });
++    if (hasUsageTab && sortUnused && data?.usage?.ready) {
++      instList = [...instList].sort((a, b) => {
++        const ua = usageOf(a, k)?.lastAt || 0, ub = usageOf(b, k)?.lastAt || 0;
++        if (ua !== ub) return ua - ub; // 미사용(0) → 오래된 순 → 최근 순
++        return String(a.name).localeCompare(String(b.name));
++      });
++    }
++    const instHtml = instList.map(r => {
+       const c = r.origin === 'iris' ? catById(r.catalogId) : null;
++      const g = !c ? guideOf(r, k) : null;
++      const manualKey = `${k.cat}:${r.dir || r.name}`;
+       let right = '';
+       if (r.origin === 'base') right = badge('기본', 'base');
+-      else if (r.origin === 'manual') right = badge('직접 설치함', 'manual');
++      else if (r.origin === 'manual') {
++        if (busy?.id === manualKey || acting === manualKey) right = spinner(busy?.step || '제거 중…');
++        else right = badge('직접 설치함', 'manual') + (k.key === 'skills' || k.key === 'mcp' ? btn('remove-manual', manualKey, '제거', { danger: true }) : '');
++      }
+       else if (busy?.id === r.catalogId || acting === r.catalogId) right = spinner(busy?.step || '진행 중…');
+       else if (c?.state?.removeRequested) right = badge('제거 대기', 'manual') + btn('cancel', c.id, '제거 취소');
+       else if (c) {
+         const missing = c.agents.filter(a => c.state?.agents?.[a] === 'absent');
+         right = (missing.length ? btn('install', c.id, `${missing.map(a => a === 'codex' ? 'Codex' : 'Claude').join('·')}에도 설치`) : '') + btn('remove', c.id, '제거', { danger: true });
+       } else right = badge('IRIS 설치', 'iris');
+-      const name = c ? c.name : r.name;
++      const name = c ? c.name : (g ? g.title : r.name);
++      const code = c ? c.id : (g ? (r.dir || r.name) : '');
++      const useHtml = usageBadge(usageOf(r, k), k);
+       const sub = c ? `${esc(c.desc)}${c.account ? ` · <b>${esc(c.account)}</b>` : ''}${c.state?.removeRequested ? ' · 열린 세션이 모두 끝나면 지웁니다' : ''}` : esc(line(r, k));
+-      return rowHtml({ id: c?.id, icon: iconOf(c, k), name, sub, agents: r.agents, off: r.off, right, err: c?.state?.error });
++      return rowHtml({ id: c?.id, icon: iconOf(c, k), name, code, useHtml, sub, agents: r.agents, off: r.off, right, err: c?.state?.error });
+     }).join('');
+ 
+     const availHtml = byAgent(avail.map(c => ({ ...c }))).filter(c => match(`${c.name} ${c.id} ${c.desc}`)).map(c => {
+@@ -99,12 +257,16 @@ window.ToolsView = (() => {
+       else if (conflict.length === c.agents.length) right = badge('같은 이름이 이미 있음', 'manual');
+       else right = btn('install', c.id, c.state?.error ? '다시 시도' : '설치');
+       const sub = `${esc(c.desc)}${c.account ? ` · <b>${esc(c.account)}</b>` : ''}${conflict.length && conflict.length < c.agents.length ? ` · ${conflict.map(a => a === 'codex' ? 'Codex' : 'Claude').join('·')}에는 같은 이름이 따로 있어 건너뜀` : ''}`;
+-      return rowHtml({ id: c.id, icon: iconOf(c, k), name: c.name, sub, agents: c.agents, right, err: c.state?.error });
++      return rowHtml({ id: c.id, icon: iconOf(c, k), name: c.name, code: c.id, sub, agents: c.agents, right, err: c.state?.error });
+     }).join('');
+ 
+     const empty = (t) => `<div class="upd-line st-sub auth-empty">${t}</div>`;
++    const unusedCount = hasUsageTab && data?.usage?.ready ? byAgent(inst).filter(r => isUnusedRow(r, k)).length : 0;
++    const usageTools = hasUsageTab
++      ? `<span class="tl-utools"><button type="button" class="tl-chip" data-sort="unused" aria-pressed="${sortUnused}">안 쓴 순</button><button type="button" class="tl-chip" data-unused="1" aria-pressed="${onlyUnused}">미사용만${data?.usage?.ready ? ` <b>${unusedCount}</b>` : ''}</button></span>`
++      : '';
+     body.innerHTML = `<p class="tl-kdesc">${Icons.svg(k.icon, 14)}<span>${esc(k.desc)}</span></p>`
+-      + `<section class="st-grp tl-card" data-sec="installed"><h3 class="tl-h"><span class="tl-t">설치됨</span><span class="auth-n">${byAgent(inst).length}개</span></h3>${instHtml || empty(words ? '찾는 이름이 없습니다' : `설치된 ${k.title} 없음`)}</section>`
++      + `<section class="st-grp tl-card" data-sec="installed"><h3 class="tl-h"><span class="tl-t">설치됨</span>${usageTools}<span class="auth-n">${instList.length}개</span></h3>${instHtml || empty(words ? '찾는 이름이 없습니다' : onlyUnused ? '안 쓰는 도구가 없습니다' : `설치된 ${k.title} 없음`)}</section>`
+       + `<section class="st-grp tl-card" data-sec="available"><h3 class="tl-h"><span class="tl-t">설치할 수 있음</span><small>IRIS 가 골라 시험한 목록 · 설치·제거는 새로 여는 세션부터 적용</small><span class="auth-n">${byAgent(avail).length}개</span></h3>${availHtml || empty(words ? '찾는 이름이 없습니다' : '지금은 더 설치할 것이 없습니다')}</section>`;
+   }
+ 
+@@ -135,7 +297,37 @@ window.ToolsView = (() => {
+   }
+ 
+   async function act(op, id) {
+-    const c = catById(id); if (!c || busy || acting) return;
++    if (busy || acting) return;
++    if (op === 'remove-manual') {
++      const idx = id.indexOf(':');
++      const kindCat = id.slice(0, idx), rawName = id.slice(idx + 1);
++      const kObj = KINDS.find(x => x.cat === kindCat);
++      if (!kObj || !rawName) return;
++      const row = installedRows(kObj).find(r => r.origin === 'manual' && (r.dir || r.name) === rawName);
++      if (!row) return;
++      const g = guideOf(row, kObj);
++      const title = g ? `${g.title} (${rawName})` : rawName;
++      const ag = row.agents.map(a => a === 'codex' ? 'Codex' : 'Claude').join(' · ');
++      const detail = kindCat === 'skill'
++        ? `<p><b>${esc(title)}</b> 스킬을 제거합니다(${esc(ag)}).</p><p>실제 폴더는 실수 복구용 보관함(<code>_agent\\setup\\tools-kept</code>)으로 옮겨지며, 심볼릭 링크는 연결만 해제합니다. 새로 여는 세션부터 적용됩니다.</p>`
++        : `<p><b>${esc(title)}</b> MCP 연결을 제거합니다(${esc(ag)}).</p><p>기존 설정 파일은 <code>_agent\\setup\\config-history</code>에 자동 백업된 뒤 등록이 해제됩니다. 새로 여는 세션부터 적용됩니다.</p>`;
++      const yes = await Dialog.confirm('', { title: kindCat === 'skill' ? '스킬 제거' : 'MCP 제거', html: detail, okLabel: '제거', danger: true });
++      if (!yes) return;
++      acting = id; render();
++      let r;
++      try {
++        r = await (await fetch('/api/tools/remove-manual', {
++          method: 'POST',
++          headers: { 'content-type': 'application/json' },
++          body: JSON.stringify({ kind: kindCat, name: rawName, agents: row.agents }),
++        })).json();
++      } catch (err) { r = { ok: false, error: err.message }; }
++      acting = null;
++      await load(true);
++      if (!r.ok) Dialog.alert(`제거하지 못했습니다: ${r.error || '알 수 없는 오류'}`);
++      return;
++    }
++    const c = catById(id); if (!c) return;
+     if (op !== 'cancel') {
+       const yes = await Dialog.confirm('', { title: op === 'install' ? '도구 설치' : '도구 제거', html: confirmHtml(c, op), okLabel: op === 'install' ? '설치' : '제거', danger: op === 'remove' });
+       if (!yes) return;
+@@ -175,6 +367,8 @@ window.ToolsView = (() => {
+       host.addEventListener('click', (e) => {
+         const t = e.target.closest('[data-kind]'); if (t && t.closest('#tl-kinds')) { kind = t.dataset.kind; try { localStorage.setItem(KEY_TAB, kind); } catch {} return render(); }
+         const a = e.target.closest('[data-agent]'); if (a) { agent = a.dataset.agent; return render(); }
++        const s = e.target.closest('[data-sort]'); if (s) { sortUnused = !sortUnused; return render(); }
++        const u = e.target.closest('[data-unused]'); if (u) { onlyUnused = !onlyUnused; return render(); }
+         const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act, b.dataset.id);
+       });
+     }
